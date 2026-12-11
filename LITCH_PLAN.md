@@ -685,9 +685,12 @@ aria2 tidak andal (jangan pakai `input-file`; `job_db` otoritatif).
 **Deliverable:** Litch terbuka, navigasi pad jalan, log & config terbaca.
 **Exit criteria:** restart aplikasi tidak kehilangan config/jobs kosong; tidak ada secret di log.
 
-**Status Fase 2:** kode + build PS4 + unit test host selesai; verifikasi di
-konsol (buka aplikasi, pindah tab, config/log terbaca, restart) menunggu
-pemilik proyek — paket sudah ter-deploy ke `/data/pkg/Litch.pkg` via FTP.
+**Status Fase 2: selesai & terverifikasi di konsol target (11 Des 2026).**
+Aplikasi terbuka dengan tiga tab berfungsi (navigasi pad), config default
+terbuat di `/data/Litch/config.json`, `jobs.json` v1 tersimpan, engine
+aria2 ready, log bersih tanpa secret, dan shutdown bersih via Options
+tercatat di `app.log`. Persistensi antar-restart terbukti dari file di
+disk setelah proses mati + unit test host (save/load).
 
 ### Fase 3 — `http_fetcher` + resolver generik + unduhan manual pertama
 
