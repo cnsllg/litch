@@ -6,7 +6,7 @@
 // RUN_ONCE + command queue + snapshot; save-session/input-file).
 //
 // Kontrol pad:
-//   Cross (X)  : pause/resume job pertama
+//   Cross (X)  : pause/resume job yang sedang aktif (atau retry bila error)
 //   Options    : keluar bersih (aria2 shutdown + session tersimpan)
 //   Tombol PS  : paksa tutup (uji resume paksa — jangan pakai Options)
 //
@@ -428,7 +428,6 @@ void* EngineMain(void*) {
         }
     }
 
-    bool paused_by_user = false;
     uint64_t last_snap = 0;
     int64_t last_logged_done[2] = {0, 0};
     int last_logged_status[2] = {-2, -2};
@@ -444,35 +443,63 @@ void* EngineMain(void*) {
         }
         for (Command cmd : todo) {
             if (cmd == kTogglePause) {
-                aria2::A2Gid target = known[0];
-                if (target == 0) {
-                    std::vector<aria2::A2Gid> active = aria2::getActiveDownload(session);
-                    if (!active.empty()) target = active[0];
+                // Targetkan job yang benar-benar aktif/paused (slot mana pun),
+                // berdasarkan status snapshot terakhir — bukan job yang sudah
+                // selesai/error. Job error: Cross = coba lagi dari URL asal.
+                int slot = -1;
+                for (int i = 0; i < 2; ++i) {
+                    int st = last_logged_status[i];
+                    if (known[i] && (st == aria2::DOWNLOAD_ACTIVE ||
+                                     st == aria2::DOWNLOAD_PAUSED ||
+                                     st == aria2::DOWNLOAD_WAITING)) {
+                        slot = i;
+                        break;
+                    }
                 }
-                if (target == 0) {
-                    LogLine("toggle-pause: no gid yet");
-                } else if (target == known[0] &&
-                           last_logged_status[0] == aria2::DOWNLOAD_ERROR) {
-                    // Job error (mis. DNS gagal): Cross = coba lagi dari URL asal
-                    // (remove + addUri baru; strategi re-resolve plan Fase 4).
-                    aria2::removeDownload(session, target, true);
-                    aria2::A2Gid ngid = 0;
-                    aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
-                    int rv = aria2::addUri(session, &ngid, {job_urls[0]}, per);
-                    known[0] = ngid;
-                    paused_by_user = false;
-                    last_logged_status[0] = -2;
-                    last_logged_done[0] = 0;
-                    LogLine("retry job0 after error: rv=%d gid=%s %s", rv,
-                            aria2::gidToHex(ngid).c_str(), job_urls[0]);
-                } else if (!paused_by_user) {
-                    int rv = aria2::pauseDownload(session, target, false);
-                    paused_by_user = true;
-                    LogLine("pause gid=%s rv=%d", aria2::gidToHex(target).c_str(), rv);
+                if (slot >= 0) {
+                    aria2::A2Gid target = known[slot];
+                    if (last_logged_status[slot] == aria2::DOWNLOAD_PAUSED) {
+                        int rv = aria2::unpauseDownload(session, target);
+                        LogLine("resume slot%d gid=%s rv=%d", slot,
+                                aria2::gidToHex(target).c_str(), rv);
+                    } else {
+                        int rv = aria2::pauseDownload(session, target, false);
+                        LogLine("pause slot%d gid=%s rv=%d", slot,
+                                aria2::gidToHex(target).c_str(), rv);
+                    }
                 } else {
-                    int rv = aria2::unpauseDownload(session, target);
-                    paused_by_user = false;
-                    LogLine("resume gid=%s rv=%d", aria2::gidToHex(target).c_str(), rv);
+                    int eslot = -1;
+                    for (int i = 0; i < 2; ++i) {
+                        if (known[i] && last_logged_status[i] == aria2::DOWNLOAD_ERROR) {
+                            eslot = i;
+                            break;
+                        }
+                    }
+                    if (eslot >= 0) {
+                        // Job error (mis. DNS gagal): Cross = coba lagi dari URL asal
+                        // (remove + addUri baru; strategi re-resolve plan Fase 4).
+                        aria2::A2Gid target = known[eslot];
+                        aria2::removeDownload(session, target, true);
+                        aria2::A2Gid ngid = 0;
+                        aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
+                        int rv = aria2::addUri(session, &ngid, {job_urls[eslot]}, per);
+                        known[eslot] = ngid;
+                        last_logged_status[eslot] = -2;
+                        last_logged_done[eslot] = 0;
+                        LogLine("retry slot%d after error: rv=%d gid=%s %s", eslot, rv,
+                                aria2::gidToHex(ngid).c_str(), job_urls[eslot]);
+                    } else if (known[0] == 0 && known[1] == 0) {
+                        std::vector<aria2::A2Gid> active = aria2::getActiveDownload(session);
+                        if (!active.empty()) {
+                            int rv = aria2::pauseDownload(session, active[0], false);
+                            LogLine("pause (pre-snapshot) gid=%s rv=%d",
+                                    aria2::gidToHex(active[0]).c_str(), rv);
+                        } else {
+                            LogLine("toggle-pause: no gid yet");
+                        }
+                    } else {
+                        LogLine("toggle-pause: no active/paused/error job");
+                    }
                 }
             } else if (cmd == kCleanStop) {
                 LogLine("clean stop requested: shutdown(force) ...");
