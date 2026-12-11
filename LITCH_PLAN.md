@@ -621,7 +621,7 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 **Goal:** lingkungan build dapat diulang oleh siapa pun; target uji terkunci.
 
 - [x] Firmware target **terkunci: 11.00 + GoldHEN terbaru** (GoldHEN mendukung sampai 14.02; pengujian dipatok di 11.00) — tertulis di README & dokumen ini.
-- [ ] Siapkan WSL2/Linux, toolchain terpilih (ps4-kit/OpenOrbis), verifikasi sampel "hello world" dapat menjadi fpkg & terinstall. *(Status: WSL2 + OpenOrbis stok terpasang & fpkg hello-world Litch terbukti ter-build via `make` — lihat `toolchain/env.mk` & README; keputusan final ps4-kit vs OpenOrbis tetap di Spike S1. Tersisa verifikasi install + tampil di home screen pada konsol 11.00 + GoldHEN oleh pemilik proyek.)*
+- [x] Siapkan WSL2/Linux, toolchain terpilih (ps4-kit/OpenOrbis), verifikasi sampel "hello world" dapat menjadi fpkg & terinstall. *(Terverifikasi 11 Des 2026: WSL2 + OpenOrbis stok, fpkg hello-world Litch ter-build via `make`, terinstall & terbuka dari home screen di konsol target — palang hijau bergerak ter-render. Keputusan final ps4-kit vs OpenOrbis tetap di Spike S1.)*
 - [x] `.gitignore`: `config.json` asli, folder build deps, artefak fpkg.
 - [x] Tentukan title-id/content-id placeholder aplikasi di `resources/sce_sys/` (`PKGD00001` / `IV0000-PKGD00001_00-LITCH00000000000`; kanonis di `toolchain/env.mk`, cerminan di `resources/sce_sys/param.sjson`).
 - [x] Salin struktur folder proyek (sudah dibuat) + `config.example.json` (dir diselaraskan ke `/data/Litch/downloads`).
@@ -629,7 +629,7 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 **Deliverable:** fpkg "hello world" terinstall & tampil di home screen.
 **Exit criteria:** build dari mesin bersih mengikuti README toolchain sukses ≤30 menit.
 
-**Status Fase 0:** build fpkg hello-world dari repo terverifikasi (`build/Litch-fase0-hello-world.pkg`, magic PKG `CNT`); install di konsol adalah satu-satunya langkah tersisa dan dilakukan pemilik proyek di konsol target.
+**Status Fase 0:** selesai & terverifikasi end-to-end pada 11 Des 2026 — build fpkg hello-world dari repo (`build/Litch-fase0-hello-world.pkg`, magic PKG `CNT`), terinstall di konsol 11.00 + GoldHEN, dan terbuka dari home screen (palang hijau bergerak ter-render di layar).
 
 ### Fase 1 — Spike S1: build `libaria2` + engine uji
 

@@ -16,9 +16,10 @@ untuk mengunduh; bot tidak ditujukan untuk berjalan 24 jam.
 14.02; pengujian Litch dipatok di 11.00). **Tidak ada mirror/upload ke cloud** —
 file hanya disimpan di HDD internal lalu diinstall lokal.
 
-## Status Fase 0 — hello-world (build fpkg terverifikasi)
+## Status Fase 0 — hello-world (selesai & terverifikasi di konsol)
 
-Fase 0 selesai di sisi build: `.gitignore` + git, placeholder title-ID
+Fase 0 selesai end-to-end (build + install + launch terverifikasi di
+konsol target, 11 Des 2026): `.gitignore` + git, placeholder title-ID
 `PKGD00001` / content-ID `IV0000-PKGD00001_00-LITCH00000000000`
 (`toolchain/env.mk` sebagai sumber kanonis, cerminan di
 `resources/sce_sys/param.sjson`), art placeholder, dan fpkg hello-world
@@ -39,13 +40,11 @@ memakai `PkgTool.Core.dll` toolchain lewat dotnet Windows
 karena `PkgTool.Core` Linux gagal di Ubuntu 24.04 ("No usable version
 of libssl"); host Linux murni bisa memakai `PKGTOOL_MODE=linux`.
 
-**Install di konsol (oleh pemilik proyek, belum terverifikasi dari
-lingkungan build):** salin `build/Litch-fase0-hello-world.pkg` ke USB
-atau kirim via GoldHEN PKG Sender → install dari Package Installer →
-buka **Litch** dari home screen. Harapan tampil: layar gelap, garis
-judul, palang hijau bergerak; `Options` untuk keluar, tombol PS untuk
-paksa tutup. Item Fase 0 ini selesai setelah langkah konsol tersebut
-berhasil dicoba pada firmware 11.00 + GoldHEN target.
+**Install di konsol (terverifikasi 11 Des 2026):** salin
+`build/Litch-fase0-hello-world.pkg` ke USB atau kirim via GoldHEN PKG
+Sender → install dari Package Installer → buka **Litch** dari home
+screen. Tampil: layar gelap, garis judul, palang hijau bergerak
+horizontal; `Options` untuk keluar, tombol PS untuk paksa tutup.
 
 ## Struktur proyek
 
