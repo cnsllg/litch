@@ -10,6 +10,6 @@ Makefile        text eol=lf
 *.sjson         text eol=lf
 .gitignore      text eol=lf
 .gitattributes  text eol=lf
-*.cmake
-*.patch
+*.cmake         text eol=lf
+*.patch         text eol=lf
 
