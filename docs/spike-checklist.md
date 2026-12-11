@@ -57,6 +57,19 @@ CA bundle spike di `/app0/assets/cacert.pem` (skeleton gp4 tak mengenal
 folder `data/` baru) — aplikasi utama Fase 2 memakai `/app0/data/cacert.pem`
 sesuai plan §9.2 lewat packaging-nya.
 
+**Temuan resume (11 Des 2026, dari source aria2 + log konsol):** file kontrol
+`.aria2` hanya ditulis saat pause/finish/shutdown (`RequestGroupMan`/`RequestGroup::saveControlFile`),
+tidak ada flush periodik saat unduhan aktif. Membunuh proses saat aktif →
+bitfield di disk masih keadaan awal → restart mengunduh dari 0 walau data
+parsial ada di HDD (terbukti 3 segment log: 19 MB → 51 MB → 17 MB, semua dari 0).
+Session (`save-session`) juga hanya tiap interval (20 dtk di spike) / saat
+shutdown bersih. Jalur resume yang andal di aria2: **pause dulu** (control
+file ter-flush termasuk `flushWrDiskCacheEntry`) baru proses dimatikan,
+atau keluar bersih. Mitigasi Fase 2 (download_manager): siklus flush
+periodik pause/unpause di engine thread agar kehilangan progres crash
+terbatas, di samping `job_db` kita sendiri. Uji exit-criteria S1 memakai
+prosedur pause → Close Application → buka lagi → resume.
+
 ## S2 — Auto-install pkg
 - [ ] Salin satu `.pkg` uji ke `/data/Litch/downloads/`, panggil
       `sceAppInstUtilInitialize` + `sceAppInstUtilAppInstallPkg(path, 0)`

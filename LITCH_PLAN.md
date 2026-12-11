@@ -654,7 +654,10 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 sebelum melanjutkan (keputusan tercatat di `docs/spike-checklist.md`).
 
 **Status Fase 1:** fondasi build selesai & terverifikasi di host (libaria2 +
-paket spike valid); exit criteria resume paksa menunggu uji di konsol target.
+paket spike valid); unduhan >100 MB/`split=8`/pause-resume terverifikasi di
+konsol (hash file sama dengan checksum resmi). Exit criteria resume paksa:
+aria2 hanya men-flush file kontrol saat pause/shutdown — prosedurnya
+pause → tutup paksa → buka lagi → resume (detail di `docs/spike-checklist.md`).
 
 ### Fase 2 — Kerangka aplikasi Litch
 
