@@ -401,9 +401,19 @@ void* EngineMain(void*) {
         g_shared.ready = true;
     }
 
+    // aria2 memuat input-file pada turn run() pertama (bukan di sessionNew):
+    // beri beberapa turn agar download hasil restore terdaftar sebelum
+    // memutuskan session kosong (tanpa ini addUri menduplikasi job hasil
+    // restore — terbukti di log run sebelumnya).
     aria2::GlobalStat stat0 = aria2::getGlobalStat(session);
-    LogLine("restored: active=%d waiting=%d stopped=%d down=%d B/s", stat0.numActive,
-            stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
+    for (int i = 0; i < 10 &&
+                    stat0.numActive + stat0.numWaiting + stat0.numStopped == 0;
+         ++i) {
+        aria2::run(session, aria2::RUN_ONCE);
+        stat0 = aria2::getGlobalStat(session);
+    }
+    LogLine("restored (after initial turns): active=%d waiting=%d stopped=%d down=%d B/s",
+            stat0.numActive, stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
 
     uint64_t known[2] = {0, 0};
     const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
@@ -479,10 +489,22 @@ void* EngineMain(void*) {
         if (last_snap != 0 && now - last_snap < 500000) continue;  // ~0.5 dtk (µs)
         last_snap = now;
 
-        // Temukan download hasil restore yang belum dikenal slot-nya.
+        // Temukan download hasil restore yang belum dikenal slot-nya;
+        // petakan ke slot berdasarkan nama file (6.11 -> slot 0, 6.10 -> slot 1).
         for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
             if (gid == known[0] || gid == known[1]) continue;
-            int slot = known[0] == 0 ? 0 : (known[1] == 0 ? 1 : -1);
+            int pref = -1;
+            if (aria2::DownloadHandle* dh = aria2::getDownloadHandle(session, gid)) {
+                auto files = dh->getFiles();
+                if (!files.empty()) {
+                    if (files[0].path.find("6.11") != std::string::npos) pref = 0;
+                    else if (files[0].path.find("6.10") != std::string::npos) pref = 1;
+                }
+                aria2::deleteDownloadHandle(dh);
+            }
+            int slot = (pref >= 0 && known[pref] == 0)
+                           ? pref
+                           : (known[0] == 0 ? 0 : (known[1] == 0 ? 1 : -1));
             if (slot >= 0) {
                 known[slot] = gid;
                 LogLine("discovered restored gid=%s -> slot %d", aria2::gidToHex(gid).c_str(), slot);
