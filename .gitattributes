@@ -1,4 +1,4 @@
-# File build & source harus LF di semua OS (Makefile/shell di WSL sensitif CRLF)
+# Build & source files must be LF on all OSes (Makefile/shell in WSL are CRLF-sensitive)
 Makefile        text eol=lf
 *.mk            text eol=lf
 *.sh            text eol=lf

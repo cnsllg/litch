@@ -25,7 +25,7 @@ bool EnsureDirs(std::string* error) {
     const std::string dirs[] = {DataRoot(), DownloadsDir(), Aria2Dir(), LogsDir()};
     for (const auto& d : dirs) {
         if (!util::EnsureDir(d)) {
-            if (error) *error = "mkdir gagal: " + d;
+            if (error) *error = "mkdir failed: " + d;
             return false;
         }
     }

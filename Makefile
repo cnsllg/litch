@@ -1,21 +1,21 @@
-# Litch — build aplikasi utama (Fase 2+, OpenOrbis di WSL2/Linux)
+# Litch — main app build (Phase 2+, OpenOrbis on WSL2/Linux)
 #
-# Cara pakai (dari WSL):  bash scripts/build-aria2.sh all   (sekali, deps)
+# Usage (from WSL):  bash scripts/build-aria2.sh all   (once, for deps)
 #                         make check-toolchain && make clean && make
-# Hasil: build/Litch.pkg (+ SHA-256 tercetak).
+# Result: build/Litch.pkg (+ printed SHA-256).
 #
-# Pembuatan .pkg: PkgTool.Core Linux gagal di Ubuntu 24.04 ("No usable
-# version of libssl") karena runtime .NET lamanya tidak mendukung
-# OpenSSL 3. Karena itu mode default `auto` memakai PkgTool.Core.dll
-# (bin/windows toolchain) lewat dotnet.exe Windows dengan
-# DOTNET_ROLL_FORWARD=LatestMajor bila ditemukan di /mnt/c. Host Linux
-# murni dapat memakai PKGTOOL_MODE=linux. Lihat toolchain/env.mk.
+# .pkg creation: Linux PkgTool.Core fails on Ubuntu 24.04 ("No usable
+# version of libssl") because its old .NET runtime does not support
+# OpenSSL 3. The default `auto` mode therefore uses PkgTool.Core.dll
+# (toolchain bin/windows) via Windows dotnet.exe with
+# DOTNET_ROLL_FORWARD=LatestMajor when found in /mnt/c. Pure-Linux hosts
+# can use PKGTOOL_MODE=linux. See toolchain/env.mk.
 
 include toolchain/env.mk
 
 UNAME_S := $(shell uname -s)
 TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
-# create-fself membaca env ini langsung (bukan variabel make).
+# create-fself reads this env var directly (not a make variable).
 export OO_PS4_TOOLCHAIN := $(TOOLCHAIN)
 SAMPLE_DIR := $(TOOLCHAIN)/samples/hello_world
 LITCH_BUILD   ?= $(HOME)/litch-build
@@ -54,35 +54,35 @@ LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(S
 	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libcurl.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
 	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lSceImeDialog -lpthread $(TOOLCHAIN)/lib/crt1.o
 
-# PkgTool.Core Linux hanya dipakai untuk sfo_* (tanpa kripto); invariant
-# mode diperlukan karena ICU tidak ditemukan di sebagian distro.
+# Linux PkgTool.Core is only used for sfo_* (no crypto); invariant
+# mode is required because ICU is missing on some distros.
 PKGTOOL_LINUX := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core
 
 .PHONY: all clean check-toolchain check-deps pkgtool-bin
 all: $(FINAL_PKG)
 
 check-toolchain:
-	@test -n "$(TOOLCHAIN)" || { echo "ERROR: OO_PS4_TOOLCHAIN belum ter-set dan fallback ~/Code/ps4-toolchain tidak ditemukan. Export dulu: export OO_PS4_TOOLCHAIN=$$HOME/Code/ps4-toolchain"; exit 1; }
-	@test -f "$(TOOLCHAIN)/include/orbis/libkernel.h" || { echo "ERROR: $(TOOLCHAIN) bukan root OpenOrbis yang valid."; exit 1; }
+	@test -n "$(TOOLCHAIN)" || { echo "ERROR: OO_PS4_TOOLCHAIN is not set and the ~/Code/ps4-toolchain fallback was not found. Export it first: export OO_PS4_TOOLCHAIN=$$HOME/Code/ps4-toolchain"; exit 1; }
+	@test -f "$(TOOLCHAIN)/include/orbis/libkernel.h" || { echo "ERROR: $(TOOLCHAIN) is not a valid OpenOrbis root."; exit 1; }
 	@echo "TOOLCHAIN      = $(TOOLCHAIN)"
-	@command -v $(CC) >/dev/null || { echo "ERROR: $(CC) tidak ditemukan."; exit 1; }
-	@command -v $(LD) >/dev/null || { echo "ERROR: $(LD) tidak ditemukan (pasang lld)."; exit 1; }
-	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/create-fself" || { echo "ERROR: create-fself tidak ada di $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
-	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/create-gp4" || { echo "ERROR: create-gp4 tidak ada di $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
-	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core" || { echo "ERROR: PkgTool.Core tidak ada di $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
+	@command -v $(CC) >/dev/null || { echo "ERROR: $(CC) not found."; exit 1; }
+	@command -v $(LD) >/dev/null || { echo "ERROR: $(LD) not found (install lld)."; exit 1; }
+	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/create-fself" || { echo "ERROR: create-fself missing in $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
+	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/create-gp4" || { echo "ERROR: create-gp4 missing in $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
+	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core" || { echo "ERROR: PkgTool.Core missing in $(TOOLCHAIN)/bin/$(CDIR)/"; exit 1; }
 	@echo "clang          = $$($(CC) --version | head -1)"
 	@echo "ld.lld         = $$(command -v $(LD))"
 	@echo "TITLE_ID       = $(TITLE_ID)"
 	@echo "CONTENT_ID     = $(CONTENT_ID)"
-	@echo "PKGTOOL_MODE   = $(PKGTOOL_MODE) (auto: windows-dotnet bila dotnet.exe ditemukan, selain itu linux)"
+	@echo "PKGTOOL_MODE   = $(PKGTOOL_MODE) (auto: windows-dotnet when dotnet.exe is found, otherwise linux)"
 	@echo "check-toolchain: OK"
 
 check-deps:
-	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
-	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
-	@test -f "$(SYSROOT)/lib/libcurl.a" || { echo "ERROR: libcurl.a belum ada. Jalankan: bash scripts/build-aria2.sh curl"; exit 1; }
-	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: CA bundle host tidak ada (pasang ca-certificates)."; exit 1; }
-	@test -f "resources/fonts/Gontserrat-Regular.ttf" || { echo "ERROR: font UI tidak ada di resources/fonts/."; exit 1; }
+	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 not found. Run: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps not found. Run: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "$(SYSROOT)/lib/libcurl.a" || { echo "ERROR: libcurl.a not found. Run: bash scripts/build-aria2.sh curl"; exit 1; }
+	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: host CA bundle not found (install ca-certificates)."; exit 1; }
+	@test -f "resources/fonts/Gontserrat-Regular.ttf" || { echo "ERROR: UI font not found in resources/fonts/."; exit 1; }
 
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
@@ -99,10 +99,10 @@ $(BUILD_DIR)/litch.elf: $(OBJS) | check-deps
 	mkdir -p $(BUILD_DIR)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS)
 
-# create-fself menulis DUA output: .oelf (ELF perantara) dan SELF yang
-# namanya diberikan --eboot, di current directory. Yang masuk paket
-# adalah SELF tersebut (magic 4f153d1d) — menyalin .oelf mentah ke paket
-# membuat kernel menolak exec (ENOEXEC / CE-30008-1).
+# create-fself writes TWO outputs: .oelf (intermediate ELF) and the SELF
+# given via --eboot, in the current directory. What goes into the package
+# is that SELF (magic 4f153d1d) — copying the raw .oelf into the package
+# makes the kernel reject exec (ENOEXEC / CE-30008-1).
 $(BUILD_DIR)/eboot.bin: $(BUILD_DIR)/litch.elf | $(BUILD_DIR)
 	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=litch.elf -out=litch.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
@@ -144,8 +144,8 @@ $(STAGE_DIR)/sce_module/libSceFios2.prx: $(SAMPLE_DIR)/sce_module/libSceFios2.pr
 	mkdir -p $(STAGE_DIR)/sce_module
 	cp $< $@
 
-# CA bundle + font UI di assets/ (skeleton rootdir create-gp4 tidak
-# mengenal folder data/ baru — temuan Spike S1; packaging final Fase 10).
+# CA bundle + UI font under assets/ (the create-gp4 rootdir skeleton has no
+# new data/ folder — Spike S1 finding; final packaging in Phase 10).
 $(STAGE_DIR)/assets/cacert.pem: /etc/ssl/certs/ca-certificates.crt
 	mkdir -p $(STAGE_DIR)/assets
 	cp $< $@
@@ -157,7 +157,7 @@ $(STAGE_DIR)/assets/fonts/Gontserrat-Regular.ttf: resources/fonts/Gontserrat-Reg
 $(STAGE_DIR)/pkg.gp4: $(STAGE_DIR)/eboot.bin $(STAGE_DIR)/sce_sys/param.sfo $(STAGE_DIR)/sce_sys/icon0.png $(STAGE_DIR)/sce_sys/pic0.png $(STAGE_DIR)/sce_sys/about/right.sprx $(STAGE_DIR)/sce_module/libc.prx $(STAGE_DIR)/sce_module/libSceFios2.prx $(STAGE_DIR)/assets/cacert.pem $(STAGE_DIR)/assets/fonts/Gontserrat-Regular.ttf
 	cd $(STAGE_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-gp4 -out pkg.gp4 --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png sce_sys/pic0.png sce_module/libSceFios2.prx sce_module/libc.prx assets/cacert.pem assets/fonts/Gontserrat-Regular.ttf"
 
-# Salinan lokal PkgTool.Core.dll toolchain (hanya dipakai mode windows-dotnet).
+# Local copy of the toolchain PkgTool.Core.dll (windows-dotnet mode only).
 pkgtool-bin:
 	mkdir -p $(PKGTOOL_DIR)
 	cp $(TOOLCHAIN)/bin/windows/PkgTool.Core.dll $(TOOLCHAIN)/bin/windows/PkgTool.Core.runtimeconfig.json $(TOOLCHAIN)/bin/windows/LibOrbisPkg.dll $(TOOLCHAIN)/bin/windows/LibOrbisPkg.Core.dll $(PKGTOOL_DIR)/
@@ -171,13 +171,13 @@ $(STAGE_PKG): $(STAGE_DIR)/pkg.gp4 | pkgtool-bin
 		echo "pkg_build via PkgTool.Core linux"; \
 		cd $(STAGE_DIR) && DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core pkg_build pkg.gp4 .; \
 	else \
-		echo "ERROR: PKGTOOL_MODE=$(PKGTOOL_MODE) tidak dikenal (pakai auto/linux/windows-dotnet)."; exit 1; \
+		echo "ERROR: PKGTOOL_MODE=$(PKGTOOL_MODE) unknown (use auto/linux/windows-dotnet)."; exit 1; \
 	fi
 	@test -f $(STAGE_PKG)
 
 $(FINAL_PKG): $(STAGE_PKG)
 	cp $< $@
-	@echo "Hasil build: $@"
+	@echo "Build result: $@"
 	@ls -lh $@
 	@sha256sum $@
 

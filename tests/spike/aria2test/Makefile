@@ -1,11 +1,11 @@
-# Litch Spike S1 — aplikasi uji libaria2 (terpisah dari aplikasi utama).
+# Litch Spike S1 — libaria2 test app (separate from the main app).
 #
-# Prasyarat: bash scripts/build-aria2.sh (dari root repo) sudah membuat
-# ~/litch-build/{sysroot,aria2}. Lalu:  make clean && make
-# Hasil: build/Litch-aria2-spike.pkg
+# Prerequisite: bash scripts/build-aria2.sh (from the repo root) has built
+# ~/litch-build/{sysroot,aria2}. Then:  make clean && make
+# Result: build/Litch-aria2-spike.pkg
 #
-# Title-ID sengaja berbeda dari aplikasi utama (PKGD00001) supaya spike
-# bisa terinstall berdampingan dengan Litch Fase 0 di konsol.
+# Title-ID deliberately differs from the main app (PKGD00001) so the spike
+# can be installed side by side with the Phase 0 Litch on the console.
 
 include ../../../toolchain/env.mk
 
@@ -58,9 +58,9 @@ PKGTOOL_LINUX := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR
 all: $(FINAL_PKG)
 
 check-deps:
-	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 belum ada. Jalankan dari root repo: bash scripts/build-aria2.sh all"; exit 1; }
-	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps belum ada (libssl.a). Jalankan bash scripts/build-aria2.sh all"; exit 1; }
-	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: CA bundle host tidak ditemukan (pasang paket ca-certificates)."; exit 1; }
+	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 not found. Run from the repo root: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps not found (libssl.a). Run bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: host CA bundle not found (install the ca-certificates package)."; exit 1; }
 	@echo "check-deps: OK (aria2=$(ARIA2_PREFIX))"
 
 $(OBJ_DIR):
@@ -73,8 +73,8 @@ $(BUILD_DIR)/spike.elf: $(OBJS)
 	mkdir -p $(BUILD_DIR)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS)
 
-# SELF asli ditulis create-fself sebagai eboot.bin di cwd (build/) —
-# jangan kemas .oelf mentahnya (ENOEXEC CE-30008-1, lihat Fase 0).
+# The real SELF is written by create-fself as eboot.bin in the cwd (build/) —
+# jangan kemas .oelf mentahnya (ENOEXEC CE-30008-1, lihat Phase 0).
 $(BUILD_DIR)/eboot.bin: $(BUILD_DIR)/spike.elf | $(BUILD_DIR)
 	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=spike.elf -out=spike.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
@@ -116,8 +116,8 @@ $(STAGE_DIR)/sce_module/libSceFios2.prx: $(SAMPLE_DIR)/sce_module/libSceFios2.pr
 	mkdir -p $(STAGE_DIR)/sce_module
 	cp $< $@
 
-# CA bundle di assets/: skeleton rootdir create-gp4 tidak mengenal folder
-# data/ baru (PkgTool gagal BuildFSTree). Aplikasi utama Fase 2 akan
+# CA bundle under assets/: the create-gp4 rootdir skeleton has no new
+# data/ folder (PkgTool BuildFSTree fails). The Phase 2 main app will
 # memakai /app0/data/cacert.pem lewat packaging-nya sendiri.
 $(STAGE_DIR)/assets/cacert.pem: /etc/ssl/certs/ca-certificates.crt
 	mkdir -p $(STAGE_DIR)/assets
@@ -139,13 +139,13 @@ $(STAGE_PKG): $(STAGE_DIR)/pkg.gp4 | pkgtool-bin
 		echo "pkg_build via PkgTool.Core linux"; \
 		cd $(STAGE_DIR) && DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core pkg_build pkg.gp4 .; \
 	else \
-		echo "ERROR: PKGTOOL_MODE=$(PKGTOOL_MODE) tidak dikenal (pakai auto/linux/windows-dotnet)."; exit 1; \
+		echo "ERROR: PKGTOOL_MODE=$(PKGTOOL_MODE) unknown (use auto/linux/windows-dotnet)."; exit 1; \
 	fi
 	@test -f $(STAGE_PKG)
 
 $(FINAL_PKG): $(STAGE_PKG)
 	cp $< $@
-	@echo "Hasil build: $@"
+	@echo "Build result: $@"
 	@ls -lh $@
 	@sha256sum $@
 

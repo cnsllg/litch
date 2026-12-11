@@ -1,174 +1,173 @@
 # Litch — PS4 PKG Downloader via Telegram
 
-> Rencana pengembangan lengkap: [LITCH_PLAN.md](LITCH_PLAN.md)
+> Full development plan: [LITCH_PLAN.md](LITCH_PLAN.md)
 
-Aplikasi PS4 penuh (fpkg/eboot.bin, **bukan payload**) yang menerima link
-download dari Telegram, me-resolve link hosting menjadi direct link, mengunduh
-file `.pkg` ke hardisk internal dengan aria2 (segmented + resume), lalu
-menginstallnya — semuanya di konsol yang sama.
+A full PS4 application (fpkg/eboot.bin, **not a payload**) that receives
+download links from Telegram, resolves hosting links into direct links,
+downloads `.pkg` files to the internal hard drive with aria2 (segmented +
+resume), and installs them — all on the same console.
 
-Prinsip konfigurasi: **tidak ada kredensial hardcoded.** Setiap user memakai
-bot Telegram dan API key hosting miliknya sendiri, dimasukkan lewat Settings
-aplikasi atau diimpor dari `config.json`. Aplikasi hanya hidup saat dibuka
-untuk mengunduh; bot tidak ditujukan untuk berjalan 24 jam.
+Configuration principle: **no hardcoded credentials.** Every user brings
+their own Telegram bot and hosting API keys, entered via the app's
+Settings screen or imported from `config.json`. The app only runs while
+open for downloading; the bot is not meant to run 24/7.
 
-**Target:** firmware **11.00** + GoldHEN terbaru (GoldHEN kini mendukung sampai
-14.02; pengujian Litch dipatok di 11.00). **Tidak ada mirror/upload ke cloud** —
-file hanya disimpan di HDD internal lalu diinstall lokal.
+**Target:** firmware **11.00** + the latest GoldHEN (GoldHEN now supports
+up to 14.02; Litch testing is pinned to 11.00). **No cloud mirror/upload** —
+files are only stored on the internal HDD and installed locally.
 
-## Status Fase 0 — hello-world (selesai & terverifikasi di konsol)
+## Phase 0 status — hello-world (complete & verified on console)
 
-Fase 0 selesai end-to-end (build + install + launch terverifikasi di
-konsol target, 11 Des 2026): `.gitignore` + git, placeholder title-ID
+Phase 0 is complete end-to-end (build + install + launch verified on the
+target console, Dec 11 2026): `.gitignore` + git, placeholder title-ID
 `PKGD00001` / content-ID `IV0000-PKGD00001_00-LITCH00000000000`
-(`toolchain/env.mk` sebagai sumber kanonis, cerminan di
-`resources/sce_sys/param.sjson`), art placeholder, dan fpkg hello-world
-yang terbukti ter-build oleh `make`. Toolchain Fase 0 = **OpenOrbis stok**
-di WSL2; keputusan final ps4-kit vs OpenOrbis (D2/D3) tetap di Spike S1.
+(`toolchain/env.mk` as the canonical source, mirrored in
+`resources/sce_sys/param.sjson`), placeholder art, and a hello-world fpkg
+proven to build with `make`. Phase 0 toolchain = **stock OpenOrbis** on
+WSL2; the final ps4-kit vs OpenOrbis decision (D2/D3) was made in Spike S1.
 
-**Build (dari WSL2, repo ini):**
+**Build (from WSL2, this repo):**
 
 ```bash
-make check-toolchain   # verifikasi OO_PS4_TOOLCHAIN/clang/ld.lld
-make clean && make     # hasil: build/Litch-fase0-hello-world.pkg
+make check-toolchain   # verify OO_PS4_TOOLCHAIN/clang/ld.lld
+make clean && make     # result: build/Litch.pkg
 ```
 
-Prasyarat: `OO_PS4_TOOLCHAIN` ter-export (atau fallback
-`~/Code/ps4-toolchain` bila ada), `clang`, `ld.lld`. Tahap `pkg_build`
-memakai `PkgTool.Core.dll` toolchain lewat dotnet Windows
-(`DOTNET_ROLL_FORWARD=LatestMajor`, mode `auto` di `toolchain/env.mk`)
-karena `PkgTool.Core` Linux gagal di Ubuntu 24.04 ("No usable version
-of libssl"); host Linux murni bisa memakai `PKGTOOL_MODE=linux`.
+Prerequisites: `OO_PS4_TOOLCHAIN` exported (or the `~/Code/ps4-toolchain`
+fallback when present), `clang`, `ld.lld`. The `pkg_build` step uses the
+toolchain's `PkgTool.Core.dll` via Windows dotnet
+(`DOTNET_ROLL_FORWARD=LatestMajor`, `auto` mode in `toolchain/env.mk`)
+because the Linux `PkgTool.Core` fails on Ubuntu 24.04 ("No usable version
+of libssl"); pure-Linux hosts can use `PKGTOOL_MODE=linux`.
 
-**Install di konsol (terverifikasi 11 Des 2026):** salin
-`build/Litch-fase0-hello-world.pkg` ke USB atau kirim via GoldHEN PKG
-Sender → install dari Package Installer → buka **Litch** dari home
-screen. Tampil: layar gelap, garis judul, palang hijau bergerak
-horizontal; `Options` untuk keluar, tombol PS untuk paksa tutup.
+**Install on console (verified Dec 11 2026):** copy `build/Litch.pkg` to
+USB or send it via GoldHEN's PKG Sender → install from Package Installer →
+open **Litch** from the home screen. It shows a dark screen, title bar,
+and a horizontally moving green bar; `Options` exits, the PS button
+force-closes.
 
-**Spike S1 (Fase 1) — libaria2 terbukti ter-build:** `bash
-scripts/build-aria2.sh all` membangun OpenSSL/zlib/expat + `libaria2.a`
-ke `~/litch-build/` (OpenOrbis stok; keputusan toolchain di
-`docs/spike-checklist.md`), lalu `make` di `tests/spike/aria2test/`
-menghasilkan `build/Litch-aria2-spike.pkg` untuk uji unduh/resume di
-konsol (langkah lengkap di `docs/spike-checklist.md` §S1).
+**Spike S1 (Phase 1) — libaria2 proven to build:** `bash
+scripts/build-aria2.sh all` builds OpenSSL/zlib/expat + `libaria2.a`
+into `~/litch-build/` (stock OpenOrbis; toolchain decision in
+`docs/spike-checklist.md`), then `make` in `tests/spike/aria2test/`
+produces `build/Litch-aria2-spike.pkg` for the console download/resume
+test (full steps in `docs/spike-checklist.md` §S1).
 
-**Fase 2 — kerangka aplikasi:** `make` di root membangun aplikasi utama
-(`build/Litch.pkg`, title-ID `PKGD00001`): tiga tab UI (Queue/Settings/
-Log) dengan teks FreeType, `config.json` termasking di Settings (default
-dibuat otomatis di `/data/Litch/config.json` — bisa diedit via FTP),
-`jobs.json` v1, log ter-redact di `/data/Litch/logs/app.log`, engine
-aria2 jalan di thread sendiri (shutdown bersih via Options). Unit test
-modul host: `make -C tests/host run`. Navigasi: **L1/R1** pindah tab,
-**Options** keluar.
+**Phase 2 — application skeleton:** root `make` builds the main app
+(`build/Litch.pkg`, title-ID `PKGD00001`): three UI tabs (Queue/Settings/
+Log) with FreeType text, masked `config.json` in Settings (default created
+automatically at `/data/Litch/config.json` — editable via FTP), `jobs.json`
+v1, redacted log at `/data/Litch/logs/app.log`, aria2 engine on its own
+thread (clean shutdown via Options). Host unit tests: `make -C tests/host
+run`. Navigation: **L1/R1** switch tabs, **Options** exits.
 
-**Fase 3 — unduhan manual pertama:** tab Settings → **Cross** membuka
-keyboard untuk Debug URL (atau isi `"debug": {"debug_url": "..."}` di
-`config.json` via FTP). Tab Queue → **Triangle** menambahkannya sebagai
-job: resolver memeriksa link (HEAD/Range), aria2 mengunduh ke
-`/data/Litch/downloads`, progres tampil di Queue, **Cross** =
-pause/resume job terpilih, **Square** = batal. Selesai → magic `.pkg`
-terverifikasi sebelum status `complete`.
+**Phase 3 — first manual download:** Settings tab → **Cross** opens the
+keyboard for the Debug URL (pre-filled with a hardcoded test URL; or set
+`"debug": {"debug_url": "..."}` in `config.json` via FTP). Queue tab →
+**Triangle** adds it as a job: the resolver inspects the link
+(HEAD/Range), aria2 downloads to `/data/Litch/downloads`, progress shows
+in Queue, **Cross** = pause/resume the selected job, **Square** = cancel.
+On completion the `.pkg` magic is verified before status `complete`.
 
-## Struktur proyek
+## Project structure
 
 ```
 litch/
-├── README.md                  <- dokumen ini: peta proyek
-├── LITCH_PLAN.md              <- rencana lengkap: goals, arsitektur, fase & checklist
-├── Makefile                   <- entry build Fase 0 (OpenOrbis; final diputuskan di Spike-1)
+├── README.md                  <- this file: project map
+├── LITCH_PLAN.md              <- full plan: goals, architecture, phases & checklists
+├── Makefile                   <- build entry point (stock OpenOrbis)
 ├── config/
-│   └── config.example.json    <- contoh config user (tanpa nilai asli)
+│   └── config.example.json    <- example user config (no real values)
 ├── docs/
-│   ├── references.md          <- daftar referensi riset (MLTB, OrbisWeb, dll)
-│   └── spike-checklist.md     <- verifikasi mekanisme berisiko sebelum fitur penuh
+│   ├── references.md          <- research reference list (MLTB, OrbisWeb, ...)
+│   └── spike-checklist.md     <- verification of risky mechanisms before full features
 ├── toolchain/
-│   ├── env.mk                 <- variabel toolchain (adaptasi ps4-kit/OpenOrbis)
-│   └── patches/aria2/         <- patch PS4 untuk aria2 1.37.0 (dari build-aria2.sh OrbisWeb)
+│   ├── env.mk                 <- toolchain variables (ps4-kit/OpenOrbis adaptation)
+│   └── patches/aria2/         <- PS4 patches for aria2 1.37.0 (from OrbisWeb's build-aria2.sh)
 ├── scripts/
-│   ├── fetch-deps.ps1/.sh     <- unduh dependensi terverifikasi checksum (aria2, cJSON, ImGui)
-│   ├── build-aria2.sh         <- build libaria2 statis untuk PS4 (adaptasi OrbisWeb)
-│   └── package.ps1/.sh        <- bungkus eboot.bin menjadi fpkg + fake-sign
+│   ├── fetch-deps.ps1/.sh     <- checksum-verified dependency downloads (aria2, cJSON, ImGui)
+│   ├── build-aria2.sh         <- build static libaria2 for PS4 (OrbisWeb adaptation)
+│   └── package.ps1/.sh        <- wrap eboot.bin into an fpkg + fake-sign
 ├── resources/
-│   ├── sce_sys/               <- param.sjson, icon0.png, pic0.png (title-id placeholder)
-│   └── data/cacert.pem        <- CA bundle Mozilla untuk TLS (diakses via /app0)
+│   ├── sce_sys/               <- param.sjson, icon0.png, pic0.png (placeholder title-id)
+│   └── data/cacert.pem        <- Mozilla CA bundle for TLS (accessed via /app0)
 ├── source/
-│   ├── main.cpp               <- lifecycle aplikasi, loop utama, urutan shutdown bersih
+│   ├── main.cpp               <- app lifecycle, main loop, clean shutdown order
 │   ├── app/
-│   │   ├── application.*      <- orkestrasi thread & konteks global
-│   │   ├── settings.*         <- load/save config user, masking token di UI/log
-│   │   ├── job_db.*           <- jobs persisten: origin URL -> gid aria2, status, retry
-│   │   └── logger.*           <- log file + overlay; wajib redact token/kunci
+│   │   ├── application.*      <- thread orchestration & global context
+│   │   ├── settings.*         <- load/save user config, token masking in UI/log
+│   │   ├── job_db.*           <- persistent jobs: origin URL -> aria2 gid, status, retry
+│   │   └── logger.*           <- file log + overlay; must redact tokens/keys
 │   ├── telegram/
-│   │   ├── telegram_client.*  <- REST libcurl: getMe, getUpdates, send/editMessage, callback
-│   │   ├── telegram_poller.*  <- thread long-polling, offset persisten, pairing chat-id
-│   │   └── commands.*         <- /add, /start, /pair, tombol pause/resume/cancel
+│   │   ├── telegram_client.*  <- REST via libcurl: getMe, getUpdates, send/editMessage, callback
+│   │   ├── telegram_poller.*  <- long-polling thread, persistent offset, chat-id pairing
+│   │   └── commands.*         <- /add, /start, /pair, pause/resume/cancel buttons
 │   ├── resolver/
-│   │   ├── resolver.h         <- kontrak hasil: Direct | Folder | NeedsBrowser | Error
-│   │   ├── resolver_registry.*<- dispatch per domain (pola MLTB)
-│   │   ├── mediafire.*        <- scrape tombol download + API folder 1.5 + password form
-│   │   ├── pixeldrain.*       <- API resmi (key user) + fallback CDN redirect
-│   │   ├── vikingfile.*       <- cek pola link tertanam; default NeedsBrowser (Turnstile)
-│   │   └── direct_link.*      <- URL .pkg langsung / tempelan direct link dari browser
+│   │   ├── resolver.h         <- result contract: Direct | Folder | NeedsBrowser | Error
+│   │   ├── resolver_registry.*<- per-domain dispatch (MLTB pattern)
+│   │   ├── mediafire.*        <- download-button scrape + folder API 1.5 + password form
+│   │   ├── pixeldrain.*       <- official API (user key) + CDN redirect fallback
+│   │   ├── vikingfile.*       <- embedded-link pattern check; default NeedsBrowser (Turnstile)
+│   │   └── direct_link.*      <- direct .pkg URLs / direct links pasted from a browser
 │   ├── download/
-│   │   ├── aria2_engine.*     <- wrapper libaria2: session, thread RUN_ONCE, command queue
-│   │   ├── download_manager.* <- antrean, konkurensi, retry & re-resolve link kedaluwarsa
-│   │   └── http_fetcher.*     <- klien HTTP libcurl bersama: cookie, redirect, POST form, HEAD/range
+│   │   ├── aria2_engine.*     <- libaria2 wrapper: session, RUN_ONCE thread, command queue
+│   │   ├── download_manager.* <- queueing, concurrency, retry & re-resolve expired links
+│   │   └── http_fetcher.*     <- shared libcurl HTTP client: cookies, redirect, POST form, HEAD/range
 │   ├── installer/
-│   │   ├── pkg_verify.*       <- magic header PKG, content-id & ukuran dari header pkg
-│   │   └── pkg_installer.*    <- sceAppInstUtilAppInstallPkg; fallback salin ke /data/pkg
+│   │   ├── pkg_verify.*       <- PKG magic header, content-id & size from the pkg header
+│   │   └── pkg_installer.*    <- sceAppInstUtilAppInstallPkg; fallback copy to /data/pkg
 │   ├── storage/
-│   │   └── paths.*            <- path /data/<app> (config, jobs, downloads, aria2 session)
+│   │   └── paths.*            <- /data/<app> paths (config, jobs, downloads, aria2 session)
 │   ├── ui/
-│   │   ├── ui_main.*          <- layar utama: tabs Queue / Settings / Log
-│   │   ├── ui_queue.*         <- daftar job + progress bar, kecepatan, ETA (snapshot engine)
-│   │   ├── ui_settings.*      <- form token/key, test koneksi, import config USB
-│   │   └── renderer.*         <- backend gambar (keputusan Spike-1: ps4-kit presenter / rasterizer sampel)
+│   │   ├── ui_main.*          <- main screen: Queue / Settings / Log tabs
+│   │   ├── ui_queue.*         <- job list + progress bar, speed, ETA (engine snapshot)
+│   │   ├── ui_settings.*      <- token/key form, connection test, USB config import
+│   │   └── renderer.*         <- drawing backend (Spike-S1 decision: OpenOrbis sample path)
 │   └── platform/
-│       ├── pad.*              <- wrapper scePad (+USB keyboard bila tersedia)
-│       ├── ime.*              <- wrapper sceImeDialog untuk input teks panjang
-│       └── util_fs.*          <- mkdir, statvfs (cek ruang kosong), tulis atomik (tmp+rename)
+│       ├── pad.*              <- scePad wrapper (+USB keyboard when available)
+│       ├── ime.*              <- sceImeDialog wrapper for long text input
+│       └── util_fs.*          <- mkdir, statvfs (free space), atomic write (tmp+rename)
 └── tests/
-    └── host/                  <- unit test sisi PC: parsing resolver, job_db, config schema
+    └── host/                  <- PC-side unit tests: resolver parsing, job_db, config schema
 ```
 
-## Alur data & thread
+## Data & thread flow
 
 ```
-Pengguna ──Telegram──► telegram_poller ──command──► resolver (http_fetcher)
-                                                        │ Direct/Folder/NeedsBrowser
-                                                        ▼
-UI thread ◄──snapshot 0.5s── aria2_engine (thread RUN_ONCE + command queue)
-                                                        │ tulis file
-                                                        ▼
+User ──Telegram──► telegram_poller ──command──► resolver (http_fetcher)
+                                                       │ Direct/Folder/NeedsBrowser
+                                                       ▼
+UI thread ◄──snapshot 0.5s── aria2_engine (RUN_ONCE thread + command queue)
+                                                       │ writes file
+                                                       ▼
                               downloads/*.pkg ──► pkg_verify ──► pkg_installer
-                                                        │
-Telegram ◄── editMessage berkala (5–10 dtk) ◄── download_manager (job_db)
+                                                       │
+Telegram ◄── periodic editMessage (5–10s) ◄── download_manager (job_db)
 ```
 
-Tiga thread kerja yang tidak saling memblokir: **poller Telegram**,
-**resolver** (HTTP blocking), dan **engine aria2**. UI hanya membaca snapshot
-dan mengirim command lewat queue — pola yang sama dengan download manager
-OrbisWeb (`app/src/ui/dm/dm.cpp`).
+Three worker threads that never block each other: the **Telegram
+poller**, the **resolver** (blocking HTTP), and the **aria2 engine**. The
+UI only reads snapshots and sends commands through the queue — the same
+pattern as OrbisWeb's download manager (`app/src/ui/dm/dm.cpp`).
 
-## Layout data saat runtime (di konsol)
+## Runtime data layout (on console)
 
 ```
-/data/Litch/                   <- data aplikasi (unsandboxed, pola /data/Wisp OrbisWeb)
-├── config.json                  <- token bot, api key, setelan user (jangan dibagikan)
-├── jobs.json                    <- job persisten: url asal, gid, status, percobaan
-├── downloads/                   <- file .pkg hasil unduhan (+ file kontrol .aria2)
+/data/Litch/                   <- app data (unsandboxed, /data/Wisp OrbisWeb pattern)
+├── config.json                  <- bot token, api key, user settings (never share)
+├── jobs.json                    <- persistent jobs: origin url, gid, status, attempts
+├── downloads/                   <- downloaded .pkg files (+ .aria2 control files)
 ├── aria2/
-│   ├── session.txt              <- save-session aria2 (interval 20 dtk)
-│   └── dht.dat                  <- (opsional, hanya jika torrent diaktifkan kelak)
-└── logs/                        <- aria2.log, app.log (token selalu di-redact)
+│   ├── session.txt              <- aria2 save-session (20s interval)
+│   └── dht.dat                  <- (optional, only if torrent is enabled later)
+└── logs/                        <- aria2.log, app.log (tokens always redacted)
 ```
 
-## Keputusan yang masih terbuka (ditutup lewat spike)
+## Open decisions (closed via spikes)
 
-1. Toolchain: adopsi **ps4-kit** ala OrbisWeb vs adaptasi ke **OpenOrbis stok**.
-2. Backend render UI: presenter ps4-kit vs jalur sampel OpenOrbis.
-3. Jalur install otomatis: `sceAppInstUtilAppInstallPkg` vs fallback `/data/pkg`.
+1. Toolchain: adopt **ps4-kit** (OrbisWeb style) vs adapt to **stock OpenOrbis**.
+2. UI render backend: ps4-kit presenter vs the OpenOrbis sample path.
+3. Automatic install path: `sceAppInstUtilAppInstallPkg` vs the `/data/pkg` fallback.
 
-Lihat `docs/spike-checklist.md`. Lisensi catatan: aria2 = GPLv2 (fpkg yang
-dibagikan ikut terseret), logika resolver ditulis ulang dari pola MLTB (MIT).
+See `docs/spike-checklist.md`. License note: aria2 = GPLv2 (a distributed
+fpkg is pulled along), resolver logic rewritten from the MLTB pattern (MIT).

@@ -1,446 +1,446 @@
 # Litch — Project Plan
 
-**Nama proyek:** Litch\
-**Jenis:** Aplikasi PS4 penuh (fpkg / `eboot.bin`, **bukan payload**, bukan program background)\
-**Fungsi inti:** Menerima link download dari Telegram, menyelesaikan link hosting menjadi direct link, mengunduh file `.pkg` ke hardisk internal dengan aria2 (multi-koneksi + resume), lalu menginstallnya untuk dimainkan di konsol yang sama. **Tidak ada tahap upload/mirror ke cloud apa pun** (Google Drive, rclone, Telegram cloud, dll.) — berbeda dengan MLTB yang memang berorientasi mirror, Litch berhenti di penyimpanan lokal + install.\
-**Status dokumen:** v1.0 — 11 Desember 2026 (dokumen rencana, bukan kode)\
-**Target firmware:** **11.00** (terkunci) dengan GoldHEN terbaru — pengujian dan
-perilaku API (terutama `sceAppInstUtil`) dipatok pada 11.00.\
-**Pendahulu konteks:** riset MLTB (Anas), OrbisWeb, direct-stream-ps5, Remote PKG Installer — lihat [§17 Referensi lengkap](#17-referensi-lengkap)
+**Project name:** Litch\
+**Type:** Full PS4 application (fpkg / `eboot.bin`, **not a payload**, not a background program)\
+**Core function:** Receives download links from Telegram, resolves hosting links into direct links, downloads `.pkg` files to the internal hard disk with aria2 (multi-connection + resume), then installs them to be played on the same console. **There is no upload/mirror-to-cloud stage of any kind** (Google Drive, rclone, Telegram cloud, etc.) — unlike MLTB, which is indeed mirror-oriented, Litch stops at local storage + install.\
+**Document status:** v1.0 — 11 December 2026 (planning document, not code)\
+**Target firmware:** **11.00** (locked in) with the latest GoldHEN — testing and
+API behavior (especially `sceAppInstUtil`) are pinned to 11.00.\
+**Predecessor context:** research on MLTB (Anas), OrbisWeb, direct-stream-ps5, Remote PKG Installer — see [§17 Complete references](#17-complete-references)
 
 ---
 
-## Daftar isi
+## Table of contents
 
-1. [Ringkasan eksekutif](#1-ringkasan-eksekutif)
+1. [Executive summary](#1-executive-summary)
 2. [Goals & non-goals](#2-goals--non-goals)
 3. [Scope](#3-scope)
-4. [Constraints, asumsi & batasan platform](#4-constraints-asumsi--batasan-platform)
-5. [Arsitektur sistem](#5-arsitektur-sistem)
-6. [Desain konfigurasi & keamanan](#6-desain-konfigurasi--keamanan)
-7. [Desain resolver link](#7-desain-resolver-link)
-8. [Desain bot Telegram](#8-desain-bot-telegram)
-9. [Desain download engine (aria2)](#9-desain-download-engine-aria2)
-10. [Desain installer PKG](#10-desain-installer-pkg)
-11. [Desain UI/UX](#11-desain-uiux)
-12. [Layout penyimpanan & runtime](#12-layout-penyimpanan--runtime)
-13. [Dependensi lengkap](#13-dependensi-lengkap)
-14. [Roadmap step-by-step (fase, task, checklist, exit criteria)](#14-roadmap-step-by-step)
-15. [Strategi testing & QA](#15-strategi-testing--qa)
-16. [Risiko & mitigasi](#16-risiko--mitigasi)
-17. [Referensi lengkap](#17-referensi-lengkap)
-18. [Keputusan terbuka](#18-keputusan-terbuka)
-19. [Definisi selesai (Definition of Done)](#19-definisi-selesai-definition-of-done)
+4. [Constraints, assumptions & platform limitations](#4-constraints-assumptions--platform-limitations)
+5. [System architecture](#5-system-architecture)
+6. [Configuration & security design](#6-configuration--security-design)
+7. [Link resolver design](#7-link-resolver-design)
+8. [Telegram bot design](#8-telegram-bot-design)
+9. [Download engine design (aria2)](#9-download-engine-design-aria2)
+10. [PKG installer design](#10-pkg-installer-design)
+11. [UI/UX design](#11-uiux-design)
+12. [Storage & runtime layout](#12-storage--runtime-layout)
+13. [Full dependencies](#13-full-dependencies)
+14. [Roadmap step-by-step (phases, tasks, checklist, exit criteria)](#14-roadmap-step-by-step-phases-tasks-checklist-exit-criteria)
+15. [Testing & QA strategy](#15-testing--qa-strategy)
+16. [Risks & mitigation](#16-risks--mitigation)
+17. [Complete references](#17-complete-references)
+18. [Open decisions](#18-open-decisions)
+19. [Definition of Done](#19-definition-of-done)
 20. [Appendix](#20-appendix)
 
 ---
 
-## 1. Ringkasan eksekutif
+## 1. Executive summary
 
-Litch adalah aplikasi homebrew PS4 yang berjalan sebagai **aplikasi penuh**
-di firmware yang sudah ter-GoldHEN. Pengguna membuka Litch, lalu mengirim link
-dari Telegram (mis. Pixeldrain, MediaFire, Vikingfile) ke bot Telegram
-miliknya sendiri. Litch me-resolve link tersebut menjadi direct link, mengunduh
-file `.pkg` ke hardisk internal menggunakan **aria2** (dikonversi menjadi
-library statis `libaria2`, meniru cara OrbisWeb), menampilkan progres, dan
-menginstall pkg setelah selesai.
+Litch is a PS4 homebrew application that runs as a **full application**
+on GoldHEN-exploited firmware. The user opens Litch, then sends a link
+from Telegram (e.g. Pixeldrain, MediaFire, Vikingfile) to their own
+Telegram bot. Litch resolves that link into a direct link, downloads
+the `.pkg` file to the internal hard disk using **aria2** (converted into
+a static `libaria2` library, imitating how OrbisWeb does it), displays
+progress, and installs the pkg once it is complete.
 
-Keputusan arsitektur utama yang sudah dikunci oleh pemilik proyek:
+Key architectural decisions already locked in by the project owner:
 
-- ✅ Aplikasi PS4 penuh, bukan payload / bukan daemon background.
-- ✅ Bot **tidak** harus hidup 24 jam; aplikasi hanya dibuka saat ingin mengunduh.
-- ✅ **Tidak ada token/kunci hardcoded.** Setiap user membawa bot Telegram dan
-  API key hosting-nya sendiri, diisi lewat Settings aplikasi atau file
-  `config.json` yang diimpor dari USB.
-- ✅ Tidak ada server perantara (relay/VPS). Bot Telegram diakses langsung oleh
-  aplikasi dari PS4 via HTTPS long-polling.
-- ✅ Download engine memakai **aria2 asli yang di-port ke PS4** (bukan engine
-  tulisan sendiri), seperti download manager OrbisWeb.
+- ✅ Full PS4 application, not a payload / not a background daemon.
+- ✅ The bot does **not** have to stay alive 24/7; the application is only opened when the user wants to download.
+- ✅ **No hardcoded token/key.** Every user brings their own Telegram bot and
+  hosting API key, entered via the application's Settings or a
+  `config.json` file imported from USB.
+- ✅ No intermediary server (relay/VPS). The Telegram bot is accessed directly by the
+  application from the PS4 via HTTPS long-polling.
+- ✅ The download engine uses **the real aria2 ported to PS4** (not a
+  hand-written engine), like OrbisWeb's download manager.
 
 ---
 
 ## 2. Goals & non-goals
 
-### 2.1 Goals (tujuan utama)
+### 2.1 Goals (main objectives)
 
-- [ ] User dapat mengirim link hosting apa pun dari Telegram dan file `.pkg`
-      terunduh ke HDD internal PS4 tanpa perlu PC perantara manual.
-- [ ] Progres download terlihat jelas di layar PS4 (persen, kecepatan, ETA,
-      ukuran) ala download manager aria2, dan terpantau dari Telegram.
-- [ ] Download dapat **pause/resume**, termasuk setelah aplikasi ditutup paksa
-      di tengah jalan (resume lintas restart).
-- [ ] Link yang direct-link-nya kedaluwarsa dapat di-resolve ulang dari URL asal
-      dan download dilanjutkan, bukan diulang dari nol.
-- [ ] Setelah file utuh terverifikasi, pkg **terinstall otomatis** dari dalam
-      aplikasi (fallback manual yang terdokumentasi bila API install tertutup).
-- [ ] Seluruh kredensial (token bot, API key) milik user sendiri dan tidak ikut
-      terdistribusi di dalam fpkg.
+- [ ] The user can send any hosting link from Telegram and the `.pkg` file
+      is downloaded to the PS4's internal HDD with no manual intermediary PC needed.
+- [ ] Download progress is clearly visible on the PS4 screen (percentage, speed, ETA,
+      size), aria2 download-manager style, and is monitored from Telegram.
+- [ ] Downloads can be **paused/resumed**, including after the application is force-closed
+      mid-download (resume across restarts).
+- [ ] Links whose direct link has expired can be re-resolved from the original URL
+      and the download continued, not restarted from zero.
+- [ ] Once the file is verified complete, the pkg is **automatically installed** from within
+      the application (documented manual fallback if the install API is closed off).
+- [ ] All credentials (bot token, API key) belong to the user themselves and are not
+      distributed inside the fpkg.
 
-### 2.2 Non-goals (sengaja di luar scope awal)
+### 2.2 Non-goals (intentionally outside the initial scope)
 
-- Download berjalan di background saat game lain dimainkan (mustahil untuk
-  aplikasi fpkg biasa di PS4 — lihat §4).
-- Bot Telegram berjalan 24/7 atau menerima link saat aplikasi tutup lebih dari
-  jendela antrean server Telegram (±24 jam).
-- Mirror/leech/upload ke cloud **sama sekali tidak dikerjakan** — tidak ada
-  upload ke Google Drive, rclone cloud, Telegram cloud, atau layanan sejenis
-  seperti pada MLTB. Satu-satunya tujuan file adalah HDD internal konsol ini
-  untuk diinstall dan dimainkan lokal.
-- Melewati CAPTCHA/Turnstile/Cloudflare managed challenge secara otomatis.
-  Host semacam itu memakai jalur `NeedsBrowser` (§7), bukan bypass.
-- Mengunduh konten yang tidak dimiliki/diizinkan pengguna; Litch adalah alat
-  unduh generik — tanggung jawab isi adalah pengguna.
+- Downloads running in the background while another game is played (impossible for a
+  regular fpkg application on the PS4 — see §4).
+- The Telegram bot running 24/7 or accepting links while the application is closed for longer than
+  Telegram's server queue window (±24 hours).
+- Mirror/leech/upload to the cloud **not done at all** — no
+  upload to Google Drive, rclone cloud, Telegram cloud, or similar services
+  as in MLTB. The file's only destination is this console's internal HDD,
+  to be installed and played locally.
+- Automatically bypassing CAPTCHA/Turnstile/Cloudflare managed challenges.
+  Such hosts use the `NeedsBrowser` path (§7), not a bypass.
+- Downloading content the user does not own/have permission for; Litch is a generic
+  download tool — responsibility for the content lies with the user.
 
 ---
 
 ## 3. Scope
 
-### 3.1 In scope (MVP sampai rilis 1.0)
+### 3.1 In scope (MVP through release 1.0)
 
-- Aplikasi fpkg penuh: boot dari home screen, UI DualShock 4, Settings, log.
-- Klien Telegram langsung dari PS4: pairing chat, terima link, `/add`,
-  `/status`, pause/resume/cancel, edit pesan progres, notifikasi selesai/gagal.
-- Resolver host: **direct link generik**, **Pixeldrain** (API + folder/list),
+- Full fpkg application: boots from the home screen, DualShock 4 UI, Settings, log.
+- Telegram client directly from the PS4: chat pairing, receive links, `/add`,
+  `/status`, pause/resume/cancel, edit progress messages, completion/failure notifications.
+- Host resolvers: **generic direct link**, **Pixeldrain** (API + folder/list),
   **MediaFire** (file, folder, password), **Vikingfile** (best-effort +
   `NeedsBrowser`).
-- Engine aria2: segmented multi-connection, resume persisten, antrean beberapa
-  job, kebijakan koneksi per-host (single-connection untuk host tertentu).
-- Penyimpanan **hanya** di HDD internal (`/data/Litch/` atau setara), cek ruang kosong — tanpa tujuan cloud apa pun.
-- Verifikasi file `.pkg` (magic header) sebelum install; cegah install file HTML/error.
-- Auto-install via `sceAppInstUtil` bila terbukti bekerja di firmware target;
-  fallback resmi: file disalin ke lokasi yang terbaca Package Installer GoldHEN.
-- Import konfigurasi dari USB (`config.json`) + pengisian lewat IME di Settings.
-- Dokumentasi pengguna: cara membuat bot (BotFather), pairing, menambah host.
+- aria2 engine: segmented multi-connection, persistent resume, a queue of several
+  jobs, per-host connection policies (single-connection for certain hosts).
+- Storage **only** on the internal HDD (`/data/Litch/` or equivalent), free-space check — no cloud destination of any kind.
+- Verification of `.pkg` files (magic header) before install; prevent installing HTML/error files.
+- Auto-install via `sceAppInstUtil` if proven to work on the target firmware;
+  official fallback: the file is copied to a location readable by GoldHEN's Package Installer.
+- Configuration import from USB (`config.json`) + entry via IME in Settings.
+- User documentation: how to create a bot (BotFather), pairing, adding hosts.
 
-### 3.2 Out of scope awal (backlog pasca-1.0)
+### 3.2 Initially out of scope (post-1.0 backlog)
 
-- Torrent/magnet (aria2 mendukungnya, tapi produk berfokus pada file `.pkg`).
-- Ekstraksi/gabungan arsip multipart otomatis (`.001`, `.part1.rar`, …).
-- Web UI / kontrol dari HP/PC selain Telegram.
-- USB keyboard/mouse penuh (dukungan dasar boleh menyusul).
-- Banyak bahasa UI (mulai satu bahasa; teks dibuat mudah dilokalkan).
-
----
-
-## 4. Constraints, asumsi & batasan platform
-
-| # | Batasan / asumsi | Implikasi desain |
-|---|---|---|
-| C1 | Satu aplikasi foreground dalam satu waktu di PS4 | Download hanya berjalan saat Litch terbuka; UI harus memperjelas status ini ke pengguna |
-| C2 | Firmware target **terkunci di 11.00** dengan GoldHEN terbaru (GoldHEN kini mendukung sampai 14.02, tetapi Litch hanya diuji pada 11.00 agar perilaku toolchain & `sceAppInstUtil` konsisten; portabilitas ke firmware lain adalah pekerjaan terpisah bila dibutuhkan) | Toolchain, header SDK, dan perilaku `sceAppInstUtil` diuji hanya pada 11.00 dulu |
-| C3 | Aplikasi fpkg fake-signed hanya jalan di konsol exploited | Packaging memakai jalur fake-sign homebrew; bukan jalur retail resmi |
-| C4 | Jaringan PS4 praktis IPv4 (resolver kit menjawab IPv4) | aria2 `disable-ipv6=true` seperti OrbisWeb; TLS wajib CA bundle terbaru |
-| C5 | Jam sistem PS4 harus benar agar TLS valid | Saat `getMe`/fetch gagal karena cert, pesan error mengarahkan cek tanggal/jam |
-| C6 | Direct link banyak host bersifat sementara / terikat IP | Job DB menyimpan **URL asal**; resume = re-resolve lalu `continue=true` |
-| C7 | Kredensial adalah milik user perorangan | Tidak ada secret di repo/fpkg; config asli di `.gitignore`; log wajib redact |
-| C8 | aria2 berlisensi GPLv2; MLTB berlisensi MIT | Bila fpkg dibagikan publik, source Litch wajib dibuka di bawah GPLv2; logika resolver ditulis ulang dalam C++ mengikuti pola MLTB |
-| C9 | Sebagian host anti-bot berubah tanpa pemberitahuan | Resolver modular per-host; kegagalan satu host tidak menjatuhkan host lain |
+- Torrent/magnet (aria2 supports it, but the product focuses on `.pkg` files).
+- Automatic extraction/joining of multipart archives (`.001`, `.part1.rar`, …).
+- Web UI / control from a phone/PC other than Telegram.
+- Full USB keyboard/mouse (basic support may follow).
+- Many UI languages (start with one language; text made easy to localize).
 
 ---
 
-## 5. Arsitektur sistem
+## 4. Constraints, assumptions & platform limitations
 
-### 5.1 Diagram komponen
-
-```
-                        ┌──────────────────────────────────────────────┐
-                        │                 PS4 (Litch)                │
-                        │                                              │
-  HP pengguna           │  ┌─────────────┐   command queue           │
-  ──Telegram──► api.telegram.org                                     │
-                        │  │ telegram_   │──────────────┐            │
-                        │  │ poller      │              ▼            │
-                        │  └─────────────┘        ┌───────────┐      │
-                        │         ▲               │ resolver  │      │
-                        │         │ status        │ registry  │      │
-                        │  ┌──────┴────────┐      └─────┬─────┘      │
-                        │  │ download_     │            │ Direct/    │
-                        │  │ manager       │◄───────────┘ Folder     │
-                        │  └──────┬────────┘                          │
-                        │         │ snapshot 0.5 dtk                  │
-                        │  ┌──────▼────────┐      ┌──────────────┐   │
-                        │  │ aria2_engine  │─────►│  /data/Litch │   │
-                        │  │ (libaria2,    │ file │  downloads/  │   │
-                        │  │  thread       │      └──────┬───────┘   │
-                        │  │  RUN_ONCE)    │             ▼            │
-                        │  └───────────────┘      ┌──────────────┐   │
-                        │         ▲               │ pkg_installer│   │
-                        │         │               └──────────────┘   │
-                        │  UI thread (pad + renderer, baca snapshot)  │
-                        │  job_db (URL asal <-> gid, status)          │
-                        └──────────────────────────────────────────────┘
-```
-
-### 5.2 Model thread
-
-Mengikuti pola download manager OrbisWeb (`app/src/ui/dm/dm.cpp`):
-
-1. **Main/UI thread** — render VideoOut, input `scePad`, membaca snapshot job,
-   mengirim command. Tidak pernah melakukan HTTP blocking.
-2. **aria2 engine thread** — loop `aria2::run(session, RUN_ONCE)`; di antara
-   turn memproses command queue (Add/Pause/Resume/Remove), tiap ±0,5 detik
-   mengambil snapshot (`getDownloadHandle`) untuk UI & Telegram.
-3. **Telegram poller thread** — `getUpdates` long-polling (timeout ±25 dtk),
-   menerjemahkan pesan menjadi command; posting command tidak memblokir polling.
-4. **Resolver invocation** — dijalankan di thread poller atau worker kecil
-   terpisah (HTTP fetch blocking); hasilnya di-enqueue sebagai `Add` ke engine.
-   Fetch halaman host **tidak** boleh dilakukan di engine thread maupun UI thread.
-
-### 5.3 Modul (petakan ke struktur folder)
-
-| Modul | Tanggung jawab | Dependensi utama |
+| # | Constraint / assumption | Design implication |
 |---|---|---|
-| `source/main.cpp` | lifecycle aplikasi, urutan start/stop engine, shutdown bersih (save-session) | semua modul |
-| `source/app/application.*` | konteks global, orkestrasi thread | telegram, download, ui |
-| `source/app/settings.*` | muat/simpan `config.json`, masking, import USB, validasi | `cJSON`, `storage/paths` |
-| `source/app/job_db.*` | job persisten (URL asal, gid, status, percobaan, target file) | `cJSON`, tulis atomik |
-| `source/app/logger.*` | log file + ringkasan untuk layar Log; redact secret | — |
+| C1 | One foreground application at a time on the PS4 | Downloads only run while Litch is open; the UI must make this status clear to the user |
+| C2 | Target firmware **locked to 11.00** with the latest GoldHEN (GoldHEN now supports up to 14.02, but Litch is only tested on 11.00 so toolchain & `sceAppInstUtil` behavior stays consistent; portability to other firmware is separate work if needed) | Toolchain, SDK headers, and `sceAppInstUtil` behavior are tested on 11.00 only first |
+| C3 | Fake-signed fpkg applications only run on exploited consoles | Packaging uses the homebrew fake-sign path; not the official retail path |
+| C4 | PS4 networking is practically IPv4 (the kit resolver answers IPv4) | aria2 `disable-ipv6=true` like OrbisWeb; TLS requires an up-to-date CA bundle |
+| C5 | The PS4 system clock must be correct for TLS to be valid | When `getMe`/fetch fails due to a cert, the error message directs the user to check the date/time |
+| C6 | Many hosts' direct links are temporary / IP-bound | The job DB stores the **original URL**; resume = re-resolve then `continue=true` |
+| C7 | Credentials belong to the individual user | No secrets in the repo/fpkg; the real config is in `.gitignore`; logs must be redacted |
+| C8 | aria2 is GPLv2-licensed; MLTB is MIT-licensed | If the fpkg is shared publicly, the Litch source must be released under GPLv2; the resolver logic is rewritten in C++ following MLTB's patterns |
+| C9 | Some anti-bot hosts change without notice | Modular per-host resolvers; one host failing does not take down the others |
+
+---
+
+## 5. System architecture
+
+### 5.1 Component diagram
+
+```
+                         ┌──────────────────────────────────────────────┐
+                         │                 PS4 (Litch)                │
+                         │                                              │
+   User's phone          │  ┌─────────────┐   command queue           │
+   ──Telegram──► api.telegram.org                                     │
+                         │  │ telegram_   │──────────────┐            │
+                         │  │ poller      │              ▼            │
+                         │  └─────────────┘        ┌───────────┐      │
+                         │         ▲               │ resolver  │      │
+                         │         │ status        │ registry  │      │
+                         │  ┌──────┴────────┐      └─────┬─────┘      │
+                         │  │ download_     │            │ Direct/    │
+                         │  │ manager       │◄───────────┘ Folder     │
+                         │  └──────┬────────┘                          │
+                         │         │ snapshot 0.5 s                  │
+                         │  ┌──────▼────────┐      ┌──────────────┐   │
+                         │  │ aria2_engine  │─────►│  /data/Litch │   │
+                         │  │ (libaria2,    │ file │  downloads/  │   │
+                         │  │  thread       │      └──────┬───────┘   │
+                         │  │  RUN_ONCE)    │             ▼            │
+                         │  └───────────────┘      ┌──────────────┐   │
+                         │         ▲               │ pkg_installer│   │
+                         │         │               └──────────────┘   │
+                         │  UI thread (pad + renderer, reads snapshot)  │
+                         │  job_db (original URL <-> gid, status)          │
+                         └──────────────────────────────────────────────┘
+```
+
+### 5.2 Thread model
+
+Following the OrbisWeb download manager pattern (`app/src/ui/dm/dm.cpp`):
+
+1. **Main/UI thread** — renders VideoOut, reads `scePad` input, reads job
+   snapshots, sends commands. Never performs blocking HTTP.
+2. **aria2 engine thread** — loops `aria2::run(session, RUN_ONCE)`; between
+   turns it processes the command queue (Add/Pause/Resume/Remove), every ±0.5 seconds
+   takes a snapshot (`getDownloadHandle`) for the UI & Telegram.
+3. **Telegram poller thread** — `getUpdates` long-polling (timeout ±25 s),
+   translates messages into commands; posting a command does not block polling.
+4. **Resolver invocation** — run on the poller thread or a small separate
+   worker (blocking HTTP fetch); its result is enqueued as an `Add` to the engine.
+   Fetching a host page must **not** be done on the engine thread or the UI thread.
+
+### 5.3 Modules (mapped to the folder structure)
+
+| Module | Responsibility | Main dependencies |
+|---|---|---|
+| `source/main.cpp` | application lifecycle, engine start/stop order, clean shutdown (save-session) | all modules |
+| `source/app/application.*` | global context, thread orchestration | telegram, download, ui |
+| `source/app/settings.*` | load/save `config.json`, masking, USB import, validation | `cJSON`, `storage/paths` |
+| `source/app/job_db.*` | persistent jobs (original URL, gid, status, attempts, target file) | `cJSON`, atomic writes |
+| `source/app/logger.*` | file log + summary for the Log screen; secret redaction | — |
 | `source/telegram/telegram_client.*` | REST: `getMe`, `getUpdates`, `sendMessage`, `editMessageText`, `answerCallbackQuery` | `http_fetcher`, `cJSON` |
-| `source/telegram/telegram_poller.*` | loop polling, offset persisten, pairing whitelist | `telegram_client`, `settings`, `job_db` |
-| `source/telegram/commands.*` | parsing `/add`, `/start`, `/pair`, callback tombol | `resolver`, `download_manager` |
-| `source/resolver/*` | kontrak resolver + implementasi per host (§7) | `http_fetcher`, `cJSON` |
-| `source/download/http_fetcher.*` | HTTP client libcurl bersama (GET/POST form/HEAD, cookie jar, redirect, ukuran) | libcurl, OpenSSL |
-| `source/download/aria2_engine.*` | wrapper `libaria2`: session, thread, command queue, snapshot | `libaria2` (aria2 1.37.0) |
-| `source/download/download_manager.*` | kebijakan antrean, konkurensi, retry, re-resolve saat expired | `aria2_engine`, `job_db`, `resolver` |
-| `source/installer/pkg_verify.*` | magic `.pkg`, parse header (content-id, ukuran) pola `pkg.c` flatz | — |
-| `source/installer/pkg_installer.*` | `sceAppInstUtilAppInstallPkg`; fallback `/data/pkg`; cek `AppExists` | libSceAppInstUtil |
-| `source/storage/paths.*` | path `/data/Litch/...`, buat folder, cek ruang kosong | `util_fs` |
-| `source/ui/*` | layar Queue/Settings/Log, progress bar, form input | renderer, pad, ime |
-| `source/platform/*` | wrapper `scePad`, `sceImeDialog`, fs util, waktu | SDK PS4 |
+| `source/telegram/telegram_poller.*` | polling loop, persistent offset, pairing whitelist | `telegram_client`, `settings`, `job_db` |
+| `source/telegram/commands.*` | parsing `/add`, `/start`, `/pair`, button callbacks | `resolver`, `download_manager` |
+| `source/resolver/*` | resolver contract + per-host implementations (§7) | `http_fetcher`, `cJSON` |
+| `source/download/http_fetcher.*` | shared libcurl HTTP client (GET/POST form/HEAD, cookie jar, redirect, size) | libcurl, OpenSSL |
+| `source/download/aria2_engine.*` | `libaria2` wrapper: session, thread, command queue, snapshot | `libaria2` (aria2 1.37.0) |
+| `source/download/download_manager.*` | queue policy, concurrency, retry, re-resolve on expiry | `aria2_engine`, `job_db`, `resolver` |
+| `source/installer/pkg_verify.*` | `.pkg` magic, header parsing (content-id, size), flatz `pkg.c` pattern | — |
+| `source/installer/pkg_installer.*` | `sceAppInstUtilAppInstallPkg`; `/data/pkg` fallback; `AppExists` check | libSceAppInstUtil |
+| `source/storage/paths.*` | `/data/Litch/...` paths, create folders, free-space check | `util_fs` |
+| `source/ui/*` | Queue/Settings/Log screens, progress bar, input forms | renderer, pad, ime |
+| `source/platform/*` | `scePad`, `sceImeDialog`, fs util, time wrappers | PS4 SDK |
 
-Struktur folder lengkap ada di `README.md` proyek.
+The complete folder structure is in the project's `README.md`.
 
 ---
 
-## 6. Desain konfigurasi & keamanan
+## 6. Configuration & security design
 
-### 6.1 Sumber konfigurasi (urutan prioritas)
+### 6.1 Configuration sources (priority order)
 
-1. `/data/Litch/config.json` — config aktif milik user.
-2. Import dari USB: `<USB>/litch/config.json` (tombol di Settings) — jalur
-   tercepat untuk token panjang.
-3. Pengetikan manual lewat IME di layar Settings (satu-time setup).
+1. `/data/Litch/config.json` — the user's active config.
+2. Import from USB: `<USB>/litch/config.json` (button in Settings) — the
+   fastest path for long tokens.
+3. Manual typing via IME on the Settings screen (one-time setup).
 
-Contoh skema tersedia di `config/config.example.json` (tanpa nilai asli).
+An example schema is available in `config/config.example.json` (no real values).
 
-### 6.2 Field konfigurasi
+### 6.2 Configuration fields
 
-| Field | Wajib | Keterangan |
+| Field | Required | Description |
 |---|---|---|
-| `telegram.bot_token` | ya | Dari @BotFather milik user sendiri — format `id:secret` |
-| `telegram.allowed_chat_id` | pairing | `0` = belum pairing; terisi otomatis via `/pair` (§8) |
-| `hosts.pixeldrain.api_key` | tidak | Kosong = anonymous Pixeldrain (limit lebih ketat) |
-| `download.max_concurrent` | default 3 | Job aktif bersamaan |
-| `download.split` | default 8 | Koneksi per file (diturunkan untuk host single-connection) |
-| `download.dir` | `/data/Litch/downloads` | Folder hasil unduhan |
-| `download.auto_install` | ya | Coba install otomatis setelah verifikasi lolos |
-| `download.delete_pkg_after_install` | tidak | Hapus file pkg setelah terinstall sukses |
+| `telegram.bot_token` | yes | From the user's own @BotFather — format `id:secret` |
+| `telegram.allowed_chat_id` | pairing | `0` = not yet paired; filled automatically via `/pair` (§8) |
+| `hosts.pixeldrain.api_key` | no | Empty = anonymous Pixeldrain (tighter limits) |
+| `download.max_concurrent` | default 3 | Concurrent active jobs |
+| `download.split` | default 8 | Connections per file (lowered for single-connection hosts) |
+| `download.dir` | `/data/Litch/downloads` | Download results folder |
+| `download.auto_install` | yes | Try automatic install after verification passes |
+| `download.delete_pkg_after_install` | no | Delete the pkg file after successful install |
 
-### 6.3 Aturan keamanan (checklist implementasi)
+### 6.3 Security rules (implementation checklist)
 
-- [ ] Tidak ada string token/secret yang tertanam di `eboot.bin` maupun repo;
-      `config.json` asli masuk `.gitignore`.
-- [ ] Token & API key **tidak pernah** ditulis ke log; tampil di UI hanya 4
-      karakter terakhir (`•••••a1b2`).
-- [ ] Chat yang tidak ter-whitelist diabaikan diam-diam (tidak ada balasan).
-- [ ] Kode pairing 6 digit kedaluwarsa ≤5 menit dan sekali pakai.
-- [ ] Verifikasi sertifikat TLS selalu ON (`check-certificate=true`,
-      CA bundle dari paket); tidak ada mode insecure di build rilis.
-- [ ] Folder config hanya di data aplikasi konsol itu sendiri; dokumentasi
-      pengguna memperingatkan: jangan bagikan `config.json`.
-- [ ] (Opsional lanjutan) Cookie/User-Agent kustom per domain untuk host
-      tertentu — diperlakukan sebagai kredensial, default kosong.
+- [ ] No token/secret strings embedded in `eboot.bin` or the repo;
+      the real `config.json` is in `.gitignore`.
+- [ ] Tokens & API keys are **never** written to logs; shown in the UI only with the last 4
+      characters (`•••••a1b2`).
+- [ ] Chats not on the whitelist are silently ignored (no reply).
+- [ ] 6-digit pairing codes expire in ≤5 minutes and are single-use.
+- [ ] TLS certificate verification always ON (`check-certificate=true`,
+      CA bundle from the package); no insecure mode in release builds.
+- [ ] The config folder lives only in this console's own application data; user
+      documentation warns: do not share `config.json`.
+- [ ] (Optional follow-up) Per-domain custom cookies/User-Agents for specific
+      hosts — treated as credentials, empty by default.
 
 ---
 
-## 7. Desain resolver link
+## 7. Link resolver design
 
-### 7.1 Kontrak hasil resolver (satu untuk semua host)
+### 7.1 Resolver result contract (one for all hosts)
 
 ```
 ResolverResult =
   Direct       { url, filename?, size?, headers[], max_connections }
-  Folder       { items[] { url asal, filename, path relatif, size? }, headers[] }
-  NeedsBrowser { host, pesan_instruksi_untuk_user }   // mis. Vikingfile/Turnstile
-  Error        { kode_string, pesan_untuk_user }      // mis. password salah, file hilang
+  Folder       { items[] { original url, filename, relative path, size? }, headers[] }
+  NeedsBrowser { host, instruction_message_for_user }   // e.g. Vikingfile/Turnstile
+  Error        { string_code, message_for_user }      // e.g. wrong password, file missing
 ```
 
-Kontrak ini meniru pola MLTB (string direct / tuple `(url, header)` / dict
-folder) tetapi diekspresikan sebagai varian bertipe di C++. Registry memetakan
-domain → fungsi resolver (pola dispatcher MLTB `direct_link_generator()`).
+This contract imitates the MLTB pattern (direct string / tuple `(url, header)` / folder dict)
+but is expressed as a typed variant in C++. The registry maps
+domain → resolver function (MLTB's `direct_link_generator()` dispatcher pattern).
 
-### 7.2 Per-host
+### 7.2 Per host
 
-**A. Direct link generik** (`resolver/direct_link.*`)
-- URL yang sudah berakhiran `.pkg` (atau path file biner jelas) diterima apa adanya.
-- Dipakai juga untuk direct link hasil salinan dari browser (jalur `NeedsBrowser`).
-- Preflight: `HEAD`/range ringan untuk mengambil nama file (`Content-Disposition`)
-  dan ukuran bila server mendukung.
+**A. Generic direct link** (`resolver/direct_link.*`)
+- URLs already ending in `.pkg` (or with an obviously binary file path) are accepted as-is.
+- Also used for direct links copied from the browser (the `NeedsBrowser` path).
+- Preflight: lightweight `HEAD`/range to get the file name (`Content-Disposition`)
+  and size if the server supports it.
 
 **B. Pixeldrain** (`resolver/pixeldrain.*`)
-- File: `GET https://pixeldrain.com/api/file/<id>` dengan API key user bila diisi
-  (format auth diverifikasi di Spike S5; tanpa key = anonymous).
-- Folder/list: ekspansi `/api/list/<id>` menjadi daftar item `Folder`.
-- Fallback gaya MLTB: ikuti redirect `https://cdn.pixeldrain.eu.cc/<id>` bila
-  endpoint API gagal — URL CDN hasil redirect dipakai sebagai direct link.
-- Catatan rate-limit anonymous: kegagalan 403/429 diterjemahkan ke pesan
-  "coba lagi nanti / isi API key" di Telegram, bukan error mentah.
+- File: `GET https://pixeldrain.com/api/file/<id>` with the user's API key if filled in
+  (auth format verified in Spike S5; no key = anonymous).
+- Folder/list: expand `/api/list/<id>` into a list of `Folder` items.
+- MLTB-style fallback: follow the redirect `https://cdn.pixeldrain.eu.cc/<id>` if
+  the API endpoint fails — the redirect's CDN URL is used as the direct link.
+- Anonymous rate-limit note: 403/429 failures are translated into a message
+  "try again later / fill in an API key" on Telegram, not a raw error.
 
-**C. MediaFire** (`resolver/mediafire.*`) — porting pola `mediafire()` MLTB:
-- [ ] URL sudah `download<N>.mediafire.com/...` → pakai langsung.
-- [ ] GET halaman file (UA browser modern, cookie jar, ikut redirect);
-      ekstrak `href` dari `a[@aria-label="Download file"]` **atau**
+**C. MediaFire** (`resolver/mediafire.*`) — porting MLTB's `mediafire()` pattern:
+- [ ] URL already `download<N>.mediafire.com/...` → use directly.
+- [ ] GET the file page (modern browser UA, cookie jar, follow redirects);
+      extract `href` from `a[@aria-label="Download file"]` **or**
       `a[@id="downloadButton"]`.
-- [ ] Bila ada `data-scrambled-url`: decode base64 → direct link.
-- [ ] `href` protocol-relative (`//...`) → GET sekali lagi (rekursi terbatas).
-- [ ] Halaman error/password: file berpassword di-POST dengan field
-      `downloadp` (password dari konvensi `url::password` dari pesan Telegram).
-- [ ] Link `retry`/`continue-btn` (repair) diikuti satu lapis seperti MLTB.
-- [ ] Folder: API MediaFire 1.5 `folder/get_info.php` + `folder/get_content.php`
-      (rekursif), tiap file tetap di-resolve per-file.
-- Referensi regex pendukung: `ChillQuant/direct-stream-ps5/resolver.py`
-  membuktikan pola ekstraksi yang sama bekerja dengan fetch HTTP biasa.
+- [ ] If there is `data-scrambled-url`: base64-decode → direct link.
+- [ ] Protocol-relative `href` (`//...`) → GET once more (bounded recursion).
+- [ ] Error/password page: password-protected files are POSTed with the field
+      `downloadp` (password from the `url::password` convention from the Telegram message).
+- [ ] `retry`/`continue-btn` (repair) links are followed one layer deep like MLTB.
+- [ ] Folder: MediaFire API 1.5 `folder/get_info.php` + `folder/get_content.php`
+      (recursive); each file is still resolved per file.
+- Supporting regex reference: `ChillQuant/direct-stream-ps5/resolver.py`
+  proves the same extraction pattern works with plain HTTP fetch.
 
 **D. Vikingfile** (`resolver/vikingfile.*`)
-- Dokumentasi resmi Vikingfile hanya menyediakan API upload/metadata, **tidak
-  ada endpoint download**; direct link diterbitkan setelah Turnstile di browser.
-- [ ] Best-effort: bila halaman sudah memuat `"link":"https://..."` atau
-      tombol `download-link` berisi URL nyata, ekstrak dan pakai.
-- [ ] Default: kembalikan `NeedsBrowser` dengan instruksi berbahasa jelas:
-      "Buka link di browser, klik Download, salin direct link dari tab
-      Downloads browser, lalu kirim direct link itu ke bot."
-- [ ] Bila pada akhirnya direct link diterima: paksa kebijakan single-connection
-      (§7.3) dan header `Referer: https://vikingfile.com/`.
+- Vikingfile's official documentation only provides an upload/metadata API; there is
+  **no download endpoint**; direct links are issued after Turnstile in the browser.
+- [ ] Best-effort: if the page already contains `"link":"https://..."` or a
+      `download-link` button containing a real URL, extract and use it.
+- [ ] Default: return `NeedsBrowser` with clearly-worded instructions:
+      "Open the link in a browser, click Download, copy the direct link from the browser's
+      Downloads tab, then send that direct link to the bot."
+- [ ] If a direct link is eventually received: force the single-connection
+      policy (§7.3) and the `Referer: https://vikingfile.com/` header.
 
-### 7.3 Kebijakan per-host (hasil riset direct-stream-ps5)
+### 7.3 Per-host policy (direct-stream-ps5 research results)
 
-| Host | split | Referer wajib | Catatan |
+| Host | split | Required Referer | Notes |
 |---|---|---|---|
-| MediaFire | multi (default user) | `https://www.mediafire.com/` | CDN mendukung range |
-| Pixeldrain | multi | — | hormati 429 dari API |
-| Vikingfile | **1** | `https://vikingfile.com/` | token sekali pakai, hindari multi-stream |
-| 1fichier (lisan kelak) | **1** | `https://1fichier.com/` | ada wait-limit |
+| MediaFire | multi (user default) | `https://www.mediafire.com/` | CDN supports range |
+| Pixeldrain | multi | — | respect 429s from the API |
+| Vikingfile | **1** | `https://vikingfile.com/` | single-use token, avoid multi-stream |
+| 1fichier (future, spoken of) | **1** | `https://1fichier.com/` | has a wait limit |
 
-Daftar ini disimpan sebagai data konfigurasi internal dan dapat diperbarui
-lewat update aplikasi, bukan hardcode tersebar.
+This list is stored as internal configuration data and can be updated
+via application updates, not scattered hardcoding.
 
-### 7.4 Menambah host baru (prosedur baku)
+### 7.4 Adding a new host (standard procedure)
 
-- [ ] Dokumentasikan mekanisme host: API resmi / scrape pola apa / captcha?
-- [ ] Bila captcha (Turnstile/hCaptcha/Cloudflare managed) → hanya jalur
-      `NeedsBrowser`, jangan menjanjikan bypass.
-- [ ] Tambah satu file `resolver/<host>.*` + satu baris registry; host lain tidak berubah.
-- [ ] Tambah fixture HTML tersimpan (disanitasi) ke `tests/host/` dan uji ekstraksi offline.
-- [ ] Tetapkan kebijakan split + Referer host tersebut.
+- [ ] Document the host's mechanism: official API / what scraping pattern / captcha?
+- [ ] If captcha (Turnstile/hCaptcha/Cloudflare managed) → `NeedsBrowser` path only,
+      do not promise a bypass.
+- [ ] Add one `resolver/<host>.*` file + one registry line; other hosts unchanged.
+- [ ] Add a saved (sanitized) HTML fixture to `tests/host/` and test extraction offline.
+- [ ] Set the split + Referer policy for that host.
 
 ---
 
-## 8. Desain bot Telegram
+## 8. Telegram bot design
 
-### 8.1 Siklus hidup
+### 8.1 Lifecycle
 
-1. User mengisi `bot_token` di Settings → tombol **Test** memanggil `getMe`;
-   UI menampilkan `@username` bot bila sukses.
-2. Thread poller mulai: `getUpdates?timeout=25&allowed_updates=["message","callback_query"]`.
-3. **Pairing**: pesan pertama dari chat yang belum dikenal dibalas aplikasi
-   dengan kode 6 digit yang tampil di layar TV; user mengirim
-   `/pair <kode>` dalam ≤5 menit → `allowed_chat_id` tersimpan permanen.
-   (Alternatif: user mengisi chat ID manual di Settings.)
-4. Offset update disimpan di disk setelah setiap batch diproses → tidak ada
-   perintah yang tereksekusi dua kali setelah restart (Telegram mengantrekan
-   update ±24 jam, jadi link yang dikirim sebelum aplikasi dibuka tetap diterima).
+1. The user fills in `bot_token` in Settings → the **Test** button calls `getMe`;
+   the UI shows the bot's `@username` on success.
+2. The poller thread starts: `getUpdates?timeout=25&allowed_updates=["message","callback_query"]`.
+3. **Pairing**: the first message from an unknown chat is answered by the application
+   with a 6-digit code shown on the TV screen; the user sends
+   `/pair <code>` within ≤5 minutes → `allowed_chat_id` is stored permanently.
+   (Alternative: the user fills in the chat ID manually in Settings.)
+4. The update offset is saved to disk after each batch is processed → no
+   command is executed twice after a restart (Telegram queues
+   updates for ±24 hours, so links sent before the application is opened are still received).
 
-### 8.2 Perintah & pesan
+### 8.2 Commands & messages
 
-| Perintah / aksi | Perilaku |
+| Command / action | Behavior |
 |---|---|
-| `/start` | Balas status pairing + bantuan singkat |
-| `/pair <kode>` | Kaitkan chat ini sebagai satu-satunya chat yang diizinkan |
-| `/add <url>` (atau kirim URL langsung) | Resolve → enqueue → balas kartu job dengan tombol Pause/Lanjutkan/Batal |
-| `/status` | Daftar job aktif + progres |
-| `/pause`, `/resume`, `/cancel` (+ parameter gid/job) | Kendalikan job terkait |
-| Callback tombol job | Sama seperti perintah di atas, tanpa mengetik |
-| Edit pesan progres | Tiap 5–10 detik per job (hormati rate limit Telegram; tangani `retry_after` 429) |
-| Notifikasi akhir | Selesai (nama file + aksi install) / gagal (pesan manusiawi per §7) |
+| `/start` | Reply with pairing status + brief help |
+| `/pair <code>` | Bind this chat as the only allowed chat |
+| `/add <url>` (or send a URL directly) | Resolve → enqueue → reply with a job card with Pause/Resume/Cancel buttons |
+| `/status` | List of active jobs + progress |
+| `/pause`, `/resume`, `/cancel` (+ gid/job parameter) | Control the relevant job |
+| Job button callbacks | Same as the commands above, without typing |
+| Progress message edits | Every 5–10 seconds per job (respect Telegram's rate limit; handle `retry_after` 429) |
+| Final notification | Complete (file name + install action) / failed (human-readable message per §7) |
 
-### 8.3 Penanganan error Telegram
+### 8.3 Telegram error handling
 
-- [ ] `401` token salah → poller berhenti, UI menandai "Token tidak valid".
-- [ ] `409` conflict (token dipakai di tempat lain) → backoff, pesan jelas di layar Log.
-- [ ] Link tidak didukung / `NeedsBrowser` → balasan instruksi, bukan traceback.
-- [ ] Pesan berisi banyak URL → setiap URL menjadi job terpisah dalam satu antrean.
-- [ ] Grup chat: hanya chat yang di-pair yang dilayani; dokumentasikan soal
-      privacy mode bot di grup bila user mempair grup (umumnya pakai chat pribadi).
+- [ ] `401` wrong token → the poller stops, the UI marks "Invalid token".
+- [ ] `409` conflict (token used elsewhere) → backoff, clear message on the Log screen.
+- [ ] Unsupported link / `NeedsBrowser` → an instructional reply, not a traceback.
+- [ ] A message containing multiple URLs → each URL becomes a separate job in one queue.
+- [ ] Group chats: only the paired chat is served; document bot
+      privacy mode in groups if the user pairs a group (usually a private chat is used).
 
 ---
 
-## 9. Desain download engine (aria2)
+## 9. Download engine design (aria2)
 
-### 9.1 Integrasi `libaria2`
+### 9.1 `libaria2` integration
 
-Meniru OrbisWeb (`scripts/build-aria2.sh` + `app/src/ui/dm/dm.cpp`):
+Imitating OrbisWeb (`scripts/build-aria2.sh` + `app/src/ui/dm/dm.cpp`):
 
-- Build **aria2 1.37.0** sebagai library statis (`--enable-libaria2`), backend
-  OpenSSL 3 + zlib + expat; tanpa GnuTLS/nettle/gmp/libgcrypt/libssh2/c-ares/
-  sqlite/WebSocket/NLS. Terapkan patch PS4 OrbisWeb di
-  `toolchain/patches/aria2/` (opsi soket FreeBSD, seed random dari OpenSSL,
-  hook `fork()` dimatikan, perbaikan DHT).
-- App hanya menautkan hasil build (`libaria2.a` + header `aria2/aria2.h` +
-  dependensi statisnya) — source aria2 **tidak** di-vendor ke repo; diunduh
-  oleh `scripts/fetch-deps.*` dengan verifikasi SHA-256.
-- Pemakaian API: `aria2::libraryInit` → `sessionNew(options, config)` →
+- Build **aria2 1.37.0** as a static library (`--enable-libaria2`), with the
+  OpenSSL 3 + zlib + expat backend; without GnuTLS/nettle/gmp/libgcrypt/libssh2/c-ares/
+  sqlite/WebSocket/NLS. Apply OrbisWeb's PS4 patches in
+  `toolchain/patches/aria2/` (FreeBSD socket option, random seed from OpenSSL,
+  `fork()` hook disabled, DHT fixes).
+- The app only links the build output (`libaria2.a` + `aria2/aria2.h` headers +
+  its static dependencies) — the aria2 source is **not** vendored into the repo; it is downloaded
+  by `scripts/fetch-deps.*` with SHA-256 verification.
+- API usage: `aria2::libraryInit` → `sessionNew(options, config)` →
   `addUri(session, &gid, {uri}, perDownloadOptions)` →
-  loop `aria2::run(session, RUN_ONCE)` di thread engine →
-  `getDownloadHandle` untuk snapshot → `pauseDownload`/`unpauseDownload`/
-  `removeDownload` → `shutdown(session, force)` + `sessionFinal` saat keluar.
+  `aria2::run(session, RUN_ONCE)` loop on the engine thread →
+  `getDownloadHandle` for snapshots → `pauseDownload`/`unpauseDownload`/
+  `removeDownload` → `shutdown(session, force)` + `sessionFinal` on exit.
 
-### 9.2 Opsi sesi global (adaptasi dari OrbisWeb, sesuaikan nama path Litch)
+### 9.2 Global session options (adapted from OrbisWeb, adjust Litch path names)
 
-| Opsi | Nilai | Alasan |
+| Option | Value | Reason |
 |---|---|---|
-| `dir` | `/data/Litch/downloads` | folder hasil unduhan |
-| `continue` | `true` | resume via file kontrol `.aria2` |
-| `file-allocation` | `none` | PS4 libc tidak punya fallocate |
-| `disable-ipv6` | `true` | resolver jaringan PS4 IPv4 |
-| `ca-certificate` | `/app0/data/cacert.pem` | CA bundle tertanam di paket |
-| `check-certificate` | `true` | keamanan TLS |
-| `max-concurrent-downloads` | dari config (default 3) | batasi beban disk/jaringan |
-| `split` / `max-connection-per-server` | dari config, **per-download dapat diturunkan** | kebijakan host §7.3 |
-| `min-split-size` | `1M` | hindari potongan mikro |
-| `save-session` | `/data/Litch/aria2/session.txt` | antrean sesi terakhir |
-| `save-session-interval`, `auto-save-interval` | `20` | cegah kehilangan posisi saat crash |
-| `input-file` | session.txt bila ada saat start | pulihkan sesi sebelumnya |
-| `no-conf` | `true` | abaikan `~/.aria2/aria2.conf` |
-| `max-tries` / `retry-wait` / `connect-timeout` / `timeout` | `5` / `3` / `20` / `40` | ketahanan jaringan rumah |
-| `disk-cache` | `16M` | kurangi seek HDD 5400rpm pada konsol lama |
-| `summary-interval` | `0` | matikan keluaran console aria2 |
-| `log`, `console-log-level` | file log, `error` | tidak mengotori layar |
-| `seed-time` | `0` | jangan seeding (torrent di luar scope awal) |
+| `dir` | `/data/Litch/downloads` | download results folder |
+| `continue` | `true` | resume via `.aria2` control files |
+| `file-allocation` | `none` | PS4 libc has no fallocate |
+| `disable-ipv6` | `true` | PS4 network resolver is IPv4 |
+| `ca-certificate` | `/app0/data/cacert.pem` | CA bundle embedded in the package |
+| `check-certificate` | `true` | TLS security |
+| `max-concurrent-downloads` | from config (default 3) | limit disk/network load |
+| `split` / `max-connection-per-server` | from config, **lowerable per download** | host policy §7.3 |
+| `min-split-size` | `1M` | avoid micro-chunks |
+| `save-session` | `/data/Litch/aria2/session.txt` | last session queue |
+| `save-session-interval`, `auto-save-interval` | `20` | prevent losing position on crash |
+| `input-file` | session.txt if present at start | restore the previous session |
+| `no-conf` | `true` | ignore `~/.aria2/aria2.conf` |
+| `max-tries` / `retry-wait` / `connect-timeout` / `timeout` | `5` / `3` / `20` / `40` | home-network resilience |
+| `disk-cache` | `16M` | reduce HDD seeking at 5400rpm on old consoles |
+| `summary-interval` | `0` | turn off aria2 console output |
+| `log`, `console-log-level` | log file, `error` | do not dirty the screen |
+| `seed-time` | `0` | do not seed (torrent outside initial scope) |
 
-Opsi per-download saat `addUri`: `dir` (folder job), `out` (nama file final),
-`header` (Referer/Cookie/UA hasil resolusi), `split`/`max-connection-per-server`
-hasil kebijakan host.
+Per-download options at `addUri`: `dir` (job folder), `out` (final file name),
+`header` (Referer/Cookie/UA from resolution), `split`/`max-connection-per-server`
+from the host policy.
 
-### 9.3 Resume & direct-link kedaluwarsa
+### 9.3 Resume & expired direct links
 
-- [ ] `job_db` menyimpan per job: URL asal, nama file target, gid aria2 terakhir,
-      header/kebijakan host, jumlah percobaan resolve.
-- [ ] Saat aplikasi start: muat sesi aria2 (`input-file`) → job yang masih
-      berjalan otomatis lanjut dengan `continue=true`.
-- [ ] Bila job error karena link kedaluwarsa (403/404 setelah sebelumnya jalan):
-      `download_manager` memanggil resolver ulang atas URL asal, menghapus
-      entri aria2 lama **tanpa menghapus file bagian**, lalu `addUri` ulang
-      dengan `out` yang sama + `continue=true`.
-- [ ] Bila server tidak mendukung Range (resume ditolak): mulai ulang file itu
-      dari nol dan catat di job (`restarted_not_resumable`), tetap lanjut job lain.
-- [ ] Batas percobaan re-resolve (mis. 3×) → status `failed` + pesan Telegram ramah.
+- [ ] `job_db` stores per job: original URL, target file name, last aria2 gid,
+      host header/policy, number of resolve attempts.
+- [ ] At application start: load the aria2 session (`input-file`) → jobs still
+      in progress automatically continue with `continue=true`.
+- [ ] If a job errors because its link expired (403/404 after previously running):
+      `download_manager` re-invokes the resolver on the original URL, deletes the
+      old aria2 entry **without deleting the partial file**, then `addUri` again
+      with the same `out` + `continue=true`.
+- [ ] If the server does not support Range (resume refused): restart that file
+      from zero and record it in the job (`restarted_not_resumable`), continue the other jobs as usual.
+- [ ] Re-resolve attempt limit (e.g. 3×) → `failed` status + a friendly Telegram message.
 
-### 9.4 Antarmuka engine (kontrak internal)
+### 9.4 Engine interface (internal contract)
 
 ```
 class Aria2Engine {
-  start(sessionOptions) / stop(forceSave)          // siklus thread
-  add(command) -> gid / error                       // dari download_manager
+  start(sessionOptions) / stop(forceSave)          // thread lifecycle
+  add(command) -> gid / error                       // from download_manager
   pause(gid) / resume(gid) / remove(gid, deleteFiles)
   snapshot() -> { gid: {status, completed, total, speed, connections, files[]} }
   onEvent callback (start/pause/complete/error) -> download_manager
@@ -449,557 +449,557 @@ class Aria2Engine {
 
 ---
 
-## 10. Desain installer PKG
+## 10. PKG installer design
 
-Urutan tahap setelah unduhan `complete` dari aria2:
+Stage order after a `complete` download from aria2:
 
-1. **Verifikasi** (`pkg_verify.*`): file >= header minimum, magic header PKG
-   cocok; bila parser header tersedia (pola `pkg.c` flatz) ambil content-id,
-   judul, ukuran package untuk ditampilkan di UI & Telegram.
-   File yang gagal verifikasi (mis. halaman HTML terselubung) **tidak** diinstall,
-   status job menjadi `failed_verify` + pesan jelas.
-2. **Cek terinstall**: `sceAppInstUtilAppExists(titleId)` — bila sudah ada,
-   tawarkan/tandai "sudah terinstall" (perilaku overwrite mengikuti API; catat hasil spike).
-3. **Install otomatis**: `sceAppInstUtilInitialize()` lalu
-   `sceAppInstUtilAppInstallPkg(path, 0)`; poll progres bila API menyediakan.
-   (Mekanisme ini dipakai homebrew loader modern; ketersediaannya bergantung
-   firmware/HEN caller — dibuktikan di Spike S2.)
-4. **Fallback resmi** (bila install otomatis gagal): file disiapkan di lokasi
-   yang terbaca GoldHEN Package Installer (`/data/pkg/…`) dan pengguna diminta
-   menginstall dari menu Package Installer; Litch menampilkan langkahnya.
-   Alternatif lanjutan: jalur BGFT Remote PKG Installer (URL HTTP) — dicatat
-   sebagai rencana cadangan, tidak dikerjakan sebelum S2 membuktikan kebutuhan.
-5. **Pasca-install**: opsional hapus file pkg (`delete_pkg_after_install`),
-   tandai job `installed`, kirim notifikasi Telegram "...sudah terinstall, selamat bermain".
-
----
-
-## 11. Desain UI/UX
-
-### 11.1 Layar
-
-| Layar | Isi utama |
-|---|---|
-| **Queue** (home) | Daftar job: nama file (terpotong rapi), progress bar, %, kecepatan, ETA, ukuran selesai/total, ikon status (antre/unduh/pause/selesai/gagal/install). Header menampilkan status bot (@username / belum pairing / token invalid) dan ruang disk kosong. |
-| **Job detail / opsi** | Rincian satu job + aksi: Pause/Lanjut/Batal/Hapus file/Install ulang. |
-| **Settings** | Token bot (mask), status test `getMe`, chat pairing (+kode tampil), API key Pixeldrain, split & konkurensi, auto-install, tombol Import config USB, tombol Test Pixeldrain. |
-| **Log** | Baris log terakhir (ter-redact) untuk diagnosis tanpa PC. |
-
-### 11.2 Kontrol pad (usulan, final saat implementasi)
-
-| Tombol | Aksi |
-|---|---|
-| D-pad / stick kiri | Navigasi daftar & menu |
-| Cross (✕) | Pilih / buka detail / konfirmasi |
-| Circle (O) | Kembali |
-| Triangle (△) | Menu aksi job / opsi kontekstual |
-| L1/R1 | Pindah tab (Queue · Settings · Log) |
-| Options | Menu aplikasi (tentang, keluar) |
-| R3/L3 | (cadangan) tampilkan log cepat |
-
-### 11.3 Input teks
-
-- Token panjang (±46 karakter) sangat tidak nyaman diketik via IME pad →
-  jalur utama adalah **import `config.json` dari USB**; IME hanya fallback.
-- Dukungan USB keyboard bila terdeteksi (pola OrbisWeb) sebagai peningkatan UX opsional Fase 8+.
-
-### 11.4 Prinsip tampilan
-
-- Bahasa Indonesia untuk teks pengguna (struktur string siap dilokalkan).
-- Angka ukuran memakai satuan biner manusiawi (MiB/GiB), kecepatan B/dtk.
-- Tidak ada animasi yang mengorbankan keterbacaan progres; snapshot UI 2×/detik cukup.
+1. **Verification** (`pkg_verify.*`): file >= minimum header, PKG magic header
+   matches; if a header parser is available (flatz `pkg.c` pattern), take the content-id,
+   title, package size to display in the UI & Telegram.
+   Files that fail verification (e.g. a disguised HTML page) are **not** installed,
+   the job status becomes `failed_verify` + a clear message.
+2. **Already-installed check**: `sceAppInstUtilAppExists(titleId)` — if it already exists,
+   offer/mark "already installed" (overwrite behavior follows the API; record the spike result).
+3. **Automatic install**: `sceAppInstUtilInitialize()` then
+   `sceAppInstUtilAppInstallPkg(path, 0)`; poll progress if the API provides it.
+   (This mechanism is used by modern homebrew loaders; its availability depends on
+   the firmware/HEN of the caller — proven in Spike S2.)
+4. **Official fallback** (if automatic install fails): the file is prepared in a location
+   readable by GoldHEN's Package Installer (`/data/pkg/…`) and the user is asked
+   to install it from the Package Installer menu; Litch displays the steps.
+   A further alternative: the Remote PKG Installer BGFT path (HTTP URL) — noted
+   as a backup plan, not pursued before S2 proves the need.
+5. **Post-install**: optionally delete the pkg file (`delete_pkg_after_install`),
+   mark the job `installed`, send a Telegram notification "...already installed, happy playing".
 
 ---
 
-## 12. Layout penyimpanan & runtime
+## 11. UI/UX design
 
-### 12.1 Di dalam paket (read-only, `/app0`)
+### 11.1 Screens
+
+| Screen | Main content |
+|---|---|
+| **Queue** (home) | Job list: file name (neatly truncated), progress bar, %, speed, ETA, completed/total size, status icons (queued/downloading/paused/complete/failed/install). The header shows bot status (@username / not yet paired / invalid token) and free disk space. |
+| **Job detail / options** | Details of one job + actions: Pause/Resume/Cancel/Delete file/Reinstall. |
+| **Settings** | Bot token (masked), `getMe` test status, pairing chat (+ code shown), Pixeldrain API key, split & concurrency, auto-install, USB config Import button, Pixeldrain Test button. |
+| **Log** | Latest (redacted) log lines for diagnosis without a PC. |
+
+### 11.2 Pad controls (proposed, final at implementation)
+
+| Button | Action |
+|---|---|
+| D-pad / left stick | Navigate lists & menus |
+| Cross (✕) | Select / open detail / confirm |
+| Circle (O) | Back |
+| Triangle (△) | Job action menu / contextual options |
+| L1/R1 | Switch tabs (Queue · Settings · Log) |
+| Options | Application menu (about, quit) |
+| R3/L3 | (spare) show quick log |
+
+### 11.3 Text input
+
+- Long tokens (±46 characters) are very uncomfortable to type via the pad IME →
+  the main path is **importing `config.json` from USB**; the IME is only a fallback.
+- USB keyboard support if detected (OrbisWeb pattern) as an optional UX improvement in Phase 8+.
+
+### 11.4 Display principles
+
+- Indonesian language for user-facing text (string structure ready to be localized).
+- Size numbers use human-readable binary units (MiB/GiB), speeds B/s.
+- No animation that sacrifices progress readability; UI snapshots 2×/second are enough.
+
+---
+
+## 12. Storage & runtime layout
+
+### 12.1 Inside the package (read-only, `/app0`)
 
 ```
-/app0/data/cacert.pem        CA bundle Mozilla (perbarui berkala lewat rilis baru)
-/app0/sce_sys/...            param, ikon, pic
+/app0/data/cacert.pem        Mozilla CA bundle (update periodically via new releases)
+/app0/sce_sys/...            param, icon, pic
 ```
 
-### 12.2 Di HDD konsol (bisa-tulis, unsandboxed ala `/data/Wisp` OrbisWeb)
+### 12.2 On the console HDD (writable, unsandboxed like OrbisWeb's `/data/Wisp`)
 
 ```
 /data/Litch/
-├── config.json              token bot, allowed_chat_id, api key, setelan
-├── telegram_offset.txt      offset getUpdates terakhir
-├── jobs.json                job persisten (URL asal <-> gid, status)
+├── config.json              bot token, allowed_chat_id, api key, settings
+├── telegram_offset.txt      last getUpdates offset
+├── jobs.json                persistent jobs (original URL <-> gid, status)
 ├── downloads/
-│   ├── <file>.pkg           hasil akhir
-│   ├── <file>.pkg.aria2     file kontrol resume aria2
-│   └── <folder-job>/...     isi folder hasil resolusi (folder host)
+│   ├── <file>.pkg           final result
+│   ├── <file>.pkg.aria2     aria2 resume control file
+│   └── <job-folder>/...     contents of the resolved folder (host folder)
 ├── aria2/
-│   └── session.txt          save-session aria2
+│   └── session.txt          aria2 save-session
 └── logs/
     ├── app.log
     └── aria2.log
 ```
 
-Aturan tulis:
+Write rules:
 
-- [ ] Tulis atomik untuk `config.json` & `jobs.json` (tulis `.tmp` lalu rename).
-- [ ] Buat folder secara idempotent saat start (`mkdir` aman bila sudah ada).
-- [ ] Sebelum enqueue: cek ruang kosong (`statvfs`) ≥ ukuran file bila diketahui
-      (atau margin aman bila ukuran tak diketahui) → gagal ramah, bukan di tengah jalan.
-- [ ] Nama file dari server/host disanitasi (buang path traversal `../`, karakter ilegal FS PS4).
+- [ ] Atomic writes for `config.json` & `jobs.json` (write `.tmp` then rename).
+- [ ] Create folders idempotently at start (`mkdir` safe if already present).
+- [ ] Before enqueueing: check free space (`statvfs`) ≥ file size if known
+      (or a safe margin if the size is unknown) → a friendly failure, not mid-download.
+- [ ] File names from the server/host are sanitized (remove path traversal `../`, illegal PS4 FS characters).
 
 ---
 
-## 13. Dependensi lengkap
+## 13. Full dependencies
 
-### 13.1 Platform & toolchain pengembangan
+### 13.1 Platform & development toolchain
 
-| Komponen | Pilihan / catatan | Dipilih di |
+| Component | Choice / notes | Decided in |
 |---|---|---|
-| Konsol uji | PS4 firmware **11.00** + GoldHEN terbaru (mendukung sampai 14.02) — target pengujian terkunci di 11.00 | Terkunci (pemilik proyek) |
-| Toolchain PS4 | **ps4-kit** (iHaiDeeZ, turunan OpenOrbis, clang 21 + libc++) **atau** OpenOrbis stok + ports — salah satu, bukan keduanya | Spike S1 |
-| Sistem build host | Windows + **WSL2 (Linux)** disarankan (mengikuti cara OrbisWeb membangun) | Fase 0 |
-| Bahasa aplikasi | C++17/20 (library `libaria2` adalah C++), sedikit C untuk wrapper SDK | — |
-| Pembungkus fpkg | skrip packaging toolchain terpilih (`gp4`/param) + **fake-sign** untuk GoldHEN | Fase 10 |
-| Git | version control; repo privat sampai keputusan lisensi/distribusi diambil | Fase 0 |
+| Test console | PS4 firmware **11.00** + latest GoldHEN (supports up to 14.02) — test target locked to 11.00 | Locked (project owner) |
+| PS4 toolchain | **ps4-kit** (iHaiDeeZ, an OpenOrbis derivative, clang 21 + libc++) **or** stock OpenOrbis + ports — one of them, not both | Spike S1 |
+| Host build system | Windows + **WSL2 (Linux)** recommended (following how OrbisWeb builds) | Phase 0 |
+| Application language | C++17/20 (`libaria2` is C++), a little C for SDK wrappers | — |
+| fpkg wrapper | the chosen toolchain's packaging scripts (`gp4`/param) + **fake-sign** for GoldHEN | Phase 10 |
+| Git | version control; private repo until a licensing/distribution decision is made | Phase 0 |
 
-### 13.2 Library native pada aplikasi
+### 13.2 Native libraries in the application
 
-| Library | Peran | Sumber / versi patokan |
+| Library | Role | Source / reference version |
 |---|---|---|
-| **aria2 1.37.0** → `libaria2.a` | engine download: HTTP/HTTPS/FTP, segmented, resume, kontrol `.aria2` | upstream aria2; di-build statis mengikuti `build-aria2.sh` OrbisWeb (tarball terverifikasi SHA-256) |
-| **OpenSSL 3.x** | TLS untuk aria2 & libcurl; CA bundle dari paket | dari sysroot ps4-kit/OpenOrbis ports (versi tepat dikunci saat build pertama) |
-| **zlib** | kompresi aria2 | sysroot toolchain |
-| **expat** | XML aria2 (metalink/RPC internal) | sysroot toolchain |
-| **libcurl** | fetch resolver + REST Telegram, cookie jar, redirect, POST form | ports toolchain (kunci versi saat fetch-deps) — pastikan **satu** OpenSSL yang sama dengan aria2 agar tidak ada simbol TLS ganda |
-| **cJSON** | parse JSON: config, Telegram, API Pixeldrain/MediaFire | vendored single-file, pin versi + checksum |
-| **Dear ImGui** (opsional) | UI teks/overlay bila renderer terpilih mendukung | diputuskan di Spike S1 bersama backend render |
-| **libarchive** (Fase lanjutan) | ekstrak arsip/ZIP bila file multipart ditangani | pola OrbisWeb; hanya bila scope multipart dibuka |
+| **aria2 1.37.0** → `libaria2.a` | download engine: HTTP/HTTPS/FTP, segmented, resume, `.aria2` control | upstream aria2; statically built following OrbisWeb's `build-aria2.sh` (SHA-256-verified tarball) |
+| **OpenSSL 3.x** | TLS for aria2 & libcurl; CA bundle from the package | from the ps4-kit/OpenOrbis ports sysroot (exact version locked at the first build) |
+| **zlib** | aria2 compression | toolchain sysroot |
+| **expat** | aria2 XML (metalink/internal RPC) | toolchain sysroot |
+| **libcurl** | resolver fetch + Telegram REST, cookie jar, redirect, POST forms | toolchain ports (lock the version at fetch-deps) — ensure **one** shared OpenSSL with aria2 so there are no duplicate TLS symbols |
+| **cJSON** | JSON parsing: config, Telegram, Pixeldrain/MediaFire APIs | vendored single file, version + checksum pinned |
+| **Dear ImGui** (optional) | text UI/overlay if the chosen renderer supports it | decided in Spike S1 together with the render backend |
+| **libarchive** (later phase) | archive/ZIP extraction if multipart files are handled | OrbisWeb pattern; only if the multipart scope is opened |
 
-Backend render UI (VideoOut presenter ps4-kit vs rasterizer sampel OpenOrbis
-vs SDL2 port) adalah keputusan Spike S1 — struktur modul `ui/` dibuat agar
-backend dapat diganti tanpa menyentuh logika queue/settings.
+The UI render backend (ps4-kit's VideoOut presenter vs the OpenOrbis sample rasterizer
+vs an SDL2 port) is a Spike S1 decision — the `ui/` module structure is made so the
+backend can be swapped without touching queue/settings logic.
 
-### 13.3 Tooling PC & perangkat bantu
+### 13.3 PC tooling & auxiliary devices
 
-| Tool | Guna |
+| Tool | Purpose |
 |---|---|
-| `git`, compiler host (gcc/clang di WSL) | build deps host, test unit |
-| `python3` | skrip packaging/utility toolchain |
-| `curl` / `wget` di WSL | uji endpoint resolver dari PC sebelum di PS4 |
-| PKG Sender / Package Installer (GoldHEN) | kirim fpkg uji ke konsol tanpa USB |
-| USB flashdisk | jalur install awal + import `config.json` |
-| FTP (server GoldHEN / client PC) | salin log & file uji dengan cepat |
-| Wireshark (opsional) | diagnosis TLS/host saat resolver bermasalah |
-| Simulator resolver di PC (script Python kecil) | reproduksi ekstraksi HTML host sebelum di-port ke C++ |
+| `git`, host compiler (gcc/clang in WSL) | build host deps, unit tests |
+| `python3` | toolchain packaging/utility scripts |
+| `curl` / `wget` in WSL | test resolver endpoints from a PC before the PS4 |
+| PKG Sender / Package Installer (GoldHEN) | send test fpkg files to the console without USB |
+| USB flash drive | initial install path + `config.json` import |
+| FTP (GoldHEN server / PC client) | quickly copy logs & test files |
+| Wireshark (optional) | TLS/host diagnosis when a resolver misbehaves |
+| Resolver simulator on PC (small Python script) | reproduce host HTML extraction before porting it to C++ |
 
-### 13.4 Layanan eksternal & akun milik user (bukan dependensi kode)
+### 13.4 External services & user-owned accounts (not code dependencies)
 
-| Layanan | Kebutuhan |
+| Service | Requirement |
 |---|---|
-| Telegram Bot API (`api.telegram.org`) | bot dari @BotFather per user; token di config user |
-| Pixeldrain API | API key opsional milik user; tanpa key mode anonymous |
-| MediaFire | halaman publik + API folder 1.5 (tanpa key, seperti MLTB) |
-| VikingFile | halaman publik; download normal memerlukan Turnstile di browser |
-| CA bundle Mozilla | file `cacert.pem` tertanam; perbarui saat rilis |
+| Telegram Bot API (`api.telegram.org`) | bot from @BotFather per user; token in the user's config |
+| Pixeldrain API | optional API key owned by the user; without a key, anonymous mode |
+| MediaFire | public pages + folder API 1.5 (no key, like MLTB) |
+| VikingFile | public page; normal downloads require Turnstile in a browser |
+| Mozilla CA bundle | embedded `cacert.pem` file; update at release time |
 
-### 13.5 File `fetch-deps` harus mengunci
+### 13.5 The `fetch-deps` file must lock down
 
-- [ ] Nama file, URL resmi, **SHA-256** untuk: tarball aria2, cJSON, ImGui (bila dipakai).
-- [ ] Versi hasil build dari ports toolchain dicatat di `toolchain/env.mk`
-      setelah build pertama sukses (libcurl/OpenSSL/zlib/expat).
-- [ ] Semua unduhan masuk folder build lokal yang diabaikan git (mis. `~/.cache/litch-build` ala `~/wisp-build` OrbisWeb), **bukan** di-commit.
+- [ ] File names, official URLs, **SHA-256** for: the aria2 tarball, cJSON, ImGui (if used).
+- [ ] Build output versions from the toolchain ports recorded in `toolchain/env.mk`
+      after the first successful build (libcurl/OpenSSL/zlib/expat).
+- [ ] All downloads go to a local build folder ignored by git (e.g. `~/.cache/litch-build` like OrbisWeb's `~/wisp-build`), **not** committed.
 
 ---
 
 ## 14. Roadmap step-by-step
 
-> Urutan fase bersifat berurutan untuk spike; fase fitur boleh sedikit
-> melompat setelah risiko utama (S1/S2) tertutup. Setiap fase memiliki
-> **Exit criteria** — jangan lanjut sebelum terpenuhi atau dicatat sebagai risiko diterima.
+> The phase order is sequential for spikes; feature phases may jump slightly
+> once the main risks (S1/S2) are closed. Every phase has
+> **Exit criteria** — do not proceed until they are met or recorded as an accepted risk.
 
-### Fase 0 — Setup proyek & penguncian target
+### Phase 0 — Project setup & target lock-in
 
-**Goal:** lingkungan build dapat diulang oleh siapa pun; target uji terkunci.
+**Goal:** a reproducible build environment for anyone; a locked test target.
 
-- [x] Firmware target **terkunci: 11.00 + GoldHEN terbaru** (GoldHEN mendukung sampai 14.02; pengujian dipatok di 11.00) — tertulis di README & dokumen ini.
-- [x] Siapkan WSL2/Linux, toolchain terpilih (ps4-kit/OpenOrbis), verifikasi sampel "hello world" dapat menjadi fpkg & terinstall. *(Terverifikasi 11 Des 2026: WSL2 + OpenOrbis stok, fpkg hello-world Litch ter-build via `make`, terinstall & terbuka dari home screen di konsol target — palang hijau bergerak ter-render. Keputusan final ps4-kit vs OpenOrbis tetap di Spike S1.)*
-- [x] `.gitignore`: `config.json` asli, folder build deps, artefak fpkg.
-- [x] Tentukan title-id/content-id placeholder aplikasi di `resources/sce_sys/` (`PKGD00001` / `IV0000-PKGD00001_00-LITCH00000000000`; kanonis di `toolchain/env.mk`, cerminan di `resources/sce_sys/param.sjson`).
-- [x] Salin struktur folder proyek (sudah dibuat) + `config.example.json` (dir diselaraskan ke `/data/Litch/downloads`).
+- [x] Target firmware **locked: 11.00 + latest GoldHEN** (GoldHEN supports up to 14.02; testing is pinned to 11.00) — written in the README & this document.
+- [x] Set up WSL2/Linux and the chosen toolchain (ps4-kit/OpenOrbis), verify the "hello world" sample can become an fpkg & install. *(Verified 11 Dec 2026: WSL2 + stock OpenOrbis, the Litch hello-world fpkg built via `make`, installed & opened from the home screen on the target console — a moving green bar was rendered. The final ps4-kit vs OpenOrbis decision remains in Spike S1.)*
+- [x] `.gitignore`: the real `config.json`, deps build folders, fpkg artifacts.
+- [x] Decide the application's placeholder title-id/content-id in `resources/sce_sys/` (`PKGD00001` / `IV0000-PKGD00001_00-LITCH00000000000`; canonical in `toolchain/env.mk`, mirrored in `resources/sce_sys/param.sjson`).
+- [x] Copy the project folder structure (already created) + `config.example.json` (dir aligned to `/data/Litch/downloads`).
 
-**Deliverable:** fpkg "hello world" terinstall & tampil di home screen.
-**Exit criteria:** build dari mesin bersih mengikuti README toolchain sukses ≤30 menit.
+**Deliverable:** an installable "hello world" fpkg shown on the home screen.
+**Exit criteria:** a build from a clean machine following the toolchain README succeeds in ≤30 minutes.
 
-**Status Fase 0:** selesai & terverifikasi end-to-end pada 11 Des 2026 — build fpkg hello-world dari repo (`build/Litch-fase0-hello-world.pkg`, magic PKG `CNT`), terinstall di konsol 11.00 + GoldHEN, dan terbuka dari home screen (palang hijau bergerak ter-render di layar).
+**Phase 0 status:** complete & verified end-to-end on 11 Dec 2026 — a hello-world fpkg built from the repo (`build/Litch-fase0-hello-world.pkg`, PKG magic `CNT`), installed on an 11.00 + GoldHEN console, and opened from the home screen (a moving green bar rendered on screen).
 
-### Fase 1 — Spike S1: build `libaria2` + engine uji
+### Phase 1 — Spike S1: build `libaria2` + test engine
 
-**Goal:** membuktikan fondasi download sebelum menulis fitur di atasnya.
+**Goal:** prove the download foundation before building features on top of it.
 
-- [x] Adaptasi `scripts/build-aria2.sh` OrbisWeb ke environment proyek
-      (`toolchain/env.mk`): configure flags §9.2, patch PS4 §9.1.
-      *(Terbukti 11 Des 2026 dengan OpenOrbis stok + clang 18: deps OpenSSL/zlib/expat
-      dibangun sendiri ke `~/litch-build/sysroot`, lalu `libaria2.a` 29 MB. Keputusan
-      toolchain S1 dicatat di `docs/spike-checklist.md`.)*
-- [x] Aplikasi uji minimal PS4: `sessionNew` → `addUri` satu file → loop
-      `RUN_ONCE` di thread → snapshot printed ke layar/log.
-      *(Ada di `tests/spike/aria2test/`, paket spike lolos `pkg_validate`.)*
-- [x] Uji unduh file >100 MB (server Range-capable): catat kecepatan, CPU, stabilitas `split=8`.
-      *(Terverifikasi di konsol: 2 file ±145 MB, ±27 MB/s, hash SHA-256 sama dengan
-      checksum resmi kernel.org.)*
-- [x] **Uji resume paksa**: matikan aplikasi di tengah unduhan (hentikan proses,
-      bukan keluar bersih) → buka lagi → file selesai tanpa mengulang dari nol.
-      *(Pause → Close Application → buka lagi: snapshot pertama persis di byte pause
-      terakhir, berurutan di beberapa sesi.)*
-- [x] Uji sesi: `save-session`/`input-file` memulihkan antrean 2 job.
-      *(Diganti mekanisme yang terbukti: antrean 2 job dipulihkan lewat file kontrol
-      `.aria2` + keputusan per-slot; jalur session libaria2 terbukti tidak andal —
-      lihat `docs/spike-checklist.md`. Job_db Fase 2 menjadi sumber otoritatif.)*
+- [x] Adapt OrbisWeb's `scripts/build-aria2.sh` to the project environment
+      (`toolchain/env.mk`): configure flags §9.2, PS4 patches §9.1.
+      *(Proven 11 Dec 2026 with stock OpenOrbis + clang 18: the OpenSSL/zlib/expat deps
+      built by hand into `~/litch-build/sysroot`, then a 29 MB `libaria2.a`. The
+      S1 toolchain decision is recorded in `docs/spike-checklist.md`.)*
+- [x] Minimal PS4 test application: `sessionNew` → `addUri` one file → `RUN_ONCE` loop
+      on a thread → snapshot printed to screen/log.
+      *(It lives in `tests/spike/aria2test/`, and the spike package passes `pkg_validate`.)*
+- [x] Test downloading a file >100 MB (Range-capable server): record speed, CPU, `split=8` stability.
+      *(Verified on the console: 2 files ±145 MB, ±27 MB/s, identical SHA-256 hashes
+      to the official kernel.org checksums.)*
+- [x] **Force-resume test**: kill the application mid-download (stop the process,
+      not a clean exit) → reopen → the file completes without restarting from zero.
+      *(Pause → Close Application → reopen: the first snapshot is exactly at the last pause byte,
+      sequentially across several sessions.)*
+- [x] Session test: `save-session`/`input-file` restores a queue of 2 jobs.
+      *(Replaced by a proven mechanism: a 2-job queue is restored via `.aria2` control files
+      + per-slot decisions; the libaria2 session path proved unreliable —
+      see `docs/spike-checklist.md`. Phase 2's job_db becomes the authoritative source.)*
 
-**Deliverable:** program uji PS4 terpisah (boleh di `tests/spike/`) + catatan hasil.
-**Exit criteria:** resume paksa lulus; bila gagal total, evaluasi engine alternatif
-sebelum melanjutkan (keputusan tercatat di `docs/spike-checklist.md`).
+**Deliverable:** a separate PS4 test program (allowed in `tests/spike/`) + result notes.
+**Exit criteria:** forced resume passes; if it fails completely, evaluate an alternative engine
+before continuing (the decision recorded in `docs/spike-checklist.md`).
 
-**Status Fase 1: selesai & terverifikasi di konsol target (11 Des 2026).**
-Libaria2 + deps ter-build untuk PS4 (OpenOrbis stok), unduhan >100 MB
-`split=8` ±27 MB/s dengan hash resmi cocok, pause/resume dan resume
-lintas force-close terbukti dari log, serta deteksi file-selesai per slot
-bekerja. Temuan kunci untuk Fase 2: file kontrol aria2 hanya ter-flush
-saat pause/shutdown (butuh siklus flush periodik) dan session restore
-aria2 tidak andal (jangan pakai `input-file`; `job_db` otoritatif).
+**Phase 1 status: complete & verified on the target console (11 Dec 2026).**
+Libaria2 + deps built for the PS4 (stock OpenOrbis), a >100 MB download at
+`split=8` ±27 MB/s with matching official hashes, pause/resume and resume
+across force-closes proven from logs, and per-slot file-completion detection
+working. Key findings for Phase 2: aria2 control files are only flushed
+on pause/shutdown (needs a periodic flush cycle) and aria2 session restore
+is unreliable (do not use `input-file`; `job_db` is authoritative).
 
-### Fase 2 — Kerangka aplikasi Litch
+### Phase 2 — Litch application skeleton
 
-**Goal:** aplikasi kosong berwujud Litch: layar, pad, path, log, settings dasar.
+**Goal:** an empty application in Litch form: screens, pad, paths, log, basic settings.
 
-- [x] `main.cpp`: inisialisasi, loop utama, shutdown berurutan yang memanggil
-      `aria2 shutdown(force)` agar sesi tersimpan.
-      *(Shutdown mem-flush file kontrol `.aria2` — temuan S1: session aria2
-      tidak dipakai sama sekali, resume lewat `job_db` + control file.)*
-- [x] `storage/paths` + `platform/util_fs`: buat `/data/Litch/...`, tulis atomik, cek ruang kosong.
-- [x] `app/logger` (redact), `app/settings` baca `config.json` (atau default kosong) + tampilkan ringkasan termasking di Settings.
-- [x] `platform/pad` + kerangka `ui/` tiga tab (Queue/Settings/Log) statis.
-      *(Teks UI via FreeType modul sistem + font Gontserrat di `resources/fonts/`.)*
-- [x] `app/job_db` format v1 (tulis/baca `jobs.json`) + unit test host.
-      *(45 checks host lolos: settings/job_db/logger-redact/util_fs/paths.)*
+- [x] `main.cpp`: initialization, main loop, ordered shutdown that calls
+      `aria2 shutdown(force)` so the session is saved.
+      *(Shutdown flushes the `.aria2` control files — an S1 finding: aria2 sessions
+      are not used at all; resume goes via `job_db` + control files.)*
+- [x] `storage/paths` + `platform/util_fs`: create `/data/Litch/...`, atomic writes, free-space check.
+- [x] `app/logger` (redact), `app/settings` reading `config.json` (or an empty default) + show a masked summary in Settings.
+- [x] `platform/pad` + a static three-tab `ui/` skeleton (Queue/Settings/Log).
+      *(UI text via the system FreeType module + the Gontserrat font in `resources/fonts/`.)*
+- [x] `app/job_db` format v1 (read/write `jobs.json`) + host unit tests.
+      *(45 host checks pass: settings/job_db/logger-redact/util_fs/paths.)*
 
-**Deliverable:** Litch terbuka, navigasi pad jalan, log & config terbaca.
-**Exit criteria:** restart aplikasi tidak kehilangan config/jobs kosong; tidak ada secret di log.
+**Deliverable:** Litch opens, pad navigation works, log & config are readable.
+**Exit criteria:** an application restart does not lose config/empty jobs; no secrets in logs.
 
-**Status Fase 2: selesai & terverifikasi di konsol target (11 Des 2026).**
-Aplikasi terbuka dengan tiga tab berfungsi (navigasi pad), config default
-terbuat di `/data/Litch/config.json`, `jobs.json` v1 tersimpan, engine
-aria2 ready, log bersih tanpa secret, dan shutdown bersih via Options
-tercatat di `app.log`. Persistensi antar-restart terbukti dari file di
-disk setelah proses mati + unit test host (save/load).
+**Phase 2 status: complete & verified on the target console (11 Dec 2026).**
+The application opens with three working tabs (pad navigation), a default config
+created at `/data/Litch/config.json`, `jobs.json` v1 saved, the aria2 engine
+ready, a clean log with no secrets, and a clean shutdown via Options
+recorded in `app.log`. Persistence across restarts is proven by files on
+disk after the process dies + host unit tests (save/load).
 
-### Fase 3 — `http_fetcher` + resolver generik + unduhan manual pertama
+### Phase 3 — `http_fetcher` + generic resolver + first manual download
 
-**Goal:** ujung-ke-ujung pertama: URL → file di HDD dengan progres di layar.
+**Goal:** the first end-to-end path: URL → file on the HDD with progress on screen.
 
-- [x] `download/http_fetcher`: GET/POST form/HEAD, cookie jar per sesi resolver,
-      redirect, UA browser modern, timeout wajar, error diterjemahkan ke string manusiawi.
-      *(Libcurl 8.12.1 statis dibangun ke sysroot; cookie via share handle.)*
-- [x] `resolver/direct_link`: URL `.pkg` langsung + preflight nama/ukuran.
-      *(HEAD dulu, fallback GET Range 0-0; nama dari Content-Disposition.)*
-- [x] `aria2_engine` produksi (dari kode spike, dibersihkan) + `download_manager` dasar (1 job):
-      Add dari UI (kolom URL debug sementara di Settings) → snapshot ke Queue.
-      *(Resolve di worker thread; IME asli untuk Debug URL; job tercatat di job_db.)*
-- [x] Verifikasi nama file hasil (sanitasi) & file `.aria2` ada selama berjalan.
-      *(Sanitasi di util_fs + host test; `.aria2` hadir selama unduh aktif.)*
+- [x] `download/http_fetcher`: GET/POST form/HEAD, per-resolver-session cookie jars,
+      redirect, modern browser UA, sane timeouts, errors translated into human-readable strings.
+      *(A static Libcurl 8.12.1 was built into the sysroot; cookies via a shared handle.)*
+- [x] `resolver/direct_link`: direct `.pkg` URLs + name/size preflight.
+      *(HEAD first, GET Range 0-0 fallback; name from Content-Disposition.)*
+- [x] Production `aria2_engine` (from the spike code, cleaned up) + basic `download_manager` (1 job):
+      Add from the UI (a temporary debug URL field in Settings) → snapshot into Queue.
+      *(Resolving happens on a worker thread; the real IME for the Debug URL; the job is recorded in job_db.)*
+- [x] Verify the resulting file name (sanitization) & the `.aria2` file's presence while running.
+      *(Sanitization in util_fs + host tests; `.aria2` present during active downloads.)*
 
-**Deliverable:** unduh satu file `.pkg` direct dari layar Litch sampai tuntas.
-**Exit criteria:** file hasil identik (cek ukuran + magic header via `pkg_verify` kasar).
+**Deliverable:** download one direct `.pkg` file from the Litch screen to completion.
+**Exit criteria:** the resulting file is identical (size check + magic header via a rough `pkg_verify`).
 
-**Status Fase 3:** kode + build PS4 + host test (57 checks) selesai; verifikasi
-unduh dari layar di konsol menunggu pemilik proyek — paket ter-deploy ke
+**Phase 3 status:** code + PS4 build + host tests (57 checks) complete; verification
+of downloading from the screen on the console awaits the project owner — the package was deployed to
 `/data/pkg/Litch.pkg` via FTP.
 
-### Fase 4 — Antrean, pause/resume, persistensi job & re-resolve
+### Phase 4 — Queue, pause/resume, job persistence & re-resolve
 
-**Goal:** perilaku download manager yang dapat dipercaya lintas restart.
+**Goal:** trustworthy download-manager behavior across restarts.
 
-- [ ] `download_manager` penuh: konkurensi dari config, Pause/Resume/Cancel dari UI.
-- [ ] `job_db` menyimpan URL asal + gid; saat start, sinkronkan dengan sesi aria2.
-- [ ] Kebijakan retry aria2; kegagalan jaringan tidak membunuh antrean job lain.
-- [ ] Re-resolve saat link expired (§9.3) + batas percobaan.
-- [ ] UI Queue menampilkan status akhir job selesai/gagal dengan alasan ringkas.
+- [ ] Full `download_manager`: concurrency from config, Pause/Resume/Cancel from the UI.
+- [ ] `job_db` stores the original URL + gid; at start, sync with the aria2 session.
+- [ ] aria2 retry policy; a network failure does not kill other queued jobs.
+- [ ] Re-resolve when a link expires (§9.3) + an attempt limit.
+- [ ] The Queue UI shows a job's final complete/failed status with a brief reason.
 
-**Deliverable:** antrean 3 job beragam (sukses, pause panjang, putus jaringan).
-**Exit criteria:** skenario jeda paksa + kedaluwarsa buatan lulus sesuai §9.3.
+**Deliverable:** a queue of 3 varied jobs (success, long pause, dropped network).
+**Exit criteria:** the forced-pause + artificial-expiry scenarios pass per §9.3.
 
-### Fase 5 — Telegram: klien, pairing, perintah, status
+### Phase 5 — Telegram: client, pairing, commands, status
 
-**Goal:** seluruh kendali dapat dilakukan dari Telegram saat Litch terbuka.
+**Goal:** full control from Telegram while Litch is open.
 
-- [ ] `telegram_client` berbasis `http_fetcher` + `cJSON`:
+- [ ] `telegram_client` based on `http_fetcher` + `cJSON`:
       `getMe`, `getUpdates`, `sendMessage`, `editMessageText`, `answerCallbackQuery`.
-- [ ] `telegram_poller`: offset persisten (`telegram_offset.txt`), backoff 401/409 (§8.3).
-- [ ] Pairing `/pair <kode>` + whitelist `allowed_chat_id`.
-- [ ] `commands`: `/add <url>`, URL telanjang dalam pesan, `/status`,
-      `/pause|/resume|/cancel`, callback tombol pada kartu job.
-- [ ] Pesan progres terjadwal per job (throttle) + notifikasi akhir.
-- [ ] URL::password diteruskan utuh ke resolver (MediaFire), tidak disimpan di log.
+- [ ] `telegram_poller`: persistent offset (`telegram_offset.txt`), 401/409 backoff (§8.3).
+- [ ] `/pair <code>` pairing + an `allowed_chat_id` whitelist.
+- [ ] `commands`: `/add <url>`, bare URLs in messages, `/status`,
+      `/pause|/resume|/cancel`, button callbacks on job cards.
+- [ ] Scheduled per-job progress messages (throttled) + final notification.
+- [ ] `URL::password` forwarded intact to the resolver (MediaFire), never stored in logs.
 
-**Deliverable:** kirim link dari HP → file terunduh, progres terpantau via Telegram.
-**Exit criteria:** restart aplikasi di tengah polling tidak menduplikasi perintah;
-chat tak dikenal tidak mendapat respons.
+**Deliverable:** send a link from the phone → the file downloads, progress monitored via Telegram.
+**Exit criteria:** restarting the application mid-polling does not duplicate commands;
+an unknown chat gets no response.
 
-### Fase 6 — Resolver host penuh
+### Phase 6 — Full host resolvers
 
-**Goal:** host utama bekerja tanpa PC perantara.
+**Goal:** the main hosts work with no intermediary PC.
 
-- [ ] **Pixeldrain** (§7.2B): API file + list folder memakai api key user;
-      fallback redirect CDN; pesan 429 manusiawi.
-- [ ] **MediaFire** (§7.2C): file (termasuk scrambled + password + repair link)
-      dan folder API 1.5 rekursif.
-- [ ] **Vikingfile** (§7.2D): ekstraksi best-effort + jalur `NeedsBrowser`
-      dengan instruksi yang jelas; direct link tempelan diterima resolver generik.
-- [ ] Kebijakan per-host (§7.3) diterapkan sebagai opsi per-download aria2.
-- [ ] Fixture HTML host disimpan (disanitasi) untuk `tests/host/`; ekstraktor diuji offline.
+- [ ] **Pixeldrain** (§7.2B): file API + folder list using the user's API key;
+      CDN redirect fallback; human-readable 429 messages.
+- [ ] **MediaFire** (§7.2C): files (including scrambled + password + repair link)
+      and the recursive folder API 1.5.
+- [ ] **Vikingfile** (§7.2D): best-effort extraction + the `NeedsBrowser`
+      path with clear instructions; a pasted direct link accepted by the generic resolver.
+- [ ] Per-host policies (§7.3) applied as per-download aria2 options.
+- [ ] Saved (sanitized) host HTML fixtures for `tests/host/`; extractors tested offline.
 
-**Deliverable:** satu contoh sukses per host dari Telegram (Vikingfile = jalur direct-tempelan).
-**Exit criteria:** tidak ada host yang membuat aplikasi crash; semua kegagalan berbentuk pesan wajar.
+**Deliverable:** one successful example per host from Telegram (Vikingfile = the pasted-direct-link path).
+**Exit criteria:** no host crashes the application; every failure takes the form of a reasonable message.
 
-### Fase 7 — Installer & verifikasi pkg
+### Phase 7 — PKG installer & verification
 
-**Goal:** dari file utuh di HDD menjadi game terinstall.
+**Goal:** from a complete file on the HDD to an installed game.
 
-- [ ] Spike S2 dieksekusi penuh di firmware target (install otomatis lulus/gagal dicatat).
-- [ ] `pkg_verify`: magic + header (pola parser flatz) → content-id & label.
-- [ ] `pkg_installer`: jalur `AppInstallPkg` bila S2 lulus; selain itu fallback
-      `/data/pkg` + instruksi Package Installer di UI & Telegram (§10).
-- [ ] Cek sudah-terinstall; opsi hapus file setelah sukses.
-- [ ] Notifikasi Telegram tahap verifikasi/install terpisah dari tahap unduh.
+- [ ] Spike S2 fully executed on the target firmware (automatic install pass/fail recorded).
+- [ ] `pkg_verify`: magic + header (flatz parser pattern) → content-id & label.
+- [ ] `pkg_installer`: the `AppInstallPkg` path if S2 passes; otherwise the `/data/pkg`
+      fallback + Package Installer instructions in the UI & Telegram (§10).
+- [ ] Already-installed check; option to delete the file after success.
+- [ ] Separate Telegram notifications for the verification/install stage vs the download stage.
 
-**Deliverable:** unduh dari Telegram → terinstall (atau fallback satu ketukan yang terdokumentasi).
-**Exit criteria:** file korup/HTML tidak pernah masuk tahap install.
+**Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
+**Exit criteria:** a corrupt/HTML file never enters the install stage.
 
-### Fase 8 — Settings UX lengkap
+### Phase 8 — Complete Settings UX
 
-**Goal:** pengguna awam dapat menyiapkan bot & key tanpa PC.
+**Goal:** a layperson can set up the bot & keys with no PC.
 
-- [ ] Form Settings lengkap: token (mask), test `getMe` menampilkan @username,
-      API key Pixeldrain + tombol test, split/konkurensi, auto-install on/off.
-- [ ] Import `config.json` dari USB (`/mnt/usb*/litch/config.json`) + pesan hasil import.
-- [ ] IME untuk field yang diketik manual; validasi format token sebelum simpan.
-- [ ] Layar pairing menampilkan kode + hitung mundur kedaluwarsa yang jelas.
-- [ ] Panduan singkat in-app: langkah membuat bot via @BotFather (3–4 baris per langkah).
+- [ ] Complete Settings form: token (masked), `getMe` test showing @username,
+      Pixeldrain API key + test button, split/concurrency, auto-install on/off.
+- [ ] Import `config.json` from USB (`/mnt/usb*/litch/config.json`) + an import-result message.
+- [ ] IME for manually typed fields; token format validation before saving.
+- [ ] The pairing screen shows the code + a clear expiry countdown.
+- [ ] Brief in-app guide: steps to create a bot via @BotFather (3–4 lines per step).
 
-**Deliverable:** setup dari nol sampai bot terhubung hanya memakai PS4 + HP.
-**Exit criteria:** token salah ditolak dengan instruksi yang dapat ditindaklanjuti.
+**Deliverable:** setup from scratch to a connected bot using only the PS4 + phone.
+**Exit criteria:** a wrong token is rejected with actionable instructions.
 
-### Fase 9 — Folder, banyak file, dan ketahanan (opsional tapi direncanakan)
+### Phase 9 — Folders, multiple files, and robustness (optional but planned)
 
-**Goal:** link folder menjadi unduhan multi-file yang rapi.
+**Goal:** folder links become tidy multi-file downloads.
 
-- [ ] Hasil `Folder` dipecah menjadi job-jobs anak dengan folder target bersama.
-- [ ] Deteksi dasar file multipart (`.001`, `.partN`) — unduh semua bagian;
-      penggabungan otomatis **belum** termasuk (catat backlog).
-- [ ] Nama folder/file hasil ekspansi disanitasi & tidak bentrok antar-job.
-- [ ] Ringkasan folder di Telegram (jumlah file, total ukuran) sebelum mengunduh.
+- [ ] `Folder` results are split into child jobs with a shared target folder.
+- [ ] Basic detection of multipart files (`.001`, `.partN`) — download all parts;
+      automatic joining is **not** included yet (recorded in the backlog).
+- [ ] Expanded folder/file names are sanitized & do not collide between jobs.
+- [ ] A folder summary on Telegram (file count, total size) before downloading.
 
-**Deliverable:** folder Pixeldrain/MediaFire terunduh sebagai satu set.
-**Exit criteria:** folder 10+ file selesai dari Telegram tanpa intervensi UI.
+**Deliverable:** Pixeldrain/MediaFire folders downloaded as one set.
+**Exit criteria:** a 10+-file folder completes from Telegram with no UI intervention.
 
-### Fase 10 — Packaging, QA menyeluruh, rilis
+### Phase 10 — Packaging, thorough QA, release
 
-**Goal:** fpkg yang dapat dibagikan/diinstall bersih di konsol target.
+**Goal:** an fpkg that can be shared/installed cleanly on the target console.
 
-- [ ] `scripts/package.*`: gp4/param final (nama aplikasi "Litch", ikon, pic),
-      fake-sign, smoke-test install dari USB & PKG Sender.
-- [ ] Jalankan matriks QA §15; perbaiki temuan kritis.
-- [ ] Uji **upgrade**: install versi baru di atas lama — `/data/Litch` (config, jobs) utuh.
-- [ ] Tulis panduan pengguna (`docs/user-guide.md`): BotFather, pairing,
-      tambah link, Vikingfile `NeedsBrowser`, fallback install manual, FAQ error umum.
-- [ ] Putuskan lisensi distribusi & penuhi kewajiban GPLv2 aria2 bila fpkg dibagikan.
-- [ ] Tag rilis v1.0 + checksum fpkg; arsipkan artefak & catatan toolchain persisnya.
+- [ ] `scripts/package.*`: final gp4/param (application name "Litch", icon, pic),
+      fake-sign, install smoke tests from USB & PKG Sender.
+- [ ] Run the §15 QA matrix; fix critical findings.
+- [ ] **Upgrade test**: install the new version over the old — `/data/Litch` (config, jobs) intact.
+- [ ] Write the user guide (`docs/user-guide.md`): BotFather, pairing,
+      adding links, Vikingfile `NeedsBrowser`, the manual install fallback, a common-errors FAQ.
+- [ ] Decide the distribution license & fulfill aria2's GPLv2 obligations if the fpkg is shared.
+- [ ] Tag release v1.0 + the fpkg checksum; archive the artifacts & exact toolchain notes.
 
-**Deliverable:** `Litch-v1.0.pkg` teruji + panduan pengguna.
-**Exit criteria:** semua checklist §15 tercentang atau risikonya diterima tertulis.
+**Deliverable:** a tested `Litch-v1.0.pkg` + user guide.
+**Exit criteria:** every §15 checklist item is ticked or its risk is accepted in writing.
 
-### Backlog pasca-1.0
+### Post-1.0 backlog
 
-- Torrent/magnet via aria2 (DHT sudah didukung build, tinggal UI & seeding policy).
-- Gabung/ekstrak arsip multipart (`libarchive`).
-- Resolver host tambahan mengikuti prosedur §7.4.
-- Dukungan USB keyboard/mouse penuh.
-- Tema ikon & animasi UI.
+- Torrent/magnet via aria2 (DHT is already supported by the build; just UI & seeding policy remain).
+- Joining/extracting multipart archives (`libarchive`).
+- Additional host resolvers following the §7.4 procedure.
+- Full USB keyboard/mouse support.
+- Icon themes & UI animations.
 
 ---
 
-## 15. Strategi testing & QA
+## 15. Testing & QA strategy
 
-### 15.1 Unit test host (PC)
+### 15.1 Host unit tests (PC)
 
-- [ ] Ekstraksi resolver terhadap fixture HTML tersimpan per host & per varian
+- [ ] Resolver extraction against saved HTML fixtures per host & per variant
       (MediaFire normal/scrambled/password/folder; Pixeldrain list; Vikingfile embedded).
-- [ ] `job_db`: simpan/muat, korupsi file (fallback aman), migrasi skema.
-- [ ] `settings`: parse config contoh, masking token, validasi field.
-- [ ] Sanitasi nama file (`../`, karakter ilegal) & parser ukuran manusiawi.
-- [ ] Parser balasan Telegram (`getUpdates` batch berisi message + callback_query).
+- [ ] `job_db`: save/load, file corruption (safe fallback), schema migration.
+- [ ] `settings`: example config parsing, token masking, field validation.
+- [ ] File-name sanitization (`../`, illegal characters) & human-readable size parser.
+- [ ] Telegram reply parser (`getUpdates` batch containing message + callback_query).
 
-### 15.2 Test integrasi di konsol (matriks wajib)
+### 15.2 Console integration tests (required matrix)
 
-| Skenario | Harapan |
+| Scenario | Expectation |
 |---|---|
-| Unduh direct `.pkg` 1–5 GB, `split=8` | selesai, hash/ukuran cocok, kecepatan wajar |
-| Aplikasi ditutup paksa di 30% | buka lagi → resume dari posisi terakhir |
-| Wi-Fi diputus 2 menit di tengah unduh | retry otomatis, job tidak hilang |
-| Direct link dibuat kedaluwarsa | re-resolve dari URL asal, lanjut unduhan |
-| Telegram: kirim link sebelum Litch dibuka (<24 jam) | diproses setelah poller jalan, satu kali saja |
-| Token bot salah / diganti di Settings | error jelas, tidak crash-loop |
-| Chat asing mengirim pesan ke bot | diabaikan |
-| Pixeldrain dengan & tanpa API key | tanpa key: sukses terbatas / pesan limit; dengan key: metadata benar |
-| MediaFire berpassword (`url::password`) | ter-resolve; password salah → pesan yang tepat |
-| Vikingfile biasa | balasan `NeedsBrowser` yang dapat diikuti; direct tempelan sukses (split=1) |
-| File HTML menyamar sebagai `.pkg` | gagal di verifikasi, tidak diinstall |
-| Ruang disk hampir penuh | enqueue ditolak lebih awal dengan pesan ruang kosong |
-| Pkg sudah terinstall | perilaku sesuai hasil S2, tidak korup |
-| Upgrade fpkg versi baru | config & antrean lama tetap terbaca |
+| Download a direct `.pkg` of 1–5 GB, `split=8` | completes, hash/size match, reasonable speed |
+| Application force-closed at 30% | reopen → resume from the last position |
+| Wi-Fi disconnected for 2 minutes mid-download | automatic retry, the job is not lost |
+| Direct link made to expire | re-resolve from the original URL, continue the download |
+| Telegram: link sent before Litch is opened (<24 hours) | processed once the poller runs, exactly once |
+| Wrong bot token / replaced in Settings | a clear error, no crash-loop |
+| A foreign chat messages the bot | ignored |
+| Pixeldrain with & without an API key | without a key: limited success / limit message; with a key: correct metadata |
+| Password-protected MediaFire (`url::password`) | resolves; a wrong password → the right message |
+| Plain Vikingfile | a followable `NeedsBrowser` reply; a pasted direct link succeeds (split=1) |
+| An HTML file disguised as `.pkg` | fails verification, not installed |
+| Disk almost full | enqueueing rejected early with a free-space message |
+| Pkg already installed | behavior per the S2 result, no corruption |
+| Upgrade to a new fpkg version | the old config & queue remain readable |
 
-### 15.3 Kriteria performa & stabilitas
+### 15.3 Performance & stability criteria
 
-- UI tetap responsif (snapshot engine tidak memblokir render) saat 3 job @ split 8.
-- Konsumsi memori stabil selama unduhan besar (tanpa kebocoran terlihat dalam 1 jam).
-- Edit pesan Telegram ≤1 per 5 detik per job; tidak ada flood/control warning di log.
+- The UI stays responsive (the engine snapshot does not block rendering) with 3 jobs @ split 8.
+- Memory consumption stays stable during large downloads (no visible leak within 1 hour).
+- Telegram message edits ≤1 per 5 seconds per job; no flood/control warnings in the log.
 
 ---
 
-## 16. Risiko & mitigasi
+## 16. Risks & mitigation
 
-| Risiko | Dampak | Mitigasi |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| Build `libaria2` tidak beradaptasi ke toolchain terpilih | fondasi download tertunda | Spike S1 **pertama**; pola patch OrbisWeb sudah terdokumentasi; fallback engine curl kustom hanya bila S1 gagal total |
-| `AppInstallPkg` ditolak untuk caller fpkg di firmware target | auto-install gagal | Fallback `/data/pkg` + Package Installer; jalur BGFT dicatat sebagai cadangan |
-| Host mengubah struktur halaman/API | resolver rusak mendadak | Resolver per-host terisolasi; fixture + ekstraksi toleran multi-pola; pesan error per-host yang jelas |
-| Host anti-bot memperkuat tantangan | link tak ter-resolve native | Jalur `NeedsBrowser` + terima direct link tempelan; tidak menjanjikan bypass |
-| Direct link singkat umur / terikat IP | resume gagal | Re-resolve dari URL asal (§9.3), batas percobaan, lalu gagal ramah |
-| Jam PS4 meleset → TLS gagal semua | tampak seperti "internet rusak" | Deteksi pola error cert → pesan khusus cek tanggal/jam konsol |
-| Token/cookie bocor lewat log | akun pengguna terancam | Redact terpusat di `logger`, masking UI, review log sebelum rilis |
-| Draft berlisensi GPL dipermasalahkan saat dibagikan | kewajiban hukum | Keputusan lisensi di Fase 10 sebelum distribusi publik; MLTB dipelajari polanya (MIT), bukan disalin mentah |
-| Disk internal penuh di tengah folder besar | unduhan gagal di akhir | Preflight ruang kosong per job & per folder |
+| The `libaria2` build does not adapt to the chosen toolchain | the download foundation is delayed | Spike S1 **first**; OrbisWeb's patch pattern is already documented; a custom curl-engine fallback only if S1 fails completely |
+| `AppInstallPkg` is refused for fpkg callers on the target firmware | automatic install fails | The `/data/pkg` + Package Installer fallback; the BGFT path noted as a backup |
+| A host changes its page/API structure | a resolver breaks suddenly | Isolated per-host resolvers; fixtures + tolerant multi-pattern extraction; clear per-host error messages |
+| Anti-bot hosts strengthen their challenges | links cannot be resolved natively | The `NeedsBrowser` path + accepting pasted direct links; no bypass promised |
+| Short-lived / IP-bound direct links | resume fails | Re-resolve from the original URL (§9.3), an attempt limit, then a friendly failure |
+| The PS4 clock drifts → all TLS fails | looks like "broken internet" | Cert-error-pattern detection → a specific message to check the console date/time |
+| Token/cookie leaks via logs | the user's account is threatened | Centralized redaction in `logger`, UI masking, a log review before release |
+| GPL-licensed code questioned when shared | legal obligations | A licensing decision in Phase 10 before any public distribution; MLTB's pattern studied (MIT), not copied wholesale |
+| Internal disk fills up mid-way through a large folder | the download fails at the end | Free-space preflight per job & per folder |
 
 ---
 
-## 17. Referensi lengkap
+## 17. Complete references
 
-Semua tautan berikut telah ditelusuri/dibaca saat riset konteks (Des 2026).
+All of the following links were traced/read during the context research (Dec 2026).
 
-### 17.1 Referensi utama (langsung menjadi pola implementasi)
+### 17.1 Main references (directly become implementation patterns)
 
 1. **MLTB — Mirror Leech Telegram Bot (Anas / anasty17)**
    https://github.com/anasty17/mirror-leech-telegram-bot
-   - File kunci: `bot/helper/mirror_leech_utils/download_utils/direct_link_generator.py`
-     — `mediafire()` (baris ±560), `mediafireFolder()` (±1601, MediaFire API 1.5:
+   - Key files: `bot/helper/mirror_leech_utils/download_utils/direct_link_generator.py`
+     — `mediafire()` (line ±560), `mediafireFolder()` (±1601, MediaFire API 1.5:
      `folder/get_info.php`, `folder/get_content.php`), `pixeldrain()` (±726,
-     redirect CDN), dispatcher per domain, konvensi `url::password`.
-   - `bot/helper/mirror_leech_utils/download_utils/aria2_download.py` — pola
-     `addUri` dengan opsi `dir/out/header` dan pembacaan `tellStatus`.
-   - Lisensi: MIT.
+     CDN redirect), per-domain dispatcher, the `url::password` convention.
+   - `bot/helper/mirror_leech_utils/download_utils/aria2_download.py` — the
+     `addUri` pattern with `dir/out/header` options and `tellStatus` reading.
+   - License: MIT.
 
-2. **OrbisWeb (iHaiDeeZ)** — browser WPE WebKit untuk PS4 jailbroken
+2. **OrbisWeb (iHaiDeeZ)** — a WPE WebKit browser for jailbroken PS4s
    https://github.com/iHaiDeeZ/OrbisWeb
-   - `scripts/build-aria2.sh` — cara membangun aria2 1.37.0 sebagai `libaria2`
-     statis untuk PS4 (OpenSSL 3, zlib, expat; daftar patch PS4 lengkap;
-     tarball terverifikasi SHA-256 `60a420ad7085eb…66b`).
-   - `app/src/ui/dm/dm.cpp` — download manager: loop `aria2::run(RUN_ONCE)`,
-     command queue, snapshot `getDownloadHandle` 0,5 dtk, opsi sesi §9.2,
-     `save-session`/`input-file` untuk resume, CA bundle `/app0/wisp/cacert.pem`.
-   - README proyek — pola data `/data/Wisp/`, fpkg aplikasi penuh di GoldHEN.
-   - Lisensi: GPLv2.
+   - `scripts/build-aria2.sh` — how to build aria2 1.37.0 as a static `libaria2`
+     for the PS4 (OpenSSL 3, zlib, expat; full PS4 patch list;
+     SHA-256-verified tarball `60a420ad7085eb…66b`).
+   - `app/src/ui/dm/dm.cpp` — download manager: the `aria2::run(RUN_ONCE)` loop,
+     command queue, `getDownloadHandle` snapshots every 0.5 s, session options §9.2,
+     `save-session`/`input-file` for resume, the `/app0/wisp/cacert.pem` CA bundle.
+   - Project README — the `/data/Wisp/` data pattern, a full fpkg application on GoldHEN.
+   - License: GPLv2.
 
 3. **ps4-kit (iHaiDeeZ)**
    https://github.com/iHaiDeeZ/ps4-kit
-   - Base toolchain bersama port-port iHaiDeeZ (OpenOrbis clang 21 + libc++,
-     runtime heap/file layer, presenter VideoOut, skrip packaging) — kandidat
-     toolchain Litch bersama OrbisWeb.
+   - A shared base toolchain with iHaiDeeZ's ports (OpenOrbis clang 21 + libc++,
+     heap/file runtime layer, VideoOut presenter, packaging scripts) — a Litch toolchain
+     candidate alongside OrbisWeb.
 
-### 17.2 Referensi pendukung
+### 17.2 Supporting references
 
-4. **direct-stream-ps5 (ChillQuant)** — resolver PS5 modern
+4. **direct-stream-ps5 (ChillQuant)** — a modern PS5 resolver
    https://github.com/ChillQuant/direct-stream-ps5
-   - `resolver.py`: ekstraksi regex MediaFire/Pixeldrain/Google Drive/dll,
-     header Referer per domain, daftar host single-connection, hint
-     `NeedsBrowser` (Vikingfile = Turnstile), deteksi file multipart.
-     Bukti pola MediaFire bekerja dengan fetch HTTP biasa.
+   - `resolver.py`: regex extraction for MediaFire/Pixeldrain/Google Drive/etc.,
+     per-domain Referer headers, a single-connection host list, `NeedsBrowser`
+     hints (Vikingfile = Turnstile), multipart file detection.
+     Proof that the MediaFire pattern works with plain HTTP fetch.
 
 5. **Remote PKG Installer (flatz)**
    https://github.com/flatz/ps4_remote_pkg_installer
-   - `installer.c`: `sceAppInstUtilInitialize`, registrasi tugas BGFT
-     (`sceBgftDownloadRegisterTask` + `contentUrl` HTTP), cek `AppExists`.
-   - `pkg.c`/`sfo.c`: parsing header pkg (content-id, judul, ikon).
+   - `installer.c`: `sceAppInstUtilInitialize`, BGFT task registration
+     (`sceBgftDownloadRegisterTask` + an HTTP `contentUrl`), the `AppExists` check.
+   - `pkg.c`/`sfo.c`: pkg header parsing (content-id, title, icon).
 
-6. **OpenOrbis PS4 Toolchain** (toolchain stok alternatif)
+6. **OpenOrbis PS4 Toolchain** (alternative stock toolchain)
    https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain
-   - Header `libSceAppInstUtil` (`sceAppInstUtilAppInstallPkg`), sampel
-     jaringan/pad/render, ports (curl, openssl, zlib, expat).
+   - The `libSceAppInstUtil` headers (`sceAppInstUtilAppInstallPkg`), network/pad/render
+     samples, ports (curl, openssl, zlib, expat).
 
 7. **GoldHEN**
-   https://github.com/GoldHEN/GoldHEN — enabler yang membuat fpkg homebrew dapat diinstall.
+   https://github.com/GoldHEN/GoldHEN — the enabler that lets homebrew fpkg files be installed.
 
-### 17.3 Upstream & API eksternal
+### 17.3 Upstream & external APIs
 
-8. **aria2 upstream** — https://github.com/aria2/aria2 (rilis 1.37.0 yang dipakai OrbisWeb) · dokumentasi opsi & RPC: https://aria2.github.io/manual/en/html/
+8. **aria2 upstream** — https://github.com/aria2/aria2 (release 1.37.0 as used by OrbisWeb) · option & RPC documentation: https://aria2.github.io/manual/en/html/
 9. **Telegram Bot API** — https://core.telegram.org/bots/api (`getMe`, `getUpdates` long-polling, `sendMessage`, `editMessageText`, `answerCallbackQuery`)
-10. **Pixeldrain API** — endpoint `https://pixeldrain.com/api/file/<id>` dan `/api/list/<id>`
-11. **MediaFire API 1.5** — `https://www.mediafire.com/api/1.5/folder/get_info.php`, `.../folder/get_content.php` (sebagaimana dipakai MLTB)
-12. **VikingFile API** — https://vikingfile.com/api (hanya upload & metadata file; tidak ada endpoint download — dasar keputusan `NeedsBrowser`)
-13. **cJSON** — https://github.com/DaveGamble/cJSON (parser JSON single-file)
-14. **Dear ImGui** — https://github.com/ocornut/imgui (opsional, keputusan renderer)
-15. **libarchive** — https://www.libarchive.org (opsional, backlog arsip/multipart)
+10. **Pixeldrain API** — the `https://pixeldrain.com/api/file/<id>` and `/api/list/<id>` endpoints
+11. **MediaFire API 1.5** — `https://www.mediafire.com/api/1.5/folder/get_info.php`, `.../folder/get_content.php` (as used by MLTB)
+12. **VikingFile API** — https://vikingfile.com/api (upload & file metadata only; no download endpoint — the basis for the `NeedsBrowser` decision)
+13. **cJSON** — https://github.com/DaveGamble/cJSON (single-file JSON parser)
+14. **Dear ImGui** — https://github.com/ocornut/imgui (optional, renderer decision)
+15. **libarchive** — https://www.libarchive.org (optional, archive/multipart backlog)
 
 ---
 
-## 18. Keputusan terbuka
+## 18. Open decisions
 
-| # | Keputusan | Opsi | Batas waktu |
+| # | Decision | Options | Deadline |
 |---|---|---|---|
-| D1 | Firmware + GoldHEN target | **TERKUNCI: 11.00 + GoldHEN terbaru (dukungan s/d 14.02)** | Selesai — pemilik proyek, 11 Des 2026 |
-| D2 | Toolchain | **OpenOrbis stok** (terbukti end-to-end di S1, 11 Des 2026) | Selesai — Spike S1 |
-| D3 | Backend render UI | **VideoOut pola sampel OpenOrbis** (terbukti render di Fase 0/S1) | Selesai — Spike S1 |
-| D4 | Title-ID & nama aplikasi final | placeholder `PKGD00001` → ID unik Litch | Fase 10 sebelum packaging final |
-| D5 | Lisensi & bentuk distribusi | privat/pribadi vs publik (konsekuensi GPLv2 aria2) | Fase 10 |
-| D6 | Torrent/magnet | backlog pasca-1.0 (usulan) vs masuk 1.0 | sebelum Fase 6 |
+| D1 | Target firmware + GoldHEN | **LOCKED: 11.00 + latest GoldHEN (support up to 14.02)** | Done — project owner, 11 Dec 2026 |
+| D2 | Toolchain | **Stock OpenOrbis** (proven end-to-end in S1, 11 Dec 2026) | Done — Spike S1 |
+| D3 | UI render backend | **OpenOrbis-sample VideoOut pattern** (proven to render in Phases 0/S1) | Done — Spike S1 |
+| D4 | Final title-ID & application name | the `PKGD00001` placeholder → a unique Litch ID | Phase 10 before final packaging |
+| D5 | License & distribution form | private/personal vs public (aria2 GPLv2 consequences) | Phase 10 |
+| D6 | Torrent/magnet | post-1.0 backlog (proposed) vs included in 1.0 | before Phase 6 |
 
 ---
 
-## 19. Definisi selesai (Definition of Done)
+## 19. Definition of Done
 
-**MVP terpenuhi bila semua berikut benar di konsol uji target:**
+**The MVP is met when all of the following hold on the target test console:**
 
-- [ ] Litch terinstall sebagai fpkg, terbuka dari home screen, tiga tab UI dapat dinavigasi pad.
-- [ ] Setup awal hanya dengan HP + PS4: bot dibuat via BotFather, token/API key diisi atau diimpor, `/pair` berhasil, test koneksi hijau.
-- [ ] Dari Telegram, kirim contoh link **direct `.pkg`**, **Pixeldrain**, dan **MediaFire** — ketiganya ter-resolve & terunduh ke `/data/Litch/downloads` dengan progres benar di UI dan Telegram.
-- [ ] Link **Vikingfile** menghasilkan balasan `NeedsBrowser` yang benar; direct link tempelan dari browser berhasil diunduh.
-- [ ] Pause/resume dari UI dan Telegram bekerja; aplikasi dimatikan paksa di tengah unduhan → dibuka lagi → unduhan lanjut sampai tuntas.
-- [ ] File selesai diverifikasi header `.pkg`; install otomatis bekerja **atau** fallback `/data/pkg` + Package Installer berjalan dan terdokumentasi.
-- [ ] Tidak ada token/secret yang muncul di log, layar, maupun isi fpkg.
-- [ ] Matriks QA §15.2 tercentang (atau risiko penerimaannya tertulis).
-- [ ] Panduan pengguna + `docs/spike-checklist.md` final tersedia di repo.
+- [ ] Litch is installed as an fpkg, opens from the home screen, and its three UI tabs can be navigated with the pad.
+- [ ] Initial setup with only a phone + PS4: the bot created via BotFather, token/API key filled in or imported, `/pair` successful, connection test green.
+- [ ] From Telegram, send example **direct `.pkg`**, **Pixeldrain**, and **MediaFire** links — all three resolve & download to `/data/Litch/downloads` with correct progress in the UI and on Telegram.
+- [ ] A **Vikingfile** link produces the correct `NeedsBrowser` reply; a pasted direct link from the browser downloads successfully.
+- [ ] Pause/resume from the UI and Telegram works; the application is force-closed mid-download → reopened → the download continues to completion.
+- [ ] Completed files are verified against the `.pkg` header; automatic install works **or** the `/data/pkg` + Package Installer fallback runs and is documented.
+- [ ] No token/secret appears in logs, on screen, or inside the fpkg contents.
+- [ ] The §15.2 QA matrix is ticked (or its risk acceptance is written down).
+- [ ] The user guide + `docs/spike-checklist.md` are final and available in the repo.
 
 ---
 
 ## 20. Appendix
 
-### 20.1 Pohon dependensi fase
+### 20.1 Phase dependency tree
 
 ```
-Fase 0 ─► Fase 1 (S1 aria2) ─► Fase 2 (kerangka) ─► Fase 3 (unduh manual)
-                                              │
-                        Fase 4 (persistensi) ─┴─► Fase 5 (Telegram)
-                                              │
-                        Fase 6 (resolver) ────┘
-                        Fase 7 (installer)  [S2 paralel sejak Fase 4]
-                        Fase 8 (Settings UX)
-                        Fase 9 (folder/multi-file)
-                        Fase 10 (packaging & rilis)
+Phase 0 ─► Phase 1 (S1 aria2) ─► Phase 2 (skeleton) ─► Phase 3 (manual download)
+                                               │
+                        Phase 4 (persistence) ─┴─► Phase 5 (Telegram)
+                                               │
+                        Phase 6 (resolver) ────┘
+                        Phase 7 (installer)  [S2 parallel since Phase 4]
+                        Phase 8 (Settings UX)
+                        Phase 9 (folder/multi-file)
+                        Phase 10 (packaging & release)
 ```
 
-### 20.2 Contoh `config.json` (ringkas; file penuh: `config/config.example.json`)
+### 20.2 Example `config.json` (brief; full file: `config/config.example.json`)
 
 ```json
 {
-  "telegram": { "bot_token": "<dari BotFather>", "allowed_chat_id": 0 },
+  "telegram": { "bot_token": "<from BotFather>", "allowed_chat_id": 0 },
   "hosts": { "pixeldrain": { "api_key": "" } },
   "download": {
     "max_concurrent": 3,
@@ -1011,13 +1011,13 @@ Fase 0 ─► Fase 1 (S1 aria2) ─► Fase 2 (kerangka) ─► Fase 3 (unduh ma
 }
 ```
 
-### 20.3 Glosarium
+### 20.3 Glossary
 
-| Istilah | Arti |
+| Term | Meaning |
 |---|---|
-| fpkg | package PS4 homebrew fake-signed yang hanya terinstall di konsol exploited |
-| direct link | URL file biner siap unduh (hasil *resolve* dari halaman hosting) |
-| gid | ID unduhan internal aria2 per job |
-| NeedsBrowser | status resolver: host butuh interaksi browser manusia (mis. Turnstile) |
-| re-resolve | menyelesaikan ulang URL asal menjadi direct link baru saat yang lama kedaluwarsa |
-| save-session | file teks aria2 berisi daftar/antrean unduhan untuk dipulihkan (`input-file`) |
+| fpkg | a fake-signed homebrew PS4 package that only installs on exploited consoles |
+| direct link | a ready-to-download binary-file URL (the *resolve* result from a hosting page) |
+| gid | aria2's internal download ID per job |
+| NeedsBrowser | resolver status: the host needs human browser interaction (e.g. Turnstile) |
+| re-resolve | resolving the original URL into a new direct link again when the old one has expired |
+| save-session | an aria2 text file holding the download list/queue to restore (`input-file`) |

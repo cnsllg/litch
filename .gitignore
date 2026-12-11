@@ -1,8 +1,8 @@
-# Kredensial pengguna — tidak pernah boleh tercommit
+# User credentials — must never be committed
 config.json
 config/config.json
 
-# Hasil build & dependensi lokal
+# Build outputs & local dependency cache
 build/
 .cache/
 toolchain/build/
@@ -11,12 +11,12 @@ toolchain/build/
 eboot.bin
 pkg/
 
-# Artefak intermediate compiler
+# Compiler intermediate artifacts
 *.elf
 *.oelf
 **/x64/
 
-# File hasil generate di resources (param.sfo dibuat Makefile di build/stage)
+# Generated file in resources (param.sfo is produced by the Makefile in build/stage)
 resources/sce_sys/param.sfo
 
 # Editor / OS

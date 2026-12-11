@@ -31,7 +31,7 @@ Renderer::~Renderer() {
 bool Renderer::Init(const char* fontPath) {
     video_ = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
     if (video_ < 0) {
-        printf("renderer: sceVideoOutOpen gagal (%d)\n", video_);
+        printf("renderer: sceVideoOutOpen failed (%d)\n", video_);
         return false;
     }
     const size_t frameSize = (size_t)kWidth * kHeight * 4;
@@ -57,8 +57,8 @@ bool Renderer::Init(const char* fontPath) {
         sceVideoOutAddFlipEvent(flipQueue_, video_, 0);
     sceVideoOutSetFlipRate(video_, 0);
 
-    // Font (modul sistem FreeType PS4). Gagal font tidak fatal: UI tetap
-    // menggambar bentuk, hanya teks yang kosong.
+    // Font (PS4 FreeType system module). Font failure is not fatal: the UI still
+    // draws shapes, only the text is missing.
     uint32_t mrc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_FREETYPE_OL);
     int frc = FT_Init_FreeType(&ftLib_);
     if (mrc == 0 && frc == 0 && ftLib_) {
@@ -69,7 +69,7 @@ bool Renderer::Init(const char* fontPath) {
         }
     }
     if (!fontOk_) {
-        printf("renderer: font tidak tersedia (%s)\n", fontPath);
+        printf("renderer: font unavailable (%s)\n", fontPath);
     }
     return true;
 }
@@ -77,7 +77,7 @@ bool Renderer::Init(const char* fontPath) {
 void Renderer::EnsureFaceSize(int pixelSize) {
     if (!fontOk_ || !face_) return;
     if (pixelSize != faceSize_) {
-        // SceFreeType: FT_Set_Pixel_Sizes tidak dideklarasikan; pakai
+        // SceFreeType: FT_Set_Pixel_Sizes is not declared; use
         // FT_Set_Char_Size (26.6 fixed point, 72 dpi).
         FT_Set_Char_Size(face_, 0, (FT_F26Dot6)(pixelSize << 6), 72, 72);
         faceSize_ = pixelSize;

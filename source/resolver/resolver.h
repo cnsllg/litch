@@ -5,7 +5,7 @@
 
 #include "download/http_fetcher.h"
 
-// Kontrak resolver (plan §7.1): satu hasil bertipe untuk semua host.
+// Resolver contract (plan §7.1): one typed result for every host.
 namespace litch::resolver {
 
 enum class Kind { Direct, Folder, NeedsBrowser, Error };
@@ -16,17 +16,17 @@ struct Result {
     std::string url;
     std::string filename;
     long long size = -1;
-    // Folder (Fase 6)
+    // Folder (Phase 6)
     std::vector<Result> items;
     // Umum
     std::vector<std::string> headers;  // header aria2 per job (mis. Referer)
-    int maxConnections = 0;            // 0 = pakai split dari config
+    int maxConnections = 0;            // 0 = use the split from config
     std::string host;
-    std::string message;  // pesan untuk user (NeedsBrowser/Error)
+    std::string message;  // message for the user (NeedsBrowser/Error)
 };
 
-// Dispatcher per domain (pola MLTB). Fase 3: hanya direct link generik;
-// host khusus menyusul di Fase 6 dengan pesan yang jelas.
+// Per-domain dispatcher (MLTB pattern). Phase 3: generic direct links only;
+// dedicated hosts follow in Phase 6 with clear messages.
 Result Resolve(const std::string& url, download::HttpFetcher& fetcher);
 
 // Resolver direct link generik (direct_link.cpp).

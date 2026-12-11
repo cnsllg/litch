@@ -62,7 +62,7 @@ struct Aria2Engine::Impl {
     std::map<std::string, JobSnapshot> jobSnaps;  // jobId -> snapshot (snapMutex)
     std::mutex cmdMutex;
     std::vector<Command> cmds;
-    aria2::Session* session = nullptr;  // hanya thread engine
+    aria2::Session* session = nullptr;  // engine thread only
 };
 
 Aria2Engine::Aria2Engine() : impl_(new Impl()) {}
@@ -74,7 +74,7 @@ bool Aria2Engine::Start(const std::string& downloadDir, const std::string& caCer
     impl_->params = {downloadDir, caCertPath, logFilePath, maxConcurrent, split};
     impl_->stopRequested = false;
     if (pthread_create(&impl_->thread, nullptr, &Aria2Engine::ThreadMain, impl_.get()) != 0) {
-        app::GetLogger().Error("aria2 engine: pthread_create gagal");
+        app::GetLogger().Error("aria2 engine: pthread_create failed");
         return false;
     }
     impl_->started = true;
@@ -151,7 +151,7 @@ void* Aria2Engine::ThreadMain(void* arg) {
     const EngineParams& p = impl->params;
 
     if (aria2::libraryInit() != 0) {
-        log.Error("aria2: libraryInit gagal");
+        log.Error("aria2: libraryInit failed");
         std::lock_guard<std::mutex> lock(impl->snapMutex);
         impl->snap.failed = true;
         return nullptr;
@@ -190,7 +190,7 @@ void* Aria2Engine::ThreadMain(void* arg) {
     config.downloadEventCallback = OnEvent;
     impl->session = aria2::sessionNew(options, config);
     if (!impl->session) {
-        log.Error("aria2: sessionNew gagal (cek CA bundle di %s)", p.caCertPath.c_str());
+        log.Error("aria2: sessionNew failed (check the CA bundle at %s)", p.caCertPath.c_str());
         std::lock_guard<std::mutex> lock(impl->snapMutex);
         impl->snap.failed = true;
         aria2::libraryDeinit();
@@ -203,7 +203,7 @@ void* Aria2Engine::ThreadMain(void* arg) {
     log.Info("aria2 engine ready (dir=%s split=%d concurrent=%d)", p.downloadDir.c_str(),
              p.split, p.maxConcurrent);
 
-    std::map<std::string, uint64_t> jobGid;  // jobId -> gid (thread ini saja)
+    std::map<std::string, uint64_t> jobGid;  // jobId -> gid (this thread only)
     uint64_t lastSnap = 0;
     uint64_t lastFlush = sceKernelGetProcessTime();
     bool flushing = false;
@@ -284,9 +284,9 @@ void* Aria2Engine::ThreadMain(void* arg) {
             impl->snap.stopped = gs.numStopped;
         }
 
-        // Siklus flush berkala: pause singkat memaksa aria2 menulis file
-        // kontrol .aria2 (terbukti di Spike S1 hanya ter-flush saat
-        // pause/shutdown), sehingga force-kill kehilangan maks ~interval.
+        // Periodic flush cycle: a brief pause forces aria2 to write the
+        // .aria2 control file (proven in Spike S1 to only flush on
+        // pause/shutdown), so a force-kill loses at most ~one interval.
         if (!flushing && now - lastFlush >= kFlushIntervalUs) {
             flushingGids.clear();
             for (const auto& [jobId, js] : snaps) {

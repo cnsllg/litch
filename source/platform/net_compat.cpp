@@ -1,6 +1,6 @@
-// Compat jaringan PS4 (dari Spike S1 — lihat net_compat.h).
-// Berkas ini harus mengekspor getaddrinfo/freeaddrinfo/getentropy
-// sebagai definisi kuat agar mengalahkan member arsip libc.a.
+// PS4 network compat (from Spike S1 — see net_compat.h).
+// This file must export getaddrinfo/freeaddrinfo/getentropy
+// as strong definitions so they beat the libc.a archive members.
 #include "platform/net_compat.h"
 
 #include <errno.h>

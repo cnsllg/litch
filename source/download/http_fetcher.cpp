@@ -84,36 +84,36 @@ std::string TranslateError(CURLcode code, long httpCode) {
     switch (code) {
         case CURLE_COULDNT_RESOLVE_HOST:
         case CURLE_COULDNT_RESOLVE_PROXY:
-            return "DNS gagal: hostname tidak bisa di-resolve";
+            return "DNS failed: hostname could not be resolved";
         case CURLE_COULDNT_CONNECT:
-            return "Gagal terhubung ke server";
+            return "Failed to connect to the server";
         case CURLE_OPERATION_TIMEDOUT:
-            return "Timeout: server tidak merespons tepat waktu";
+            return "Timeout: the server did not respond in time";
         case CURLE_SSL_CONNECT_ERROR:
-            return "Handshake TLS gagal";
+            return "TLS handshake failed";
         case CURLE_PEER_FAILED_VERIFICATION:
-            return "Verifikasi sertifikat TLS gagal (cek tanggal/jam PS4)";
+            return "TLS certificate verification failed (check the PS4 date/time)";
         case CURLE_GOT_NOTHING:
-            return "Server menutup koneksi tanpa respons";
+            return "The server closed the connection without responding";
         case CURLE_SEND_ERROR:
         case CURLE_RECV_ERROR:
-            return "Koneksi terputus saat transfer";
+            return "Connection dropped during transfer";
         case CURLE_TOO_MANY_REDIRECTS:
-            return "Redirect berlebih dari server";
+            return "Too many redirects from the server";
         case CURLE_WRITE_ERROR:
-            return "Respons server terlalu besar";
+            return "Server response too large";
         case CURLE_URL_MALFORMAT:
-            return "URL tidak valid";
+            return "Invalid URL";
         case CURLE_OK:
             break;
         default:
             break;
     }
-    if (httpCode == 401 || httpCode == 403) return "Server menolak akses (HTTP " +
+    if (httpCode == 401 || httpCode == 403) return "The server refused access (HTTP " +
                                                   std::to_string(httpCode) + ")";
-    if (httpCode == 404) return "File tidak ditemukan di server (HTTP 404)";
-    if (httpCode == 429) return "Rate limit dari server (HTTP 429), coba lagi nanti";
-    if (httpCode >= 500) return "Error server (HTTP " + std::to_string(httpCode) + ")";
+    if (httpCode == 404) return "File not found on the server (HTTP 404)";
+    if (httpCode == 429) return "Server rate limit (HTTP 429), try again later";
+    if (httpCode >= 500) return "Server error (HTTP " + std::to_string(httpCode) + ")";
     if (httpCode >= 400) return "HTTP error " + std::to_string(httpCode);
     return std::string("Error HTTP: ") + curl_easy_strerror(code);
 }
@@ -133,7 +133,7 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     FetchResult out;
     CURL* c = curl_easy_init();
     if (!c) {
-        out.error = "Inisialisasi HTTP gagal";
+        out.error = "HTTP initialization failed";
         return out;
     }
     BodySink sink{&out.body, maxBodyBytes, method == Method::Head || method == Method::RangeGet};

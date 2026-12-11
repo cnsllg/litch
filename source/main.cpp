@@ -1,9 +1,9 @@
-// Litch — aplikasi utama (Fase 3: unduhan manual pertama).
+// Litch — main application (Phase 3: first manual download).
 //
-// Urutan hidup: paths/dirs -> logger -> settings -> job_db -> jaringan
+// Startup order: paths/dirs -> logger -> settings -> job_db -> network
 // (SceNetInit) -> aria2 engine (thread) -> renderer/pad/UI loop ->
-// shutdown berurutan: engine shutdown(force) (control file ter-flush),
-// lalu log terakhir.
+// sequential shutdown: engine shutdown(force) (control file flushed),
+// then the final log line.
 #include <stdio.h>
 #include <string.h>
 
@@ -41,16 +41,16 @@ int main() {
 
     std::string dirError;
     if (!litch::paths::EnsureDirs(&dirError)) {
-        printf("Litch: gagal membuat folder data: %s\n", dirError.c_str());
+        printf("Litch: failed to create data folders: %s\n", dirError.c_str());
         return -1;
     }
 
     auto& log = litch::app::GetLogger();
     if (!log.Init(litch::paths::AppLogPath())) {
-        printf("Litch: gagal membuka log: %s\n", litch::paths::AppLogPath().c_str());
+        printf("Litch: failed to open log: %s\n", litch::paths::AppLogPath().c_str());
         return -1;
     }
-    log.Info("=== Litch starting (Fase 3) ===");
+    log.Info("=== Litch starting (Phase 3) ===");
 
     litch::app::Settings settings = litch::app::LoadSettings(litch::paths::ConfigPath());
     log.SetSecret(settings.bot_token);
@@ -61,34 +61,34 @@ int main() {
 
     litch::app::JobDb jobDb;
     if (!jobDb.Load(litch::paths::JobsPath())) {
-        log.Warn("job_db gagal dimuat, mulai kosong");
+        log.Warn("job_db failed to load, starting empty");
     }
-    log.Info("jobs terdaftar: %zu", jobDb.Jobs().size());
+    log.Info("registered jobs: %zu", jobDb.Jobs().size());
 
     if (!litch::platform::NetInit()) {
-        log.Error("init jaringan gagal — unduhan tidak akan berjalan");
+        log.Error("network init failed - downloads will not work");
     }
 
     litch::download::DownloadManager downloads;
     bool engineOk = downloads.Start(settings, kCaCertPath, litch::paths::Aria2LogPath(), jobDb);
     if (!engineOk) {
-        log.Error("aria2 engine gagal start");
+        log.Error("aria2 engine failed to start");
     }
 
     litch::ui::Renderer renderer;
     if (!renderer.Init(kFontPath)) {
-        log.Error("renderer gagal init");
+        log.Error("renderer init failed");
         downloads.Stop();
         return -1;
     }
 
     litch::platform::Pad pad;
     if (!pad.Init()) {
-        log.Warn("pad tidak tersedia — navigasi tidak akan berfungsi");
+        log.Warn("pad unavailable - navigation will not work");
     }
 
     litch::download::EngineSnapshot snap;
-    for (int i = 0; i < 100; ++i) {  // tunggu engine ready maks ~5 dtk
+    for (int i = 0; i < 100; ++i) {  // wait for engine ready, max ~5s
         snap = downloads.Snapshot();
         if (snap.ready || snap.failed) break;
         for (volatile int spin = 0; spin < 100000; ++spin) {
@@ -108,23 +108,23 @@ int main() {
             char buf[1024];
             strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
             buf[sizeof(buf) - 1] = '\0';
-            if (litch::platform::ShowTextInput("URL unduhan (.pkg)", buf, sizeof(buf))) {
+            if (litch::platform::ShowTextInput("Download URL (.pkg)", buf, sizeof(buf))) {
                 settings.debug_url = Trim(buf);
                 if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
-                    log.Info("debug_url disimpan ke config");
+                    log.Info("debug_url saved to config");
                 }
                 if (!settings.debug_url.empty()) {
                     if (downloads.AddUrl(settings.debug_url)) {
-                        log.Info("resolve dimulai: %s", settings.debug_url.c_str());
+                        log.Info("resolve started: %s", settings.debug_url.c_str());
                     }
                 }
             }
         }
         if (actions.addDebugUrl) {
             if (settings.debug_url.empty()) {
-                log.Warn("debug URL belum diisi (tab Settings, tekan Cross)");
+                log.Warn("debug URL not set yet (Settings tab, press Cross)");
             } else if (downloads.AddUrl(settings.debug_url)) {
-                log.Info("resolve dimulai: %s", settings.debug_url.c_str());
+                log.Info("resolve started: %s", settings.debug_url.c_str());
             }
         }
         if (actions.toggleSelected && actions.selectedIndex >= 0 &&
@@ -140,7 +140,7 @@ int main() {
             actions.selectedIndex < (int)views.size()) {
             const std::string id = views[actions.selectedIndex].id;
             downloads.CancelJob(id);
-            log.Info("job dibatalkan: %s", id.c_str());
+            log.Info("job cancelled: %s", id.c_str());
         }
 
         litch::download::EngineSnapshot es = downloads.Snapshot();

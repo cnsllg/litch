@@ -26,14 +26,14 @@ bool JobDb::Load(const std::string& path) {
     jobs_.clear();
     std::string data;
     if (!util::ReadFile(path, &data)) {
-        return Save();  // buat file kosong v1
+        return Save();  // create an empty v1 file
     }
     cJSON* root = cJSON_Parse(data.c_str());
     if (!root) {
-        // Cadangkan file rusak, jangan langsung timpa.
+        // Back up the corrupt file instead of overwriting it directly.
         std::string backup = path + ".corrupt";
         rename(path.c_str(), backup.c_str());
-        GetLogger().Warn("jobs.json rusak, dicadangkan ke %s; mulai kosong",
+        GetLogger().Warn("jobs.json is corrupt, backed up to %s; starting empty",
                          backup.c_str());
         return Save();
     }

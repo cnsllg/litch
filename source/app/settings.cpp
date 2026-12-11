@@ -9,9 +9,16 @@
 namespace litch::app {
 namespace {
 
+// Hardcoded Phase 3 test URL (used whenever debug_url is empty, so the
+// manual-download test needs no manual config). Replace/remove in Phase 5+.
+const char* kDefaultDebugUrl =
+    "https://github.com/bucanero/apollo-ps4/releases/download/v2.4.0/"
+    "IV0000-APOL00004_00-APOLLO0000000PS4.pkg";
+
 Settings Defaults() {
     Settings s;
     s.download_dir = paths::DownloadsDir();
+    s.debug_url = kDefaultDebugUrl;
     return s;
 }
 
@@ -45,8 +52,8 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
     cJSON* root = cJSON_CreateObject();
     if (!root) return false;
     cJSON_AddStringToObject(root, "_comment",
-                            "Konfigurasi Litch milik pengguna. File ini memuat "
-                            "rahasia (token bot, API key) — jangan dibagikan.");
+                            "Litch configuration owned by the user. This file contains "
+                            "secrets (bot token, API key) — never share it.");
     cJSON* telegram = cJSON_AddObjectToObject(root, "telegram");
     cJSON_AddStringToObject(telegram, "bot_token", settings.bot_token.c_str());
     cJSON_AddNumberToObject(telegram, "allowed_chat_id", (double)settings.allowed_chat_id);
@@ -80,15 +87,15 @@ Settings LoadSettings(const std::string& configPath) {
     if (!util::ReadFile(configPath, &data)) {
         Settings dflt = Defaults();
         if (SaveSettings(dflt, configPath)) {
-            GetLogger().Info("config tidak ada, dibuat default: %s", configPath.c_str());
+            GetLogger().Info("config missing, created default: %s", configPath.c_str());
         } else {
-            GetLogger().Warn("config tidak ada dan gagal dibuat: %s", configPath.c_str());
+            GetLogger().Warn("config missing and could not be created: %s", configPath.c_str());
         }
         return dflt;
     }
     cJSON* root = cJSON_Parse(data.c_str());
     if (!root) {
-        GetLogger().Warn("config.json rusak, memakai default (file tidak ditimpa)");
+        GetLogger().Warn("config.json is corrupt, using defaults (file left untouched)");
         return Defaults();
     }
     Settings s = Defaults();
@@ -109,8 +116,9 @@ Settings LoadSettings(const std::string& configPath) {
     s.debug_url = GetStr(debug, "debug_url", s.debug_url);
     if (s.max_concurrent < 1) s.max_concurrent = 1;
     if (s.split < 1) s.split = 1;
+    if (s.debug_url.empty()) s.debug_url = kDefaultDebugUrl;
     cJSON_Delete(root);
-    GetLogger().Info("config dimuat: %s", configPath.c_str());
+    GetLogger().Info("config loaded: %s", configPath.c_str());
     return s;
 }
 

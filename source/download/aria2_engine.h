@@ -6,10 +6,10 @@
 #include <vector>
 
 // Wrapper libaria2 (pola thread dm.cpp OrbisWeb, Spike S1):
-// thread sendiri menjalankan aria2::run(RUN_ONCE); thread lain hanya
-// mengirim command dan membaca snapshot. Tanpa save-session/input-file:
+// runs aria2::run(RUN_ONCE) on its own thread; other threads only
+// sending commands and reading snapshots. Without save-session/input-file:
 // resume ditangani download_manager lewat job_db + file kontrol .aria2
-// (jalur session aria2 terbukti tidak andal di PS4 — lihat net_compat).
+// (the aria2 session path proved unreliable on PS4 — see net_compat).
 namespace litch::download {
 
 struct EngineSnapshot {
@@ -39,7 +39,7 @@ public:
 
     bool Start(const std::string& downloadDir, const std::string& caCertPath,
                const std::string& logFilePath, int maxConcurrent, int split);
-    void Stop();  // shutdown(force) + flush control file, lalu join thread
+    void Stop();  // shutdown(force) + flush control file, then join the thread
 
     bool AddJob(const std::string& jobId, const std::string& uri,
                 const std::string& filename, const std::vector<std::string>& headers,

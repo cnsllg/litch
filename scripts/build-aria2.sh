@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Litch Spike S1: build libaria2 (aria2 1.37.0) statis untuk PS4.
+# Litch Spike S1: build static libaria2 (aria2 1.37.0) for PS4.
 #
-# Diadaptasi dari OrbisWeb/Wisp (GPLv2, iHaiDeeZ) scripts/build-aria2.sh,
-# disederhanakan untuk toolchain OpenOrbis stok + clang host (bukan sysroot
-# ps4-kit): wrapper ps4-cc/ps4-c++ dibuat sendiri di build cache, patch PS4
-# aria2 ada di toolchain/patches/aria2/, dependensi (OpenSSL 3.5.0, zlib
-# 1.3.1, expat 2.7.1) dibangun dari source untuk target PS4.
+# Adapted from OrbisWeb/Wisp (GPLv2, iHaiDeeZ) scripts/build-aria2.sh,
+# simplified for the stock OpenOrbis toolchain + host clang (instead of the
+# ps4-kit sysroot): ps4-cc/ps4-c++ wrappers generated in the build cache, PS4 patches
+# live in toolchain/patches/aria2/; dependencies (OpenSSL 3.5.0, zlib
+# 1.3.1, expat 2.7.1) are built from source for the PS4 target.
 #
-# Hasil (semua di luar repo, default ~/litch-build):
+# Results (all outside the repo, default ~/litch-build):
 #   sysroot/   include/lib openssl+zlib+expat (statis), lib/pkgconfig/*.pc
 #   aria2/     include/aria2/aria2.h, lib/libaria2.a, lib/pkgconfig/libaria2.pc
 #
 # Pemakaian:
-#   bash scripts/build-aria2.sh           # semua (deps + aria2)
-#   bash scripts/build-aria2.sh deps      # hanya zlib/expat/openssl
-#   bash scripts/build-aria2.sh aria2     # hanya aria2 (deps sudah ada)
+#   bash scripts/build-aria2.sh           # all (deps + aria2)
+#   bash scripts/build-aria2.sh deps      # only zlib/expat/openssl
+#   bash scripts/build-aria2.sh aria2     # only aria2 (deps already built)
 # Log: ~/litch-build/logs/{openssl,aria2}.log
 set -euo pipefail
 
@@ -35,9 +35,9 @@ JOBS=$(( $(nproc) < 6 ? $(nproc) : 6 ))
 mkdir -p "$SRC" "$SYSROOT/lib/pkgconfig" "$DEPS_BUILD" "$LOGS" "$BIN_DIR"
 
 # --- compiler wrappers -------------------------------------------------------
-# ps4-cc/ps4-c++: compile untuk target PS4; saat link, hasilkan executable
-# PS4 dengan runtime OpenOrbis (crt1.o + link.x), seperti sampel toolchain.
-# ps4-c++ adalah symlink ke skrip yang sama; nama berkas menentukan bahasa.
+# ps4-cc/ps4-c++: compile for the PS4 target; when linking, produce a PS4 executable
+# PS4 with the OpenOrbis runtime (crt1.o + link.x), like the toolchain samples.
+# ps4-c++ is a symlink to the same script; the file name selects the language.
 make_wrappers() {
     cat > "$BIN_DIR/ps4-cc" <<'WRAPPER'
 #!/usr/bin/env bash
@@ -60,8 +60,8 @@ fi
 base=(--target=x86_64-pc-freebsd12-elf -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4
       -D__BSD_VISIBLE -D_BSD_SOURCE -fPIC -funwind-tables -march=btver2
       -isysroot "$OO" -nostdlibinc -isystem "$SYSROOT/include" -isystem "$OO/include")
-# Kode C sebagai Unix generik (pola Wisp): tanpa __FreeBSD__ agar tidak
-# diarahkan ke panggilan libc FreeBSD yang tidak ada di headers musl.
+# C code as generic Unix (Wisp pattern): without __FreeBSD__ so it is not
+# steered to FreeBSD libc calls that musl headers lack.
 (( lang_cxx )) || base+=(-U__FreeBSD__)
 if (( compile_only )) || (( $# == 0 )); then
     exec "$cc" "${cxxflags[@]}" "${base[@]}" "$@"
@@ -88,7 +88,7 @@ exec "$cc" "${cxxflags[@]}" "${base[@]}" -fuse-ld=lld -nostdlib \
 WRAPPER
     chmod +x "$BIN_DIR/ps4-cc"
     ln -sf ps4-cc "$BIN_DIR/ps4-c++"
-    # Nama bertripel untuk --cross-compile-prefix OpenSSL.
+    # Triple-prefixed names for OpenSSL --cross-compile-prefix.
     ln -sf ps4-cc "$BIN_DIR/x86_64-pc-freebsd12-elf-gcc"
     ln -sf ps4-cc "$BIN_DIR/x86_64-pc-freebsd12-elf-cc"
     ln -sf ps4-c++ "$BIN_DIR/x86_64-pc-freebsd12-elf-g++"
@@ -98,8 +98,8 @@ WRAPPER
     printf '#!/usr/bin/env bash\nexec ld.lld "$@"\n' > "$BIN_DIR/x86_64-pc-freebsd12-elf-ld"
     chmod +x "$BIN_DIR"/x86_64-pc-freebsd12-elf-*
     export PATH="$BIN_DIR:$PATH"
-    # Header overlay PS4 (sys/event.h tidak ada di OpenOrbis; kqueue ada
-    # di libkernel). Dipasang ke sysroot sebelum konfigurasi apa pun.
+    # PS4 overlay header (sys/event.h does not exist in OpenOrbis; kqueue lives
+    # in libkernel). Installed into the sysroot before any configure step.
     mkdir -p "$SYSROOT/include/sys"
     cp "$REPO_ROOT/toolchain/overlay/sys/event.h" "$SYSROOT/include/sys/event.h"
 }
@@ -143,19 +143,19 @@ cmake_dep() {  # cmake_dep <name> <srcdir> [options...]
     cmake --install "$DEPS_BUILD/$name"
 }
 
-# --- dependensi ---------------------------------------------------------------
+# --- dependencies ---------------------------------------------------------------
 b_zlib() {
     unpack zlib-1.3.1.tar.gz zlib-1.3.1
     cmake_dep zlib "$SRC/zlib-1.3.1" -DZLIB_BUILD_EXAMPLES=OFF
-    # CMake zlib memasang libzlibstatic.a; samakan dengan nama -lz di .pc
+    # CMake zlib installs libzlibstatic.a; align it with the -lz name in the .pc file
     [ -f "$SYSROOT/lib/libzlibstatic.a" ] && ln -sf libzlibstatic.a "$SYSROOT/lib/libz.a"
     [ -f "$SYSROOT/lib/pkgconfig/zlib.pc" ] || write_pc zlib 1.3.1 -lz
 }
 
 b_expat() {
     unpack expat-2.7.1.tar.xz expat-2.7.1
-    # XML_POOR_ENTROPY: cek entropy CMake tak bisa link di cross-static;
-    # salt billion-laughs expat saja yang kena (TODO Fase 6: getrandom asli).
+    # XML_POOR_ENTROPY: the CMake entropy check cannot link cross-static;
+    # only expat's billion-laughs salt is affected (TODO Phase 6: real getrandom).
     cmake_dep expat "$SRC/expat-2.7.1" \
         -DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_TESTS=OFF \
         -DEXPAT_BUILD_DOCS=OFF -DEXPAT_SHARED_LIBS=OFF -DEXPAT_BUILD_FUZZERS=OFF \
@@ -164,7 +164,7 @@ b_expat() {
 }
 
 b_openssl() {
-    # Patch kecil PS4 (stamp sha patch: berubah -> unpack ulang dari tarball)
+    # Small PS4 patch (patch sha stamp: changed -> unpack again from the tarball)
     local stamp
     stamp=$(sha256sum "$REPO_ROOT/toolchain/patches/openssl/0001-strerror_r-posix.patch" | cut -d' ' -f1)
     if [ "$(cat "$SRC/openssl-3.5.0/.litch-patched" 2>/dev/null)" != "$stamp" ]; then
@@ -186,7 +186,7 @@ b_openssl() {
     cd - >/dev/null
 }
 
-b_curl() {  # libcurl statis untuk http_fetcher (Fase 3): HTTP(S) saja, OpenSSL kita
+b_curl() {  # Static libcurl for http_fetcher (Phase 3): HTTP(S) only, our OpenSSL
     unpack curl-8.12.1.tar.gz curl-8.12.1
     cmake_dep curl "$SRC/curl-8.12.1" \
         -DPS4_CC_WRAPPER="$BIN_DIR/ps4-cc" -DPS4_CXX_WRAPPER="$BIN_DIR/ps4-c++" \
@@ -200,7 +200,7 @@ b_curl() {  # libcurl statis untuk http_fetcher (Fase 3): HTTP(S) saja, OpenSSL 
         -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
         -DUSE_NGHTTP2=OFF -DCURL_USE_LIBPSL=OFF \
         -DENABLE_UNICODE=OFF -DHAVE_STROPTS_H=OFF
-    [ -f "$SYSROOT/lib/libcurl.a" ] || { echo "libcurl.a tidak terpasang di sysroot"; return 1; }
+    [ -f "$SYSROOT/lib/libcurl.a" ] || { echo "libcurl.a was not installed into the sysroot"; return 1; }
 }
 
 # --- aria2 ---------------------------------------------------------------------
@@ -224,7 +224,7 @@ source_tree_aria2() {
     echo "$stamp" > "$SRC/aria2/.litch-patched"
 }
 
-check_config() {  # backends yang wajib (dan tidak boleh) dipilih configure
+check_config() {  # backends configure must select (or must not select)
     local h=$1 m bad=0
     for m in ENABLE_SSL HAVE_OPENSSL USE_OPENSSL_MD HAVE_EVP_DIGESTINIT_EX HAVE_EVP_SHA256 HAVE_ZLIB \
              HAVE_LIBEXPAT ENABLE_METALINK ENABLE_XML_RPC ENABLE_BITTORRENT HAVE_POLL HAVE_GETADDRINFO; do
@@ -285,7 +285,7 @@ b_aria2() {
     ls -lh "$PREFIX/lib/libaria2.a" "$PREFIX/include/aria2/aria2.h" "$PREFIX/lib/pkgconfig/libaria2.pc"
 }
 
-run_logged() {  # run_logged <log> <function>: output ke log, tail ditampilkan bila gagal
+run_logged() {  # run_logged <log> <function>: output to log, tail shown on failure
     local log=$1 rc; shift
     echo "== $1 (log: $log)"
     set +e
@@ -313,4 +313,4 @@ case "${1:-all}" in
            run_logged "$LOGS/aria2.log" b_aria2 ;;
     *) echo "usage: $0 [deps|aria2|all]" >&2; exit 2 ;;
 esac
-echo "libaria2 selesai: $PREFIX"
+echo "libaria2 done: $PREFIX"

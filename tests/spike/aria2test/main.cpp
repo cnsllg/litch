@@ -1,22 +1,22 @@
-// Litch Spike S1 — uji libaria2 di PS4 (tests/spike/aria2test).
+// Litch Spike S1 — libaria2 test on PS4 (tests/spike/aria2test).
 //
-// Tujuan: buktikan engine aria2 hasil scripts/build-aria2.sh dapat
-// mengunduh file >100 MB (split=8), pause/resume, dan resume setelah
-// aplikasi dimatikan paksa (jalur plan §9.3/§5.2: thread engine
-// RUN_ONCE + command queue + snapshot; resume via file kontrol .aria2).
+// Goal: prove the aria2 engine built by scripts/build-aria2.sh can
+// download >100 MB files (split=8), pause/resume, and resume after
+// the app is force-closed (plan §9.3/§5.2 path: engine thread
+// RUN_ONCE + command queue + snapshot; resume via .aria2 control files).
 //
-// Kontrol pad:
-//   Cross (X)  : pause/resume job yang sedang aktif (atau retry bila error)
-//   Options    : keluar bersih (aria2 shutdown; control file ter-flush)
-//   Tombol PS  : paksa tutup (uji resume paksa — jangan pakai Options)
+// Pad controls:
+//   Cross (X)  : pause/resume the active job (or retry on error)
+//   Options    : clean exit (aria2 shutdown; control file flushed)
+//   PS button  : force close (forced-resume test — do not use Options)
 //
-// Tampilan (tanpa font, pola Fase 0):
-//   bar atas   : progres job 1 (hijau aktif/selesai, kuning pause/wait,
-//                merah error)
-//   bar bawah  : progres job 2 (antrean dulu, max-concurrent=1)
-//   bar putih  : kecepatan relatif (skala maks 20 MB/s)
-//   10 kotak   : kelipatan 10% job 1
-// Detail teks ada di /data/Litch/logs/aria2-spike.log (ambil via FTP/USB).
+// Display (no font, Phase 0 pattern):
+//   top bar    : job 1 progress (green active/done, yellow pause/wait,
+//                red error)
+//   bottom bar : job 2 progress (queued first, max-concurrent=1)
+//   white bar  : relative speed (20 MB/s full scale)
+//   10 boxes   : job 1 progress in 10% steps
+// Text details are in /data/Litch/logs/aria2-spike.log (grab via FTP/USB).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,11 +50,11 @@
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 
-// OpenSSL (libcrypto) mereferensikan getentropy secara weak. Tanpa definisi
-// kuat di sini, referensi itu tak menarik implementasi musl dari libc.a
-// dan create-fself menolak ELF ("missing library for symbol getentropy").
-// Implementasi PS4: baca /dev/urandom (tersedia di proses app PS4).
-// TODO Fase 2: pindahkan ke platform compat bersama modul random lain.
+// OpenSSL (libcrypto) references getentropy weakly. Without a strong
+// definition here, that reference does not pull in the musl implementation from libc.a
+// and create-fself rejects the ELF ("missing library for symbol getentropy").
+// PS4 implementation: read /dev/urandom (available in the app process).
+// TODO Phase 2: moved to platform compat with the other random module.
 extern "C" int getentropy(void* buf, size_t len) {
     if (!buf) {
         errno = EFAULT;
@@ -86,9 +86,9 @@ const char* kAria2Dir = "/data/Litch/aria2";
 const char* kLogsDir = "/data/Litch/logs";
 const char* kSpikeLog = "/data/Litch/logs/aria2-spike.log";
 const char* kAria2Log = "/data/Litch/logs/aria2.log";
-// Spike: CA bundle di assets/ karena skeleton rootdir create-gp4 tidak
-// mengenal folder data/ baru. Aplikasi utama (Fase 2) memakai
-// /app0/data/cacert.pem sesuai plan §9.2 lewat packaging-nya.
+// Spike: CA bundle under assets/ because the create-gp4 rootdir skeleton has no
+// new data/ folder. The main app (Phase 2) uses
+// /app0/data/cacert.pem per plan §9.2 through its packaging.
 const char* kCaCert = "/app0/assets/cacert.pem";
 
 #ifndef SPIKE_URL1
@@ -99,7 +99,7 @@ const char* kCaCert = "/app0/assets/cacert.pem";
 #endif
 
 // ---------------------------------------------------------------- log
-FILE* g_log = nullptr;  // hanya dipakai thread engine
+FILE* g_log = nullptr;  // engine thread only
 
 void LogLine(const char* fmt, ...) {
     char buf[1024];
@@ -149,9 +149,9 @@ int OnEvent(aria2::Session*, aria2::DownloadEvent event, aria2::A2Gid gid, void*
 }
 
 // ---------------------------------------------------------------- net diagnostic
-// Mencatat lapisan mana yang gagal untuk getaddrinfo di PS4: NetCtl info,
-// sceNetGetDnsInfo, /etc/resolv.conf, dan varian getaddrinfo. Hasilnya di
-// aria2-spike.log (dipisahkan dari log aria2 sendiri).
+// Records which layer fails for getaddrinfo on PS4: NetCtl info,
+// sceNetGetDnsInfo, /etc/resolv.conf, and getaddrinfo variants. Results in
+// aria2-spike.log (separate from aria2's own log).
 void NetDiag() {
     int32_t rc = sceNetCtlInit();
     LogLine("diag: sceNetCtlInit=%d", rc);
@@ -164,8 +164,8 @@ void NetDiag() {
         char buf[264];
         memset(buf, 0, sizeof(buf));
         memcpy(buf, info.ip_address, sizeof(info.ip_address) < sizeof(buf) ? sizeof(info.ip_address) : sizeof(buf) - 1);
-        // Semua item diagnostik ini kolom string 16 byte pada offset union
-        // yang sama dengan ip_address untuk kode 14/17/18.
+        // All these diagnostic items are 16-byte string columns at the same union offset
+        // as ip_address for codes 14/17/18.
         LogLine("diag: netctl %s rc=%d val=%s", it.label, grc, grc == 0 ? buf : "?");
     }
     OrbisNetDnsInfo dns;
@@ -183,7 +183,7 @@ void NetDiag() {
         }
         fclose(f);
     } else {
-        LogLine("diag: resolv.conf fopen gagal errno=%d", errno);
+        LogLine("diag: resolv.conf fopen failed errno=%d", errno);
     }
 
     struct Trial { const char* label; const char* host; const char* svc; int family; int flags; };
@@ -219,9 +219,9 @@ void NetDiag() {
     }
 }
 
-// Probe TLS langsung (diagnostik Spike S1): hubungkan ke cdn.kernel.org:443
-// dengan SNI + verifikasi hostname OpenSSL, lalu cetak SAN/CN sertifikat.
-// Memisahkan masalah TLS OpenSSL/server dari logika hostname aria2.
+// Direct TLS probe (Spike S1 diagnostic): connect to cdn.kernel.org:443
+// with SNI + OpenSSL hostname verification, then print the certificate SAN/CN.
+// Separates OpenSSL/server TLS issues from aria2's hostname logic.
 void TlsProbe() {
     addrinfo hints;
     memset(&hints, 0, sizeof(hints));
@@ -325,9 +325,9 @@ void* EngineMain(void*) {
     g_log = fopen(kSpikeLog, "a");
     LogLine("=== aria2 spike engine start ===");
 
-    // PS4 wajib init jaringan sebelum socket/DNS apa pun dipakai
-    // (pola sampel net_http OpenOrbis): tanpa ini getaddrinfo gagal
-    // ("Failed to resolve the hostname", errorCode 19 di aria2.log).
+    // PS4 requires network init before any socket/DNS use
+    // (OpenOrbis net_http sample pattern): without it getaddrinfo fails
+    // ("Failed to resolve the hostname", errorCode 19 in aria2.log).
     {
         uint32_t mrc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
         int32_t nrc = sceNetInit();
@@ -371,12 +371,12 @@ void* EngineMain(void*) {
         {"log-level", "notice"},
         {"enable-dht", "false"},
         {"seed-time", "0"},
-        // Tanpa save-session/input-file: terbukti di konsol, jalur session
+        // Without save-session/input-file: proven on console, the session path
         // libaria2 tak terlihat via API (getGlobalStat/getActiveDownload
-        // tetap 0) dan job selesai dari sesi lama di-restart sambil
+        // stays 0) and finished jobs from an old session are restarted while
         // memotong file lengkapnya. Resume mengandalkan file kontrol
-        // .aria2 + keputusan per-slot di bawah (pelajaran Fase 2: job_db
-        // yang otoritatif, bukan session aria2).
+        // .aria2 + the per-slot decision below (Phase 2 lesson: job_db
+        // is authoritative, not the aria2 session).
     };
     struct stat st;
     (void)st;
@@ -401,7 +401,7 @@ void* EngineMain(void*) {
         g_shared.ready = true;
     }
 
-    // (Tidak ada restore via input-file: lihat catatan di opsi sesi.)
+    // (No restore via input-file: see the note at the session options.)
     uint64_t known[2] = {0, 0};
     const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
     const char* job_names[2] = {"linux-6.11.tar.xz", "linux-6.10.tar.xz"};
@@ -425,13 +425,13 @@ void* EngineMain(void*) {
         return slot;
     };
 
-    // Keputusan per-slot dilakukan sebelum turn run() pertama, saat file
-    // di disk masih utuh: tanpa input-file tidak ada job restore yang
-    // bisa memotong file sebelum keputusan selesai-di-disk dievaluasi.
+    // Per-slot decisions happen before the first run() turn, while the file
+    // on disk is still intact: without input-file no restore job can
+    // truncate the file before the completed-on-disk decision is evaluated.
 
-    // Ukuran file dibaca via fseek/ftello: st_size dari struct stat di TU
-    // ini terbukti salah offset di PS4 (yang terbaca nilai st_blocks —
-    // file lengkap 146900704 terbaca 287168 saat diagnostik).
+    // File size is read via fseek/ftello: st_size from struct stat in this TU
+    // proved misaligned on PS4 (the value read was actually st_blocks —
+    // complete file 146900704 was read as 287168 during diagnostics).
     auto file_size_of = [](const char* p) -> long long {
         FILE* f = fopen(p, "rb");
         if (!f) return -1;
@@ -441,8 +441,8 @@ void* EngineMain(void*) {
         return sz;
     };
 
-    // Keputusan per slot: hasil restore (known) > file lengkap di disk
-    // (job selesai dari sesi sebelumnya tidak diunduh ulang) > addUri baru.
+    // Per-slot decision: restored (known) > complete file on disk
+    // (a job finished in a previous session is not re-downloaded) > fresh addUri.
     for (int i = 0; i < 2; ++i) {
         char path[512];
         snprintf(path, sizeof(path), "%s/%s", kDownloads, job_names[i]);
@@ -455,7 +455,7 @@ void* EngineMain(void*) {
                 (unsigned long long)known[i], fsize, cexists ? "yes" : "no");
         if (known[i] != 0) continue;
         if (fsize == kExpectedSize[i] && !cexists) {
-            known[i] = ~0ULL;  // sentinel selesai-di-disk (tanpa gid aria2)
+            known[i] = ~0ULL;  // completed-on-disk sentinel (no aria2 gid)
             std::lock_guard<std::mutex> lock(g_shared.m);
             g_shared.jobs[i].known = true;
             g_shared.jobs[i].gid = 0;
@@ -489,9 +489,9 @@ void* EngineMain(void*) {
         }
         for (Command cmd : todo) {
             if (cmd == kTogglePause) {
-                // Targetkan job yang benar-benar aktif/paused (slot mana pun),
-                // berdasarkan status snapshot terakhir — bukan job yang sudah
-                // selesai/error. Job error: Cross = coba lagi dari URL asal.
+                // Target the job that is actually active/paused (either slot),
+                // based on the latest snapshot status — not a job that is already
+                // finished/error. Error job: Cross = retry from the origin URL.
                 int slot = -1;
                 for (int i = 0; i < 2; ++i) {
                     int st = last_logged_status[i];
@@ -522,8 +522,8 @@ void* EngineMain(void*) {
                         }
                     }
                     if (eslot >= 0) {
-                        // Job error (mis. DNS gagal): Cross = coba lagi dari URL asal
-                        // (remove + addUri baru; strategi re-resolve plan Fase 4).
+                        // Error job (e.g. DNS failure): Cross = retry from the origin URL
+                        // (remove + fresh addUri; Phase 4 re-resolve strategy).
                         aria2::A2Gid target = known[eslot];
                         aria2::removeDownload(session, target, true);
                         aria2::A2Gid ngid = 0;
@@ -562,7 +562,7 @@ void* EngineMain(void*) {
         if (last_snap != 0 && now - last_snap < 500000) continue;  // ~0.5 dtk (µs)
         last_snap = now;
 
-        // Temukan download hasil restore yang belum dikenal slot-nya
+        // Find restored downloads whose slot is not known yet
         // (assign_slot memetakan berdasarkan nama file: 6.11 -> 0, 6.10 -> 1).
         for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
             if (gid == known[0] || gid == known[1]) continue;
@@ -620,7 +620,7 @@ void* EngineMain(void*) {
     return nullptr;
 }
 
-// ---------------------------------------------------------------- renderer (pola Fase 0)
+// ---------------------------------------------------------------- renderer (pola Phase 0)
 constexpr int kWidth = 1920;
 constexpr int kHeight = 1080;
 constexpr int kNumBuffers = 2;
@@ -705,7 +705,7 @@ struct Renderer {
         rect(160, 148, 640, 8, PackColor(0x2E, 0xCC, 0x71));
 
         if (!ready && !failed) {
-            // denyut sebelum sessionNew selesai
+            // pulsing before sessionNew finishes
             int w = static_cast<int>((frame * 10) % 1600);
             bar(220, 0, PackColor(0x2E, 0xCC, 0x71));
             rect(160, 220, w, 56, PackColor(0x2E, 0xCC, 0x71));
@@ -753,16 +753,16 @@ int OpenPad() {
 }  // namespace
 
 // ---------------------------------------------------------------- getaddrinfo shim (PS4)
-// Musl getaddrinfo OpenOrbis selalu gagal -11 (System error) untuk hostname
-// apa pun di sandbox aplikasi (terbukti diagnostik: /etc/resolv.conf tidak
-// ada, semua varian hostname gagal, numerik berhasil). Shim ini menggantikan
-// getaddrinfo untuk seluruh aplikasi: resolusi A record via query DNS UDP
-// manual ke server dari sceNetGetDnsInfo(). Definisi kuat di objek utama
-// mengalahkan member arsip libc.a saat static link.
-// TODO Fase 2: pindahkan ke source/platform/net_compat.cpp.
+// OpenOrbis musl getaddrinfo always fails with -11 (System error) for hostnames
+// in the app sandbox (proven by diagnostics: /etc/resolv.conf does not
+// exist, every hostname variant failed, numeric worked). This shim replaces
+// getaddrinfo for the whole app: A-record resolution via manual DNS UDP queries
+// to the server from sceNetGetDnsInfo(). A strong definition in the main object
+// beat the libc.a archive member when statically linking.
+// TODO Phase 2: moved to source/platform/net_compat.cpp.
 namespace {
 
-int g_dns_calls = 0;  // hanya untuk membatasi log diagnostik
+int g_dns_calls = 0;  // only to bound diagnostic logging
 
 bool ParseServicePort(const char* serv, uint16_t* out) {
     if (!serv) { *out = 0; return true; }
@@ -986,8 +986,8 @@ extern "C" int getaddrinfo(const char* host, const char* serv, const addrinfo* h
         have = true;
     }
     if (!have && numeric_only) {
-        // AI_NUMERICHOST: hanya literal numerik yang sah (dipakai
-        // aria2 isNumericHost untuk memutuskan SNI/verifikasi TLS).
+        // AI_NUMERICHOST: only numeric literals are valid (used by
+        // aria2's isNumericHost to decide SNI/TLS verification).
         finish_log(EAI_NONAME, "numeric-only");
         return EAI_NONAME;
     }
@@ -1058,13 +1058,13 @@ int main() {
 
     Renderer renderer;
     if (!renderer.Init()) {
-        printf("Litch spike: renderer gagal\n");
+        printf("Litch spike: renderer failed\n");
         return -1;
     }
 
     pthread_t engine;
     if (pthread_create(&engine, nullptr, EngineMain, nullptr) != 0) {
-        printf("Litch spike: pthread_create gagal\n");
+        printf("Litch spike: pthread_create failed\n");
         return -1;
     }
 
@@ -1102,9 +1102,9 @@ int main() {
     }
 
     if (clean_exit) {
-        printf("Litch spike: menunggu engine berhenti bersih...\n");
+        printf("Litch spike: waiting for the engine to stop cleanly...\n");
         pthread_join(engine, nullptr);
-        printf("Litch spike: selesai.\n");
+        printf("Litch spike: done.\n");
     }
     return 0;
 }

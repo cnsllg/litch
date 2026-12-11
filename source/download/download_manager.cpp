@@ -80,7 +80,7 @@ void DownloadManager::ResolveWorker(std::string url) {
     if (r.kind != resolver::Kind::Direct) {
         std::lock_guard<std::mutex> lock(mutex_);
         lastError_ = r.message;
-        log.Warn("resolve gagal untuk %s: %s", url.c_str(), r.message.c_str());
+        log.Warn("resolve failed for %s: %s", url.c_str(), r.message.c_str());
         resolving_ = false;
         return;
     }
@@ -150,7 +150,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     dbStatus = "failed_verify";
                     v.statusText = "failed_verify";
                     lastError_ = verr + " (" + v.filename + ")";
-                    app::GetLogger().Warn("verifikasi %s gagal: %s", v.filename.c_str(),
+                    app::GetLogger().Warn("verification of %s failed: %s", v.filename.c_str(),
                                           verr.c_str());
                 }
             } else {

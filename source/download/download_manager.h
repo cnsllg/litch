@@ -14,11 +14,11 @@ namespace litch::app {
 class JobDb;
 }
 
-// Kebijakan antrean di atas Aria2Engine (plan §5.3).
-// Fase 3: resolve di worker thread (UI tidak pernah blocking HTTP),
-// job tercatat di JobDb, snapshot engine disinkronkan ke tampilan,
-// verifikasi magic PKG saat complete. Re-resolve link kedaluwarsa
-// dan antrean multi-job penuh datang di Fase 4.
+// Queue policy on top of Aria2Engine (plan §5.3).
+// Phase 3: resolve on a worker thread (the UI never blocks on HTTP),
+// jobs are recorded in JobDb, engine snapshots sync to the view,
+// PKG magic verification on complete. Re-resolving expired links
+// and the full multi-job queue arrives in Phase 4.
 namespace litch::download {
 
 struct JobView {
@@ -27,7 +27,7 @@ struct JobView {
     std::string statusText;  // waiting|active|paused|complete|error|failed_verify|...
     uint64_t gid = 0;
     bool gidKnown = false;
-    int status = -1;  // aria2::DownloadStatus bila dari engine
+    int status = -1;  // aria2::DownloadStatus when from the engine
     int64_t done = 0;
     int64_t total = 0;
     int speed = 0;
@@ -43,14 +43,14 @@ public:
                const std::string& aria2LogPath, app::JobDb& db);
     void Stop();
 
-    // Non-blocking: resolve berjalan di worker thread. False bila masih ada
-    // resolve yang berjalan.
+    // Non-blocking: resolve runs on a worker thread. False while a resolve is
+    // still running.
     bool AddUrl(const std::string& url);
     bool IsResolving() const { return resolving_.load(); }
     std::string LastError();
 
-    // Sinkronkan snapshot engine ke tampilan + job_db (transisi status).
-    // Panggil dari UI thread tiap frame; murah (copy snapshot engine).
+    // Sync engine snapshots into the view + job_db (status transitions).
+    // Call from the UI thread every frame; cheap (copies the engine snapshot).
     std::vector<JobView> Jobs();
 
     bool PauseJob(const std::string& jobId);

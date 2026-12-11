@@ -1,4 +1,4 @@
-#include <stdint.h>  // harus sebelum header orbis (rtc.h memakainya tanpa include)
+#include <stdint.h>  // must come before the orbis headers (rtc.h uses it without including it)
 
 #include "platform/ime.h"
 
@@ -74,11 +74,11 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.inputTextBuffer = wideBuffer;
     setting.horizontalAlignment = ORBIS_H_CENTER;
     setting.verticalAlignment = ORBIS_V_CENTER;
-    setting.title = L"URL unduhan (.pkg)";
+    setting.title = L"Download URL (.pkg)";
 
     int32_t rc = sceImeDialogInit(&setting, nullptr);
     if (rc != 0) {
-        printf("ime: sceImeDialogInit gagal (%d)\n", rc);
+        printf("ime: sceImeDialogInit failed (%d)\n", rc);
         return false;
     }
     while (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) {

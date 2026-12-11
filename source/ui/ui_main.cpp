@@ -132,7 +132,7 @@ void Ui::Draw(const UiModel& model) {
         if (model.jobs.empty()) {
             renderer_.DrawText(40, contentY, 30, kText, "No downloads yet.");
             renderer_.DrawText(40, contentY + 50, 26, kDim,
-                               "Triangle: tambah dari Debug URL (atur di Settings)");
+                               "Triangle: add from Debug URL (set in Settings)");
             contentY += 130;
         } else {
             if (selected_ >= (int)model.jobs.size()) selected_ = (int)model.jobs.size() - 1;
@@ -194,7 +194,7 @@ void Ui::Draw(const UiModel& model) {
                                   : TruncateToWidth(renderer_, s->debug_url, 30, 1000);
             row("Debug URL: " + dbg);
             renderer_.DrawText(40, y + 16, 26, kDim,
-                               "(Cross: edit Debug URL via keyboard lalu langsung unduh)");
+                               "(Cross: edit Debug URL via keyboard, then download immediately)");
         }
     } else {
         renderer_.DrawText(40, 130, 36, kText, "Log");
@@ -205,7 +205,7 @@ void Ui::Draw(const UiModel& model) {
             y += 32;
         }
         if (model.logLines.empty()) {
-            renderer_.DrawText(40, 200, 28, kDim, "(kosong)");
+            renderer_.DrawText(40, 200, 28, kDim, "(empty)");
         }
     }
 

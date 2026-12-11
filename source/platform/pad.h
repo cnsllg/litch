@@ -4,7 +4,7 @@
 
 #include <orbis/Pad.h>
 
-// Wrapper DualShock 4: state tombol + deteksi tepi (pressed) per frame.
+// DualShock 4 wrapper: button state + edge detection (pressed) per frame.
 namespace litch::platform {
 
 class Pad {

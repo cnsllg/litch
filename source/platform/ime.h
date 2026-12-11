@@ -2,8 +2,8 @@
 
 #include <stddef.h>
 
-// Input teks via sceImeDialog. Fase 3: dipakai untuk URL debug;
-// field form lain menyusul di Fase 8. Mengembalikan false bila batal/gagal.
+// Text input via sceImeDialog. Phase 3: used for the debug URL;
+// other form fields follow in Phase 8. Returns false on cancel/failure.
 namespace litch::platform {
 
 bool ShowTextInput(const char* title, char* buffer, size_t bufferSize);

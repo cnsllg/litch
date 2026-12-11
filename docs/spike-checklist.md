@@ -1,123 +1,125 @@
-# Spike checklist — tutup ketidakpastian sebelum fitur penuh
+# Spike checklist — close uncertainties before full features
 
-Kerjakan berurutan; kegagalan pada spike awal mengubah keputusan arsitektur,
-bukan sekadar menambah kode.
+Work through these in order; a failed early spike changes architecture
+decisions, not just adds code.
 
-## S1 — Build libaria2 untuk PS4 (risiko tertinggi)
-- [x] Adaptasi `scripts/build-aria2.sh` OrbisWeb ke toolchain terpilih
-      (ps4-kit vs OpenOrbis stok — pilih salah satu di sini).
-      **Keputusan dari bukti build (11 Des 2026): OpenOrbis stok + clang 18 host.**
-      ps4-kit bukan toolchain standalone — ia butuh build sysroot sendiri di
-      `~/ps4kit-build` (seed dari tree privat / rebuild libc++ 21 + deps) dan
-      OpenOrbis di `/opt/pacbrew/...`. Jalur yang terbukti jalan di mesin ini:
-      OpenOrbis stok kita + sysroot deps dibangun sendiri ke `~/litch-build/sysroot`
-      (OpenSSL 3.5.0 target `BSD-x86_64` cross, zlib 1.3.1, expat 2.7.1 via CMake),
-      lalu aria2 1.37.0 + patch PS4 OrbisWeb (ditambah: paksa `have_fallocate=no`,
-      overlay `sys/event.h` sendiri di `toolchain/overlay/`, link `-lSceNet` di
-      wrapper, patch `strerror_r` POSIX untuk OpenSSL). Hasil: `libaria2.a` 29 MB,
-      `config.h` lolos check OrbisWeb (HAVE_KQUEUE/POLL/GETADDRINFO/EVP_*, tanpa
-      FALLOCATE/EPOLL). Backend render (D3) tetap VideoOut pola Fase 0.
-- [x] Aplikasi uji minimal: `aria2::sessionNew` + `addUri` + loop `RUN_ONCE`
-      di thread sendiri (pola `dm.cpp` OrbisWeb).
-      **Ada di `tests/spike/aria2test/`** — dua URL uji (kernel.org
+## S1 — Build libaria2 for PS4 (highest risk)
+- [x] Adapt OrbisWeb's `scripts/build-aria2.sh` to the chosen toolchain
+      (ps4-kit vs stock OpenOrbis — pick one here).
+      **Decision from build evidence (Dec 11 2026): stock OpenOrbis + host clang 18.**
+      ps4-kit is not a standalone toolchain — it needs its own sysroot build in
+      `~/ps4kit-build` (seeded from a private tree / rebuild of libc++ 21 + deps) and
+      OpenOrbis at `/opt/pacbrew/...`. What works on this machine:
+      our stock OpenOrbis + self-built deps sysroot in `~/litch-build/sysroot`
+      (OpenSSL 3.5.0 cross target `BSD-x86_64`, zlib 1.3.1, expat 2.7.1 via CMake),
+      then aria2 1.37.0 + the OrbisWeb PS4 patch (plus: force `have_fallocate=no`,
+      own `sys/event.h` overlay in `toolchain/overlay/`, `-lSceNet` link in the
+      wrapper, POSIX `strerror_r` patch for OpenSSL). Result: `libaria2.a` 29 MB,
+      `config.h` passes the OrbisWeb checks (HAVE_KQUEUE/POLL/GETADDRINFO/EVP_*, no
+      FALLOCATE/EPOLL). Render backend (D3) stays the Phase 0 VideoOut pattern.
+- [x] Minimal test app: `aria2::sessionNew` + `addUri` + `RUN_ONCE` loop
+      on its own thread (OrbisWeb `dm.cpp` pattern).
+      **At `tests/spike/aria2test/`** — two test URLs (kernel.org
       `linux-6.11.tar.xz` ±129 MB + `linux-6.10.tar.xz`), `max-concurrent=1`
-      agar antrean terlihat, snapshot 0,5 dtk ke UI (bar progres) + log ke
+      so queueing is visible, 0.5s snapshots to the UI (progress bars) + log to
       `/data/Litch/logs/aria2-spike.log`. Pad: Cross = pause/resume job 1,
-      Options = keluar bersih. Paket spike terverifikasi: `pkg_validate` semua
-      [OK], `eboot.bin` hasil `pkg_extract` identik hash dengan stage (pakai
-      verb `pkg_extract` langsung — jalur dua-tahap `pkg_extractinnerpfs` +
-      `pfs_extract` terbukti menghilangkan blok pada file besar di LibOrbisPkg).
-- [x] Unduh file >100 MB dari server yang mendukung Range; ukur kecepatan & CPU.
-      *(Terverifikasi di konsol: linux-6.11.tar.xz 146.900.704 B + linux-6.10.tar.xz
-      145.142.812 B, `split=8`, ±27 MB/s per job; SHA-256 kedua file dari PS4 sama
-      persis dengan `sha256sums.asc` resmi kernel.org.)*
-- [x] **Tes resume**: matikan aplikasi di tengah unduhan (bukan shutdown bersih),
-      buka lagi → unduhan lanjut dari posisi terakhir via `.aria2` + `save-session`.
-      *(Terverifikasi: pause (control file ter-flush) → Close Application → buka lagi
-      → snapshot pertama persis di byte pause terakhir (9.617.408 → 35.110.912 →
-      60.702.720 di sesi-sesi berurutan), selesai tanpa mengulang dari nol.
-      `save-session`/`input-file` tidak dipakai — lihat temuan session di bawah.)*
-- [ ] Tes direct link kedaluwarsa: paksa re-resolve URL asal lalu `addUri` ulang
-      dengan `continue=true` (validasi strategi job_db kita).
-      *(Dibawa ke Fase 4 bersama download_manager/job_db.)*
+      Options = clean exit. Spike package verified: `pkg_validate` all
+      [OK], extracted `eboot.bin` hash-identical to the stage copy (use the
+      `pkg_extract` verb directly — the two-step `pkg_extractinnerpfs` +
+      `pfs_extract` path drops blocks on large files in LibOrbisPkg).
+- [x] Download a >100 MB file from a Range-capable server; measure speed & CPU.
+      *(Verified on console: linux-6.11.tar.xz 146,900,704 B + linux-6.10.tar.xz
+      145,142,812 B, `split=8`, ±27 MB/s per job; SHA-256 of both files from the
+      PS4 exactly matches kernel.org's official `sha256sums.asc`.)*
+- [x] **Resume test**: kill the app mid-download (not a clean shutdown),
+      reopen → download continues from the last position via `.aria2` + `save-session`.
+      *(Verified: pause (control file flushed) → Close Application → reopen
+      → first snapshot exactly at the last paused byte (9,617,408 → 35,110,912 →
+      60,702,720 across consecutive sessions), completes without restarting from
+      zero. `save-session`/`input-file` are not used — see the session finding below.)*
+- [ ] Expired direct-link test: force re-resolve of the origin URL then `addUri`
+      again with `continue=true` (validates our job_db strategy).
+      *(Carried to Phase 4 with download_manager/job_db.)*
 
-### S1 — langkah uji di konsol (menunggu dijalankan pemilik proyek)
+### S1 — console test steps (run by the project owner)
 1. Install `tests/spike/aria2test/build/Litch-aria2-spike.pkg` (title-ID
-   `PKGD00002`, bisa berdampingan dengan Litch Fase 0 `PKGD00001`).
-2. Buka **Litch Aria2 Spike**: bar atas hijau harus berjalan (job 1
-   `linux-6.11.tar.xz`), bar bawah biru diam (job 2 antre). Cek Cross =
-   pause/resume, bar kuning saat pause.
-3. **Uji resume paksa**: saat bar atas ±30%, tutup aplikasi dengan tombol
-   PS (jangan Options). Buka lagi: log harus menunjukkan
-   `restored: active=...` lalu progres job 1 lanjut dari ±30% (bukan dari 0),
-   dan job 2 tetap ada setelah job 1 selesai.
-4. Selesai: kedua file di `/data/Litch/downloads/` utuh (ukuran sama dengan
-   aslinya di kernel.org); ambil `/data/Litch/logs/aria2-spike.log` +
-   `aria2.log` via FTP/USB untuk catatan kecepatan & error.
-5. Keluar bersih dengan Options; buka lagi — tidak ada unduhan ulang
-   (session tersimpan, job selesai tercatat).
+   `PKGD00002`, can coexist with Phase 0 Litch `PKGD00001`).
+2. Open **Litch Aria2 Spike**: the top green bar should move (job 1
+   `linux-6.11.tar.xz`), the bottom blue bar stays still (job 2 queued). Check
+   Cross = pause/resume, yellow bar while paused.
+3. **Forced-resume test**: at top bar ±30%, close the app with the PS button
+   (not Options). Reopen: the log must show `restored: active=...` and job 1
+   progress continuing from ±30% (not from 0), with job 2 still there after
+   job 1 finishes.
+4. Done: both files intact in `/data/Litch/downloads/` (same sizes as the
+   kernel.org originals); grab `/data/Litch/logs/aria2-spike.log` +
+   `aria2.log` via FTP/USB for speed & error records.
+5. Clean exit with Options; reopen — no re-download (session saved, finished
+   jobs recorded).
 
-Catatan TODO dari build S1: `getentropy` diimplementasikan lokal di spike
-(`tests/spike/aria2test/main.cpp`, baca `/dev/urandom`) — pindahkan ke
-`source/platform` Fase 2; expat memakai `XML_POOR_ENTROPY` (cek entropy
-CMake tak bisa link cross-static) — perbaiki dengan getrandom asli di Fase 6;
-CA bundle spike di `/app0/assets/cacert.pem` (skeleton gp4 tak mengenal
-folder `data/` baru) — aplikasi utama Fase 2 memakai `/app0/data/cacert.pem`
-sesuai plan §9.2 lewat packaging-nya.
+TODO notes from the S1 build: `getentropy` was implemented locally in the spike
+(`tests/spike/aria2test/main.cpp`, reading `/dev/urandom`) — moved to
+`source/platform` in Phase 2; expat uses `XML_POOR_ENTROPY` (the CMake entropy
+check cannot link cross-static) — fix with a real getrandom in Phase 6;
+the spike CA bundle is at `/app0/assets/cacert.pem` (the gp4 skeleton knows no
+new `data/` folder) — the main Phase 2 app packaging will use
+`/app0/data/cacert.pem` per plan §9.2.
 
-**Temuan resume (11 Des 2026, dari source aria2 + log konsol):** file kontrol
-`.aria2` hanya ditulis saat pause/finish/shutdown (`RequestGroupMan`/`RequestGroup::saveControlFile`),
-tidak ada flush periodik saat unduhan aktif. Membunuh proses saat aktif →
-bitfield di disk masih keadaan awal → restart mengunduh dari 0 walau data
-parsial ada di HDD (terbukti 3 segment log: 19 MB → 51 MB → 17 MB, semua dari 0).
-Session (`save-session`) juga hanya tiap interval (20 dtk di spike) / saat
-shutdown bersih. Jalur resume yang andal di aria2: **pause dulu** (control
-file ter-flush termasuk `flushWrDiskCacheEntry`) baru proses dimatikan,
-atau keluar bersih. Mitigasi Fase 2 (download_manager): siklus flush
-periodik pause/unpause di engine thread agar kehilangan progres crash
-terbatas, di samping `job_db` kita sendiri. Uji exit-criteria S1 memakai
-prosedur pause → Close Application → buka lagi → resume.
-Jalur session aria2 (`save-session`/`input-file`) terbukti tidak bisa
-diandalkan di libaria2: hasil restore tidak terlihat via
-`getGlobalStat`/`getActiveDownload`, dan job selesai dari sesi lama
-di-restart sambil memotong file lengkapnya di disk (teramati dari log
-startup: file 146 MB menyusut jadi ±285 KB sebelum keputusan startup).
-Keputusan Fase 2: **tanpa `input-file`** — resume otoritatif lewat
-`job_db` Litch + `addUri` ulang (`continue=true`, file kontrol `.aria2`)
-+ deteksi file-selesai per slot sebelum turn `run()` pertama.
+**Resume finding (Dec 11 2026, from aria2 source + console logs):** the `.aria2`
+control file is only written on pause/finish/shutdown
+(`RequestGroupMan`/`RequestGroup::saveControlFile`) — there is no periodic
+flush during an active download. Killing the process while active →
+the on-disk bitfield is still in its initial state → restart re-downloads
+from 0 even though partial data is on the HDD (proven by 3 log segments:
+19 MB → 51 MB → 17 MB, all from 0). The session (`save-session`) is also
+only written every interval (20s in the spike) / on clean shutdown. The
+reliable resume path in aria2: **pause first** (control file flushed
+including `flushWrDiskCacheEntry`), then kill the process, or exit cleanly.
+Phase 2 mitigation (download_manager): a periodic pause/unpause flush
+cycle on the engine thread to bound crash progress loss, alongside our
+own `job_db`. The S1 exit-criteria test uses the procedure
+pause → Close Application → reopen → resume.
+The aria2 session path (`save-session`/`input-file`) proved unreliable in
+libaria2: restore results are invisible via
+`getGlobalStat`/`getActiveDownload`, and finished jobs from an old session
+are restarted while truncating their complete files on disk (observed in
+the startup log: a 146 MB file shrank to ±285 KB before the startup
+decision). Phase 2 decision: **no `input-file`** — authoritative resume via
+Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
++ per-slot completed-file detection before the first `run()` turn.
 
 ## S2 — Auto-install pkg
-- [ ] Salin satu `.pkg` uji ke `/data/Litch/downloads/`, panggil
+- [ ] Copy one test `.pkg` to `/data/Litch/downloads/`, call
       `sceAppInstUtilInitialize` + `sceAppInstUtilAppInstallPkg(path, 0)`
-      dari aplikasi fpkg kita di firmware+GoldHEN target; catat return code.
-- [ ] Jika gagal: verifikasi fallback Package Installer membaca `/data/pkg`
-      (GoldHEN) dan jalur BGFT-loopback dari Remote PKG Installer flatz.
+      from our fpkg app on the target firmware+GoldHEN; record the return code.
+- [ ] If that fails: verify the Package Installer fallback reads `/data/pkg`
+      (GoldHEN) and the BGFT-loopback path from flatz's Remote PKG Installer.
 
-## S3 — Resolver MediaFire dari PS4
-- [ ] GET halaman MediaFire via libcurl aplikasi (UA browser modern, IPv4):
-      ekstrak `downloadButton`/`aria-label="Download file"`, uji regresi
-      terhadap varian `data-scrambled-url` (base64).
-- [ ] Uji file berpassword (POST `downloadp`) dan satu folder (API 1.5).
+## S3 — MediaFire resolver from the PS4
+- [ ] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):
+      extract `downloadButton`/`aria-label="Download file"`, regression-test
+      against the `data-scrambled-url` variant (base64).
+- [ ] Test a password file (POST `downloadp`) and one folder (API 1.5).
 
-## S4 — Telegram dari PS4
-- [ ] `getMe` dengan token dari config → tampilkan username bot di UI.
-- [ ] `getUpdates?timeout=25` satu siklus penuh (terima pesan, balas, edit pesan);
-      pastikan offset tersimpan dan tidak mengeksekusi perintah ganda setelah restart.
-- [ ] Uji pairing: chat kosong → `/pair <kode>` → chat_id tersimpan.
+## S4 — Telegram from the PS4
+- [ ] `getMe` with the config token → show the bot username in the UI.
+- [ ] One full `getUpdates?timeout=25` cycle (receive message, reply, edit message);
+      make sure the offset is persisted and no command executes twice after a restart.
+- [ ] Pairing test: unknown chat → `/pair <code>` → chat_id stored.
 
-## S5 — Pixeldrain API key user
-- [ ] Verifikasi format auth resmi (header kredensial) memakai key asli user.
-- [ ] Uji `/api/file/<id>` (metadata: nama + ukuran) dan `/api/list/<id>` satu folder.
+## S5 — User Pixeldrain API key
+- [ ] Verify the official auth format (credential header) with a real user key.
+- [ ] Test `/api/file/<id>` (metadata: name + size) and `/api/list/<id>` for one folder.
 
-## S6 — Input konfigurasi di layar PS4
-- [ ] IME dialog untuk token panjang (±46 karakter): ukur waktu/kenyamanan;
-      bandingkan dengan import `config.json` dari USB.
-- [ ] Pastikan token tidak pernah muncul utuh di log/UI (masking).
+## S6 — Configuration input on the PS4 screen
+- [ ] IME dialog for long tokens (±46 characters): measure time/comfort;
+      compare with importing `config.json` from USB.
+- [ ] Ensure tokens never appear in full in logs/UI (masking).
 
-## Keputusan yang keluar dari spike
+## Decisions coming out of the spikes
 
-| Keputusan | Sumber | Opsi |
+| Decision | Source | Options |
 |---|---|---|
-| Toolchain | S1 | ps4-kit vs OpenOrbis stok |
-| Backend render UI | S1 | presenter ps4-kit vs sampel rasterizer OpenOrbis |
-| Jalur install | S2 | `AppInstallPkg` vs BGFT loopback vs `/data/pkg` manual |
+| Toolchain | S1 | ps4-kit vs stock OpenOrbis |
+| UI render backend | S1 | ps4-kit presenter vs OpenOrbis rasterizer sample |
+| Install path | S2 | `AppInstallPkg` vs BGFT loopback vs manual `/data/pkg` |

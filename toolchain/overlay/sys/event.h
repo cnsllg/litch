@@ -1,11 +1,11 @@
-/* Litch overlay: <sys/event.h> untuk PS4.
- * OpenOrbis tidak menyediakan header ini, padahal kqueue()/kevent()
- * disediakan libkernel PS4 (kernel FreeBSD 9) dan dipakai aria2
- * (KqueueEventPoll). struct kevent & konstanta dasarnya sudah
- * didefinisikan OpenOrbis di <orbis/_types/kernel.h> (layout sama),
- * jadi header ini hanya meng-include-nya dan menambah yang belum ada:
+/* Litch overlay: <sys/event.h> for PS4.
+ * OpenOrbis does not provide this header, even though kqueue()/kevent()
+ * are provided by the PS4 libkernel (FreeBSD 9 kernel) and used by aria2
+ * (KqueueEventPoll). struct kevent & its basic constants are already
+ * are defined by OpenOrbis in <orbis/_types/kernel.h> (same layout),
+ * so this header only includes it and adds what is missing:
  * EV_SET serta deklarasi kqueue()/kevent().
- * Dipasang build-aria2.sh ke $LITCH_BUILD/sysroot/include/sys/event.h.
+ * Installed by build-aria2.sh to $LITCH_BUILD/sysroot/include/sys/event.h.
  */
 #ifndef LITCH_SYS_EVENT_H
 #define LITCH_SYS_EVENT_H
@@ -20,8 +20,8 @@
 #  endif
 #endif
 
-struct kevent; /* bila kernel.h tidak ter-include, deklarasi saja tidak cukup;
-                  di PS4 toolchain selalu ada. */
+struct kevent; /* if kernel.h was not included, a declaration alone is not enough;
+                  the PS4 toolchain always has it. */
 
 #ifndef EV_SET
 #define EV_SET(kevp_, a, b, c, d, e, f)            \

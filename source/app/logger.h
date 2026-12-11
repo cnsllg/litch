@@ -8,9 +8,9 @@
 
 #include <stdio.h>
 
-// Logger aplikasi: file log (append) + ring buffer untuk layar Log.
-// Secret terdaftar selalu di-redact sebelum ditulis/ditampilkan, dan
-// pola token bot Telegram (angka:token panjang) juga di-redact generik.
+// App logger: log file (append) + ring buffer for the Log screen.
+// Registered secrets are always redacted before writing/display, and
+// the Telegram bot token shape (digits:long-token) is also redacted generically.
 namespace litch::app {
 
 class Logger {
@@ -34,7 +34,7 @@ private:
     std::vector<std::string> secrets_;
 };
 
-// Instance global aplikasi.
+// Global application instance.
 Logger& GetLogger();
 
 }  // namespace litch::app

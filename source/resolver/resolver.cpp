@@ -31,7 +31,7 @@ Result MakeError(const std::string& host, const std::string& message) {
 
 Result Resolve(const std::string& rawUrl, download::HttpFetcher& fetcher) {
     std::string url = rawUrl;
-    // Konvensi MLTB: url::password — Fase 3 abaikan password (Fase 6 MediaFire).
+    // Konvensi MLTB: url::password — Phase 3 abaikan password (Phase 6 MediaFire).
     size_t sep = url.find("::");
     if (sep != std::string::npos) url = url.substr(0, sep);
 
@@ -40,8 +40,8 @@ Result Resolve(const std::string& rawUrl, download::HttpFetcher& fetcher) {
         host.find("mediafire") != std::string::npos ||
         host.find("vikingfile") != std::string::npos) {
         return MakeError(host, "Host " + host +
-                                   " didukung mulai Fase 6. Fase 3 hanya "
-                                   "menerima direct link .pkg");
+                                   " is supported from Phase 6. Phase 3 only "
+                                   "accepts direct .pkg links");
     }
     return ResolveDirect(url, fetcher, host);
 }

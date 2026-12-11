@@ -1,11 +1,11 @@
 {
-  "_comment": "Contoh konfigurasi — isi nilai sendiri. File asli (config.json) JANGAN dibagikan; token bot & api key bersifat rahasia. Bisa diimpor aplikasi dari USB atau diisi lewat Settings.",
+  "_comment": "Sample configuration — fill in your own values. The real file (config.json) must NEVER be shared; the bot token & API keys are secrets. Import it via the app from USB or fill it in via Settings.",
 
   "telegram": {
     "bot_token": "123456789:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "allowed_chat_id": 0,
     "_field_notes": {
-      "allowed_chat_id": "0 = belum pairing. Isi otomatis setelah user mengirim /pair <kode 6 digit> ke bot-nya dari aplikasi."
+      "allowed_chat_id": "0 = not paired yet. Filled automatically after the user sends /pair <6-digit code> to their bot from the app."
     }
   },
 
@@ -14,10 +14,10 @@
       "api_key": ""
     },
     "mediafire": {
-      "_note": "Tidak butuh key. File berpassword dikirim sebagai: <url>::<password>"
+      "_note": "No key needed. Password files are sent as: <url>::<password>"
     },
     "vikingfile": {
-      "_note": "Umumnya butuh Turnstile di browser -> aplikasi membalas NeedsBrowser dan user menempel direct link."
+      "_note": "Usually needs Turnstile in a browser -> the app replies NeedsBrowser and the user pastes the direct link."
     }
   },
 
@@ -31,10 +31,15 @@
   },
 
   "hosts_policy": {
-    "_note": "Host yang membatasi 1 koneksi (split dipaksa 1). Pola dari referensi resolver PS5.",
+    "_note": "Hosts limited to 1 connection (split forced to 1). Pattern from the PS5 resolver reference.",
     "single_connection_domains": [
       "vikingfile.com",
       "1fichier.com"
     ]
+  },
+
+  "debug": {
+    "debug_url": "https://github.com/bucanero/apollo-ps4/releases/download/v2.4.0/IV0000-APOL00004_00-APOLLO0000000PS4.pkg",
+    "_note": "Phase 3 test URL, hardcoded as the default when empty. Replace with any direct .pkg link."
   }
 }

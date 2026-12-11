@@ -3,16 +3,16 @@
 #include <stdint.h>
 #include <string>
 
-// SceFreeType PS4 memakai subset header proto-include.h (pola sampel
-// OpenOrbis _common): deklarasi fungsi terbatas + tipe lengkap via
-// ftglyph.h yang di-include proto-include.h itu sendiri.
+// PS4 SceFreeType uses the proto-include.h subset header (OpenOrbis
+// _common sample pattern): limited function declarations + full types via
+// ftglyph.h, which proto-include.h itself includes.
 #include <proto-include.h>
 
 #include <orbis/VideoOut.h>
 
-// Renderer VideoOut double-buffer + teks FreeType (pola sampel OpenOrbis,
-// dipakai Fase 0 hello-world dan Spike S1). Pixel format framebuffer:
-// 0x80000000 | r<<16 | g<<8 | b (A8R8G8B8 seperti sampel _common).
+// Double-buffered VideoOut renderer + FreeType text (OpenOrbis sample pattern,
+// used by the Phase 0 hello-world and Spike S1). Framebuffer pixel format:
+// 0x80000000 | r<<16 | g<<8 | b (A8R8G8B8 like the _common sample).
 namespace litch::ui {
 
 struct Color {

@@ -2,12 +2,12 @@
 
 #include <string>
 
-// Verifikasi awal file .pkg sebelum install (plan §10 tahap 1, versi kasar
-// Fase 3: magic header + ukuran minimum; parsing header lengkap di Fase 7).
+// Initial .pkg file verification before install (plan §10 step 1, rough version:
+// Phase 3: magic header + minimum size; full header parsing in Phase 7).
 namespace litch::installer {
 
-// true bila file ada, >= 4096 byte, dan magic header PKG PS4 (0x7F 'C' 'N' 'T').
-// Bila gagal, *error diisi pesan manusiawi.
+// true when the file exists, is >= 4096 bytes, and has the PS4 PKG magic (0x7F 'C' 'N' 'T').
+// On failure, *error receives a human-readable message.
 bool VerifyPkgFile(const std::string& path, std::string* error);
 
 }  // namespace litch::installer

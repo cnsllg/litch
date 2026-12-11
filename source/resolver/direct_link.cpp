@@ -36,11 +36,11 @@ Result MakeError(const std::string& host, const std::string& message) {
 Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
                      const std::string& host) {
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
-        return MakeError(host, "URL harus diawali http:// atau https://");
+        return MakeError(host, "URL must start with http:// or https://");
     }
     download::PreflightResult pre = fetcher.Preflight(url);
     if (!pre.ok) {
-        return MakeError(host, "Gagal memeriksa link: " + pre.error);
+        return MakeError(host, "Failed to inspect link: " + pre.error);
     }
     std::string name = util::SanitizeFilename(pre.filename);
     if (pre.filename.empty()) {
@@ -49,8 +49,8 @@ Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
     bool isPkg = EndsWithPkg(name);
     bool isOctet = pre.contentType.find("octet-stream") != std::string::npos;
     if (!isPkg && !isOctet) {
-        return MakeError(host, "Bukan file .pkg (" + name +
-                                   "). Fase 3 hanya menerima direct link .pkg");
+        return MakeError(host, "Not a .pkg file (" + name +
+                                   "). Phase 3 only accepts direct .pkg links");
     }
     Result r;
     r.kind = Kind::Direct;

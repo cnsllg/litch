@@ -2,7 +2,7 @@
 """Generate placeholder icon0.png/pic0.png for resources/sce_sys/.
 
 Stdlib-only and deterministic (no timestamp chunks), so the PNGs are
-reproducible byte-for-byte. Replace with final artwork before Fase 10.
+reproducible byte-for-byte. Replace with final artwork before Phase 10.
 """
 import struct
 import zlib

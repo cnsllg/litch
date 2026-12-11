@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Litch Spike S1: unduh tarball dependensi ter-pin + verifikasi SHA-256.
-# Cache di ${LITCH_BUILD:-$HOME/litch-build}/src (di luar repo, seperti
-# pola ~/wisp-build OrbisWeb: build tree tidak di drive Windows).
-# Dipakai oleh scripts/build-aria2.sh; bisa juga dijalankan sendiri:
+# Litch Spike S1: download pinned dependency tarballs + SHA-256 verification.
+# Cache in ${LITCH_BUILD:-$HOME/litch-build}/src (outside the repo, like
+# OrbisWeb's ~/wisp-build pattern: the build tree stays off the Windows drive).
+# Used by scripts/build-aria2.sh; can also be run on its own:
 #   bash scripts/fetch-deps.sh
 set -euo pipefail
 
@@ -13,7 +13,7 @@ mkdir -p "$DEPS_SRC"
 fetch_dep() {  # fetch_dep <file> <sha256> <url>
     local file="$DEPS_SRC/$1" sum="$2" url="$3"
     if [ ! -f "$file" ]; then
-        echo "Mengunduh $1 ..."
+        echo "Downloading $1 ..."
         curl -fL --retry 3 -o "$file.part" "$url"
         mv "$file.part" "$file"
     fi

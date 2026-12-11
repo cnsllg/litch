@@ -44,9 +44,9 @@ struct UiActions {
     int selectedIndex = -1;
 };
 
-// Layar utama tiga tab (Queue/Settings/Log).
-// Queue: daftar job + progres (Fase 3). Settings: ringkasan config +
-// debug URL (Fase 8 form penuh). Log: baris log aplikasi.
+// Main screen with three tabs (Queue/Settings/Log).
+// Queue: daftar job + progres (Phase 3). Settings: ringkasan config +
+// debug URL (full form in Phase 8). Log: app log lines.
 class Ui {
 public:
     explicit Ui(Renderer& renderer) : renderer_(renderer) {}
@@ -57,7 +57,7 @@ public:
 private:
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Log
-    int selected_ = 0; // indeks job terpilih di Queue
+    int selected_ = 0; // index of the selected job in Queue
 };
 
 }  // namespace litch::ui

@@ -1,4 +1,4 @@
-// Unit test host (PC/WSL) untuk modul Fase 2 yang platform-independen:
+// Host unit tests (PC/WSL) for the platform-independent Phase 2 modules:
 // settings, job_db, logger (redact), util_fs, paths.
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +39,7 @@ int main() {
     char tmpl[] = "/tmp/litch-host-test-XXXXXX";
     char* dir = mkdtemp(tmpl);
     if (!dir) {
-        printf("mkdtemp gagal\n");
+        printf("mkdtemp failed\n");
         return 2;
     }
     setenv("LITCH_DATA_ROOT", dir, 1);
@@ -58,21 +58,22 @@ int main() {
     CHECK(litch::util::WriteFileAtomic(root + "/a.txt", "world!"));
     CHECK(ReadAll(root + "/a.txt") == "world!");
     CHECK(litch::util::FileSize(root + "/a.txt") == 6);
-    CHECK(litch::util::FileSize(root + "/tidak-ada.txt") == -1);
+    CHECK(litch::util::FileSize(root + "/does-not-exist.txt") == -1);
 
     // MaskSecret
     CHECK(litch::app::MaskSecret("") == "(not set)");
     CHECK(litch::app::MaskSecret("abc") == "****");
     CHECK(litch::app::MaskSecret("123456789:AAsecret") == "*****cret");
 
-    // settings: file tidak ada -> default tercipta
+    // settings: missing file -> default created
     const std::string cfg = root + "/config.json";
     auto s0 = litch::app::LoadSettings(cfg);
     CHECK(litch::util::FileExists(cfg));
     CHECK(s0.bot_token.empty());
     CHECK(s0.max_concurrent == 3 && s0.split == 8 && s0.auto_install);
+    CHECK(s0.debug_url.find("apollo-ps4") != std::string::npos);  // hardcoded default
 
-    // settings: tulis nilai lalu muat ulang
+    // settings: write values then reload
     litch::app::Settings s1;
     s1.bot_token = "123456789:AAabcdefghijklmnopqrstuvwxyz0123456789";
     s1.allowed_chat_id = 42424242;
@@ -92,7 +93,7 @@ int main() {
     CHECK(!s2.auto_install && s2.delete_pkg_after_install);
     CHECK(s2.debug_url == "https://example.com/x.pkg");
 
-    // SanitizeFilename (Fase 3)
+    // SanitizeFilename (Phase 3)
     CHECK(litch::util::SanitizeFilename("https://x.com/a/b/Game.pkg") == "Game.pkg");
     CHECK(litch::util::SanitizeFilename("../evil/pkg file?.pkg") == "pkg file_.pkg");
     CHECK(litch::util::SanitizeFilename("") == "download");
@@ -116,13 +117,13 @@ int main() {
         CHECK(!litch::installer::VerifyPkgFile(root + "/missing.pkg", &err));
     }
 
-    // settings: JSON rusak -> default, file tidak ditimpa
+    // settings: corrupt JSON -> defaults, file left untouched
     CHECK(litch::util::WriteFileAtomic(cfg, "{bukan json"));
     auto s3 = litch::app::LoadSettings(cfg);
     CHECK(s3.bot_token.empty());
     CHECK(ReadAll(cfg) == "{bukan json");
 
-    // logger: redact secret terdaftar + pola token bot generik
+    // logger: registered-secret + generic bot-token redaction
     litch::app::Logger log;
     const std::string logPath = root + "/test.log";
     CHECK(log.Init(logPath));
@@ -137,7 +138,7 @@ int main() {
     CHECK(lines.size() >= 2);
     CHECK(lines.back().find("***") != std::string::npos);
 
-    // job_db: kosong -> tambah -> simpan -> muat ulang
+    // job_db: empty -> add -> save -> reload
     const std::string dbPath = root + "/jobs.json";
     litch::app::JobDb db;
     CHECK(db.Load(dbPath));
@@ -166,8 +167,8 @@ int main() {
     CHECK(db2.Jobs()[1].attempts == 2);
     CHECK(db2.Jobs()[1].created_at > 0);
 
-    // job_db: file rusak -> cadangan .corrupt + mulai kosong
-    CHECK(litch::util::WriteFileAtomic(dbPath, "rusak total"));
+    // job_db: corrupt file -> .corrupt backup + start empty
+    CHECK(litch::util::WriteFileAtomic(dbPath, "totally broken"));
     litch::app::JobDb db3;
     CHECK(db3.Load(dbPath));
     CHECK(db3.Jobs().empty());
