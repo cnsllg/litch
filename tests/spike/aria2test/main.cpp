@@ -24,6 +24,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <netdb.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 
 #include <cstdarg>
 #include <mutex>
@@ -35,6 +39,7 @@
 #include <aria2/aria2.h>
 #include <orbis/libkernel.h>
 #include <orbis/Net.h>
+#include <orbis/NetCtl.h>
 #include <orbis/Pad.h>
 #include <orbis/Sysmodule.h>
 #include <orbis/UserService.h>
@@ -139,6 +144,77 @@ int OnEvent(aria2::Session*, aria2::DownloadEvent event, aria2::A2Gid gid, void*
     return 0;
 }
 
+// ---------------------------------------------------------------- net diagnostic
+// Mencatat lapisan mana yang gagal untuk getaddrinfo di PS4: NetCtl info,
+// sceNetGetDnsInfo, /etc/resolv.conf, dan varian getaddrinfo. Hasilnya di
+// aria2-spike.log (dipisahkan dari log aria2 sendiri).
+void NetDiag() {
+    int32_t rc = sceNetCtlInit();
+    LogLine("diag: sceNetCtlInit=%d", rc);
+    struct CtlItem { int code; const char* label; };
+    const CtlItem items[] = {{14, "ip"}, {17, "dns1"}, {18, "dns2"}};
+    for (auto& it : items) {
+        OrbisNetCtlInfo info;
+        memset(&info, 0, sizeof(info));
+        int32_t grc = sceNetCtlGetInfo(it.code, &info);
+        char buf[264];
+        memset(buf, 0, sizeof(buf));
+        memcpy(buf, info.ip_address, sizeof(info.ip_address) < sizeof(buf) ? sizeof(info.ip_address) : sizeof(buf) - 1);
+        // Semua item diagnostik ini kolom string 16 byte pada offset union
+        // yang sama dengan ip_address untuk kode 14/17/18.
+        LogLine("diag: netctl %s rc=%d val=%s", it.label, grc, grc == 0 ? buf : "?");
+    }
+    OrbisNetDnsInfo dns;
+    memset(&dns, 0, sizeof(dns));
+    int32_t drc = sceNetGetDnsInfo(&dns, 0);
+    LogLine("diag: sceNetGetDnsInfo rc=%d primary=0x%08X secondary=0x%08X", drc,
+            static_cast<uint32_t>(dns.primary_dns), static_cast<uint32_t>(dns.secondary_dns));
+
+    FILE* f = fopen("/etc/resolv.conf", "r");
+    if (f) {
+        char line[160];
+        while (fgets(line, sizeof(line), f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            LogLine("diag: resolv.conf: %s", line);
+        }
+        fclose(f);
+    } else {
+        LogLine("diag: resolv.conf fopen gagal errno=%d", errno);
+    }
+
+    struct Trial { const char* label; const char* host; const char* svc; int family; int flags; };
+    const Trial trials[] = {
+        {"kernel-443", "cdn.kernel.org", "443", AF_INET, 0},
+        {"kernel-443-unspec", "cdn.kernel.org", "443", AF_UNSPEC, 0},
+        {"kernel-nosvc", "cdn.kernel.org", nullptr, AF_INET, 0},
+        {"kernel-addrconfig", "cdn.kernel.org", "443", AF_UNSPEC, AI_ADDRCONFIG},
+        {"numeric-1.1.1.1", "1.1.1.1", "443", AF_INET, 0},
+        {"localhost", "localhost", "443", AF_INET, 0},
+    };
+    for (auto& t : trials) {
+        addrinfo hints;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = t.family;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_flags = t.flags;
+        addrinfo* res = nullptr;
+        int grc = getaddrinfo(t.host, t.svc, &hints, &res);
+        if (grc == 0 && res) {
+            char addr[64] = "?";
+            if (res->ai_family == AF_INET) {
+                auto* sin = reinterpret_cast<sockaddr_in*>(res->ai_addr);
+                inet_ntop(AF_INET, &sin->sin_addr, addr, sizeof(addr));
+                LogLine("diag: getaddrinfo %s rc=0 %s:%d", t.label, addr, ntohs(sin->sin_port));
+            } else {
+                LogLine("diag: getaddrinfo %s rc=0 family=%d", t.label, res->ai_family);
+            }
+            freeaddrinfo(res);
+        } else {
+            LogLine("diag: getaddrinfo %s rc=%d (%s)", t.label, grc, gai_strerror(grc));
+        }
+    }
+}
+
 // ---------------------------------------------------------------- shared state
 struct JobSnap {
     bool known = false;
@@ -182,6 +258,7 @@ void* EngineMain(void*) {
         LogLine("net init: loadModuleInternal=0x%08X sceNetInit=%d (0x%08X) sceNetPoolCreate=%d",
                 mrc, nrc, static_cast<uint32_t>(nrc), prc);
     }
+    NetDiag();
 
     if (aria2::libraryInit() != 0) {
         LogLine("libraryInit FAILED");
