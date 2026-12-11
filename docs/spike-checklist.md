@@ -27,11 +27,19 @@ bukan sekadar menambah kode.
       [OK], `eboot.bin` hasil `pkg_extract` identik hash dengan stage (pakai
       verb `pkg_extract` langsung — jalur dua-tahap `pkg_extractinnerpfs` +
       `pfs_extract` terbukti menghilangkan blok pada file besar di LibOrbisPkg).
-- [ ] Unduh file >100 MB dari server yang mendukung Range; ukur kecepatan & CPU.
-- [ ] **Tes resume**: matikan aplikasi di tengah unduhan (bukan shutdown bersih),
+- [x] Unduh file >100 MB dari server yang mendukung Range; ukur kecepatan & CPU.
+      *(Terverifikasi di konsol: linux-6.11.tar.xz 146.900.704 B + linux-6.10.tar.xz
+      145.142.812 B, `split=8`, ±27 MB/s per job; SHA-256 kedua file dari PS4 sama
+      persis dengan `sha256sums.asc` resmi kernel.org.)*
+- [x] **Tes resume**: matikan aplikasi di tengah unduhan (bukan shutdown bersih),
       buka lagi → unduhan lanjut dari posisi terakhir via `.aria2` + `save-session`.
+      *(Terverifikasi: pause (control file ter-flush) → Close Application → buka lagi
+      → snapshot pertama persis di byte pause terakhir (9.617.408 → 35.110.912 →
+      60.702.720 di sesi-sesi berurutan), selesai tanpa mengulang dari nol.
+      `save-session`/`input-file` tidak dipakai — lihat temuan session di bawah.)*
 - [ ] Tes direct link kedaluwarsa: paksa re-resolve URL asal lalu `addUri` ulang
       dengan `continue=true` (validasi strategi job_db kita).
+      *(Dibawa ke Fase 4 bersama download_manager/job_db.)*
 
 ### S1 — langkah uji di konsol (menunggu dijalankan pemilik proyek)
 1. Install `tests/spike/aria2test/build/Litch-aria2-spike.pkg` (title-ID

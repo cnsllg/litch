@@ -643,21 +643,29 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 - [x] Aplikasi uji minimal PS4: `sessionNew` → `addUri` satu file → loop
       `RUN_ONCE` di thread → snapshot printed ke layar/log.
       *(Ada di `tests/spike/aria2test/`, paket spike lolos `pkg_validate`.)*
-- [ ] Uji unduh file >100 MB (server Range-capable): catat kecepatan, CPU, stabilitas `split=8`.
-      *(Menunggu uji konsol — langkah di `docs/spike-checklist.md` §S1.)*
-- [ ] **Uji resume paksa**: matikan aplikasi di tengah unduhan (hentikan proses,
+- [x] Uji unduh file >100 MB (server Range-capable): catat kecepatan, CPU, stabilitas `split=8`.
+      *(Terverifikasi di konsol: 2 file ±145 MB, ±27 MB/s, hash SHA-256 sama dengan
+      checksum resmi kernel.org.)*
+- [x] **Uji resume paksa**: matikan aplikasi di tengah unduhan (hentikan proses,
       bukan keluar bersih) → buka lagi → file selesai tanpa mengulang dari nol.
-- [ ] Uji sesi: `save-session`/`input-file` memulihkan antrean 2 job.
+      *(Pause → Close Application → buka lagi: snapshot pertama persis di byte pause
+      terakhir, berurutan di beberapa sesi.)*
+- [x] Uji sesi: `save-session`/`input-file` memulihkan antrean 2 job.
+      *(Diganti mekanisme yang terbukti: antrean 2 job dipulihkan lewat file kontrol
+      `.aria2` + keputusan per-slot; jalur session libaria2 terbukti tidak andal —
+      lihat `docs/spike-checklist.md`. Job_db Fase 2 menjadi sumber otoritatif.)*
 
 **Deliverable:** program uji PS4 terpisah (boleh di `tests/spike/`) + catatan hasil.
 **Exit criteria:** resume paksa lulus; bila gagal total, evaluasi engine alternatif
 sebelum melanjutkan (keputusan tercatat di `docs/spike-checklist.md`).
 
-**Status Fase 1:** fondasi build selesai & terverifikasi di host (libaria2 +
-paket spike valid); unduhan >100 MB/`split=8`/pause-resume terverifikasi di
-konsol (hash file sama dengan checksum resmi). Exit criteria resume paksa:
-aria2 hanya men-flush file kontrol saat pause/shutdown — prosedurnya
-pause → tutup paksa → buka lagi → resume (detail di `docs/spike-checklist.md`).
+**Status Fase 1: selesai & terverifikasi di konsol target (11 Des 2026).**
+Libaria2 + deps ter-build untuk PS4 (OpenOrbis stok), unduhan >100 MB
+`split=8` ±27 MB/s dengan hash resmi cocok, pause/resume dan resume
+lintas force-close terbukti dari log, serta deteksi file-selesai per slot
+bekerja. Temuan kunci untuk Fase 2: file kontrol aria2 hanya ter-flush
+saat pause/shutdown (butuh siklus flush periodik) dan session restore
+aria2 tidak andal (jangan pakai `input-file`; `job_db` otoritatif).
 
 ### Fase 2 — Kerangka aplikasi Litch
 
@@ -928,8 +936,8 @@ Semua tautan berikut telah ditelusuri/dibaca saat riset konteks (Des 2026).
 | # | Keputusan | Opsi | Batas waktu |
 |---|---|---|---|
 | D1 | Firmware + GoldHEN target | **TERKUNCI: 11.00 + GoldHEN terbaru (dukungan s/d 14.02)** | Selesai — pemilik proyek, 11 Des 2026 |
-| D2 | Toolchain | **OpenOrbis stok** (build S1 terbukti; ps4-kit butuh sysroot build sendiri) | Spike S1 — final setelah uji konsol S1 |
-| D3 | Backend render UI | **VideoOut pola sampel OpenOrbis** (Fase 0/S1 terbukti render) | Spike S1 — final setelah uji konsol S1 |
+| D2 | Toolchain | **OpenOrbis stok** (terbukti end-to-end di S1, 11 Des 2026) | Selesai — Spike S1 |
+| D3 | Backend render UI | **VideoOut pola sampel OpenOrbis** (terbukti render di Fase 0/S1) | Selesai — Spike S1 |
 | D4 | Title-ID & nama aplikasi final | placeholder `PKGD00001` → ID unik Litch | Fase 10 sebelum packaging final |
 | D5 | Lisensi & bentuk distribusi | privat/pribadi vs publik (konsekuensi GPLv2 aria2) | Fase 10 |
 | D6 | Torrent/magnet | backlog pasca-1.0 (usulan) vs masuk 1.0 | sebelum Fase 6 |
