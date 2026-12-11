@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Litch Spike S1: unduh tarball dependensi ter-pin + verifikasi SHA-256.
+# Cache di ${LITCH_BUILD:-$HOME/litch-build}/src (di luar repo, seperti
+# pola ~/wisp-build OrbisWeb: build tree tidak di drive Windows).
+# Dipakai oleh scripts/build-aria2.sh; bisa juga dijalankan sendiri:
+#   bash scripts/fetch-deps.sh
+set -euo pipefail
+
+LITCH_BUILD="${LITCH_BUILD:-$HOME/litch-build}"
+DEPS_SRC="${DEPS_SRC:-$LITCH_BUILD/src}"
+mkdir -p "$DEPS_SRC"
+
+fetch_dep() {  # fetch_dep <file> <sha256> <url>
+    local file="$DEPS_SRC/$1" sum="$2" url="$3"
+    if [ ! -f "$file" ]; then
+        echo "Mengunduh $1 ..."
+        curl -fL --retry 3 -o "$file.part" "$url"
+        mv "$file.part" "$file"
+    fi
+    echo "$sum  $file" | sha256sum -c --quiet - || { echo "CHECKSUM MISMATCH: $file" >&2; return 1; }
+    echo "OK  $1"
+}
+
+fetch_all_deps() {
+    fetch_dep aria2-1.37.0.tar.xz 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b \
+        https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz
+    fetch_dep openssl-3.5.0.tar.gz 344d0a79f1a9b08029b0744e2cc401a43f9c90acd1044d09a530b4885a8e9fc0 \
+        https://github.com/openssl/openssl/releases/download/openssl-3.5.0/openssl-3.5.0.tar.gz
+    fetch_dep zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 \
+        https://zlib.net/fossils/zlib-1.3.1.tar.gz
+    fetch_dep expat-2.7.1.tar.xz 354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30 \
+        https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    fetch_all_deps
+fi

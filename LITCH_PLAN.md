@@ -635,11 +635,16 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 
 **Goal:** membuktikan fondasi download sebelum menulis fitur di atasnya.
 
-- [ ] Adaptasi `scripts/build-aria2.sh` OrbisWeb ke environment proyek
+- [x] Adaptasi `scripts/build-aria2.sh` OrbisWeb ke environment proyek
       (`toolchain/env.mk`): configure flags §9.2, patch PS4 §9.1.
-- [ ] Aplikasi uji minimal PS4: `sessionNew` → `addUri` satu file → loop
+      *(Terbukti 11 Des 2026 dengan OpenOrbis stok + clang 18: deps OpenSSL/zlib/expat
+      dibangun sendiri ke `~/litch-build/sysroot`, lalu `libaria2.a` 29 MB. Keputusan
+      toolchain S1 dicatat di `docs/spike-checklist.md`.)*
+- [x] Aplikasi uji minimal PS4: `sessionNew` → `addUri` satu file → loop
       `RUN_ONCE` di thread → snapshot printed ke layar/log.
+      *(Ada di `tests/spike/aria2test/`, paket spike lolos `pkg_validate`.)*
 - [ ] Uji unduh file >100 MB (server Range-capable): catat kecepatan, CPU, stabilitas `split=8`.
+      *(Menunggu uji konsol — langkah di `docs/spike-checklist.md` §S1.)*
 - [ ] **Uji resume paksa**: matikan aplikasi di tengah unduhan (hentikan proses,
       bukan keluar bersih) → buka lagi → file selesai tanpa mengulang dari nol.
 - [ ] Uji sesi: `save-session`/`input-file` memulihkan antrean 2 job.
@@ -647,6 +652,9 @@ backend dapat diganti tanpa menyentuh logika queue/settings.
 **Deliverable:** program uji PS4 terpisah (boleh di `tests/spike/`) + catatan hasil.
 **Exit criteria:** resume paksa lulus; bila gagal total, evaluasi engine alternatif
 sebelum melanjutkan (keputusan tercatat di `docs/spike-checklist.md`).
+
+**Status Fase 1:** fondasi build selesai & terverifikasi di host (libaria2 +
+paket spike valid); exit criteria resume paksa menunggu uji di konsol target.
 
 ### Fase 2 — Kerangka aplikasi Litch
 
@@ -917,8 +925,8 @@ Semua tautan berikut telah ditelusuri/dibaca saat riset konteks (Des 2026).
 | # | Keputusan | Opsi | Batas waktu |
 |---|---|---|---|
 | D1 | Firmware + GoldHEN target | **TERKUNCI: 11.00 + GoldHEN terbaru (dukungan s/d 14.02)** | Selesai — pemilik proyek, 11 Des 2026 |
-| D2 | Toolchain | ps4-kit vs OpenOrbis stok | Spike S1 |
-| D3 | Backend render UI | presenter ps4-kit vs sampel OpenOrbis vs SDL2 | Spike S1 |
+| D2 | Toolchain | **OpenOrbis stok** (build S1 terbukti; ps4-kit butuh sysroot build sendiri) | Spike S1 — final setelah uji konsol S1 |
+| D3 | Backend render UI | **VideoOut pola sampel OpenOrbis** (Fase 0/S1 terbukti render) | Spike S1 — final setelah uji konsol S1 |
 | D4 | Title-ID & nama aplikasi final | placeholder `PKGD00001` → ID unik Litch | Fase 10 sebelum packaging final |
 | D5 | Lisensi & bentuk distribusi | privat/pribadi vs publik (konsekuensi GPLv2 aria2) | Fase 10 |
 | D6 | Torrent/magnet | backlog pasca-1.0 (usulan) vs masuk 1.0 | sebelum Fase 6 |

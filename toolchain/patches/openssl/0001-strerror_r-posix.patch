@@ -1,0 +1,12 @@
+# OpenSSL 3.5.0 di PS4: musl OpenOrbis mendeklarasikan strerror_r versi
+# POSIX (int), bukan GNU (char *). Jangan ambil cabang _GNU_SOURCE OpenSSL.
+--- a/crypto/o_str.c
++++ b/crypto/o_str.c
+@@ -360,6 +360,6 @@
+ #if defined(_MSC_VER) && _MSC_VER>=1400 && !defined(_WIN32_WCE)
+     return !strerror_s(buf, buflen, errnum);
+-#elif defined(_GNU_SOURCE)
++#elif defined(_GNU_SOURCE) && !defined(__PS4__)
+     char *err;
+ 
+     /*

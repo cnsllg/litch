@@ -46,6 +46,13 @@ Sender → install dari Package Installer → buka **Litch** dari home
 screen. Tampil: layar gelap, garis judul, palang hijau bergerak
 horizontal; `Options` untuk keluar, tombol PS untuk paksa tutup.
 
+**Spike S1 (Fase 1) — libaria2 terbukti ter-build:** `bash
+scripts/build-aria2.sh all` membangun OpenSSL/zlib/expat + `libaria2.a`
+ke `~/litch-build/` (OpenOrbis stok; keputusan toolchain di
+`docs/spike-checklist.md`), lalu `make` di `tests/spike/aria2test/`
+menghasilkan `build/Litch-aria2-spike.pkg` untuk uji unduh/resume di
+konsol (langkah lengkap di `docs/spike-checklist.md` §S1).
+
 ## Struktur proyek
 
 ```

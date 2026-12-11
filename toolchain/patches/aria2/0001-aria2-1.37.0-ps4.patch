@@ -1,0 +1,148 @@
+# Patch PS4 untuk aria2 1.37.0 — diadaptasi dari OrbisWeb (GPLv2, iHaiDeeZ)
+# scripts/build-aria2.sh ps4_patch(). Perubahan: nomor opsi IPPROTO FreeBSD di
+# SocketCore.cc, seed SimpleRandomizer dari OpenSSL (bukan std::random_device),
+# hook fork() dimatikan di util.cc, TIOCGWINSZ guard di ConsoleStatCalc.cc,
+# toleransi token DHT kosong, dan fallocate check via try_link di configure.
+--- a/src/SocketCore.cc
++++ b/src/SocketCore.cc
+@@ -66,6 +66,27 @@
+ #  include "SSHSession.h"
+ #endif // HAVE_LIBSSH2
+
++#ifdef __PS4__
++// Litch (ported from OrbisWeb/Wisp): OpenOrbis <netinet/in.h> gives these IPPROTO_IP and
++// IPPROTO_IPV6 options Linux's numbers, but the PS4's kernel is FreeBSD 9's:
++// there Linux's IP_TOS (1) is IP_OPTIONS, 32-35 are no options, and
++// IPV6_TCLASS is 61, not 67. (Local peer discovery's multicast and --dscp use
++// them.) The SOL_SOCKET options and MSG_* flags come from the kit's
++// libc-overlay <sys/socket.h>, which has FreeBSD's.
++#  undef IP_TOS
++#  define IP_TOS 3
++#  undef IP_MULTICAST_IF
++#  define IP_MULTICAST_IF 9
++#  undef IP_MULTICAST_TTL
++#  define IP_MULTICAST_TTL 10
++#  undef IP_MULTICAST_LOOP
++#  define IP_MULTICAST_LOOP 11
++#  undef IP_ADD_MEMBERSHIP
++#  define IP_ADD_MEMBERSHIP 12
++#  undef IPV6_TCLASS
++#  define IPV6_TCLASS 61
++#endif // __PS4__
++
+ namespace aria2 {
+
+ #ifndef __MINGW32__
+--- a/src/SimpleRandomizer.cc
++++ b/src/SimpleRandomizer.cc
+@@ -70,9 +70,27 @@
+   return randomizer_;
+ }
+
++#if defined(__PS4__) && defined(HAVE_OPENSSL)
++// Litch: ported from OrbisWeb/Litch: no std::random_device here. libc++'s opens /dev/urandom from
++// this file's static initializer (before main: a failure there ends the app
++// with no log) and keeps that descriptor open for good. The generator's seed
++// comes from OpenSSL's DRBG instead, as getRandomBytes() does already.
++namespace {
++std::mt19937::result_type seedFromOpenSSL()
++{
++  std::mt19937::result_type seed = 0;
++  if (RAND_bytes(reinterpret_cast<unsigned char*>(&seed), sizeof(seed)) != 1) {
++    seed = static_cast<std::mt19937::result_type>(time(nullptr)) ^
++           static_cast<std::mt19937::result_type>(getpid());
++  }
++  return seed;
++}
++} // namespace
++#else  // !(__PS4__ && HAVE_OPENSSL)
+ namespace {
+ std::random_device rd;
+ } // namespace
++#endif // !(__PS4__ && HAVE_OPENSSL)
+
+ #ifdef __MINGW32__
+ SimpleRandomizer::SimpleRandomizer()
+@@ -81,6 +99,8 @@
+                                  CRYPT_VERIFYCONTEXT | CRYPT_SILENT);
+   assert(r);
+ }
++#elif defined(__PS4__) && defined(HAVE_OPENSSL)
++SimpleRandomizer::SimpleRandomizer() : gen_(seedFromOpenSSL()) {}
+ #else  // !__MINGW32__
+ SimpleRandomizer::SimpleRandomizer() : gen_(rd()) {}
+ #endif // !__MINGW32__
+--- a/src/ConsoleStatCalc.cc
++++ b/src/ConsoleStatCalc.cc
+@@ -302,7 +302,8 @@
+
+   if (isTTY_) {
+ #ifndef __MINGW32__
+-#  ifdef HAVE_TERMIOS_H
++    // (Litch, PS4: the OpenOrbis headers have no TIOCGWINSZ; no terminal there)
++#  if defined(HAVE_TERMIOS_H) && defined(TIOCGWINSZ)
+     struct winsize size;
+     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0) {
+       cols = std::max(0, (int)size.ws_col - 1);
+--- a/configure
++++ b/configure
+@@ -27962,13 +27962,13 @@
+   return 0;
+ }
+ _ACEOF
+-if ac_fn_cxx_try_compile "$LINENO"
++if ac_fn_cxx_try_link "$LINENO"
+ then :
+-  have_fallocate=yes
++  have_fallocate=no # Litch PS4: musl fallocate memakai syscall Linux; file-allocation=none dipakai aplikasi
+ else $as_nop
+   have_fallocate=no
+ fi
+-rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
++rm -f core conftest.err conftest.$ac_objext conftest.beam conftest$ac_exeext conftest.$ac_ext
+ { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $have_fallocate" >&5
+ printf "%s\n" "$have_fallocate" >&6; }
+ if test "x$have_fallocate" = "xyes"; then
+--- a/src/util.cc
++++ b/src/util.cc
+@@ -2234,7 +2234,17 @@
+ {
+   const std::string gidStr = GroupId::toHex(gid);
+   const std::string numFilesStr = util::uitos(numFiles);
+-#ifndef __MINGW32__
++#ifdef __PS4__
++  // Litch: ported from OrbisWeb/Litch: no programs to start. The OpenOrbis fork() is rfork(0),
++  // which makes no new process and returns 0, so the "child" below would be
++  // the app itself: its execlp fails and _exit(EXIT_FAILURE) ends the app.
++  // The on-download-* / on-bt-download-complete hooks do nothing here.
++  A2_LOG_WARN(fmt("Not executing user command %s %s %s %s: the PS4 runs no"
++                  " other programs",
++                  command.c_str(), gidStr.c_str(), numFilesStr.c_str(),
++                  firstFilename.c_str()));
++  return;
++#elif !defined(__MINGW32__)
+   A2_LOG_INFO(fmt("Executing user command: %s %s %s %s", command.c_str(),
+                   gidStr.c_str(), numFilesStr.c_str(), firstFilename.c_str()));
+   pid_t cpid = fork();
+--- a/src/DHTMessageFactoryImpl.cc
++++ b/src/DHTMessageFactoryImpl.cc
+@@ -445,9 +445,18 @@
+       }
+     }
+   }
+-  const String* token = getString(rDict, DHTGetPeersReplyMessage::TOKEN);
++  // Litch: a reply without a token is still taken, for its nodes. DHT
++  // bootstrap nodes (dht.transmissionbt.com and dht.libtorrent.org, tested)
++  // answer get_peers without one, and aria2 threw those answers away: with
++  // an empty dht.dat the lookup never got past the entry point, and magnet
++  // links without trackers found no peers. (The token is only for announcing
++  // to that node; DHTPeerLookupTask::onFinish skips nodes whose token is
++  // empty.)
++  const String* token =
++      downcast<String>(rDict->get(DHTGetPeersReplyMessage::TOKEN));
+   return createGetPeersReplyMessage(remoteNode, std::move(nodes),
+-                                    std::move(peers), token->s(),
++                                    std::move(peers),
++                                    token ? token->s() : std::string(),
+                                     transactionID);
+ }
