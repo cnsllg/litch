@@ -69,6 +69,14 @@ atau keluar bersih. Mitigasi Fase 2 (download_manager): siklus flush
 periodik pause/unpause di engine thread agar kehilangan progres crash
 terbatas, di samping `job_db` kita sendiri. Uji exit-criteria S1 memakai
 prosedur pause → Close Application → buka lagi → resume.
+Jalur session aria2 (`save-session`/`input-file`) terbukti tidak bisa
+diandalkan di libaria2: hasil restore tidak terlihat via
+`getGlobalStat`/`getActiveDownload`, dan job selesai dari sesi lama
+di-restart sambil memotong file lengkapnya di disk (teramati dari log
+startup: file 146 MB menyusut jadi ±285 KB sebelum keputusan startup).
+Keputusan Fase 2: **tanpa `input-file`** — resume otoritatif lewat
+`job_db` Litch + `addUri` ulang (`continue=true`, file kontrol `.aria2`)
++ deteksi file-selesai per slot sebelum turn `run()` pertama.
 
 ## S2 — Auto-install pkg
 - [ ] Salin satu `.pkg` uji ke `/data/Litch/downloads/`, panggil
