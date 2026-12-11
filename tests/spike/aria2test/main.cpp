@@ -828,6 +828,24 @@ addrinfo* MakeAddrinfo(const in_addr& addr, uint16_t port, int socktype, int pro
     return ai;
 }
 
+addrinfo* MakeAddrinfo6(const in6_addr& addr, uint16_t port, int socktype, int protocol,
+                        const char* canonname) {
+    addrinfo* ai = (addrinfo*)calloc(1, sizeof(addrinfo));
+    if (!ai) return nullptr;
+    sockaddr_in6* sin6 = (sockaddr_in6*)calloc(1, sizeof(sockaddr_in6));
+    if (!sin6) { free(ai); return nullptr; }
+    sin6->sin6_family = AF_INET6;
+    sin6->sin6_port = htons(port);
+    sin6->sin6_addr = addr;
+    ai->ai_family = AF_INET6;
+    ai->ai_socktype = socktype;
+    ai->ai_protocol = protocol;
+    ai->ai_addrlen = sizeof(*sin6);
+    ai->ai_addr = reinterpret_cast<sockaddr*>(sin6);
+    if (canonname) ai->ai_canonname = strdup(canonname);
+    return ai;
+}
+
 }  // namespace
 
 extern "C" int getaddrinfo(const char* host, const char* serv, const addrinfo* hints,
@@ -838,6 +856,7 @@ extern "C" int getaddrinfo(const char* host, const char* serv, const addrinfo* h
     if (!ParseServicePort(serv, &port)) return EAI_SERVICE;
     const int family = hints ? hints->ai_family : AF_UNSPEC;
     const int flags = hints ? hints->ai_flags : 0;
+    const bool numeric_only = (flags & AI_NUMERICHOST) != 0;
     const int socktype = (hints && hints->ai_socktype) ? hints->ai_socktype : SOCK_STREAM;
     const int protocol = (hints && hints->ai_protocol)
                              ? hints->ai_protocol
@@ -849,6 +868,23 @@ extern "C" int getaddrinfo(const char* host, const char* serv, const addrinfo* h
                     host ? host : "(null)", serv ? serv : "-", family, rc, ipstr);
         }
     };
+    if (host) {
+        in6_addr a6;
+        if (inet_pton(AF_INET6, host, &a6) == 1) {
+            if (family == AF_INET) {
+                finish_log(EAI_ADDRFAMILY, "");
+                return EAI_ADDRFAMILY;
+            }
+            addrinfo* ai6 = MakeAddrinfo6(a6, port, socktype, protocol,
+                                          (flags & AI_CANONNAME) ? host : nullptr);
+            if (!ai6) return EAI_MEMORY;
+            *res = ai6;
+            char ipbuf6[64];
+            inet_ntop(AF_INET6, &a6, ipbuf6, sizeof(ipbuf6));
+            finish_log(0, ipbuf6);
+            return 0;
+        }
+    }
     if (family == AF_INET6) {
         finish_log(EAI_ADDRFAMILY, "");
         return EAI_ADDRFAMILY;
@@ -862,9 +898,15 @@ extern "C" int getaddrinfo(const char* host, const char* serv, const addrinfo* h
         have = true;
     } else if (inet_pton(AF_INET, host, &addr) == 1) {
         have = true;
-    } else if (strcmp(host, "localhost") == 0) {
+    } else if (!numeric_only && strcmp(host, "localhost") == 0) {
         addr.s_addr = htonl(INADDR_LOOPBACK);
         have = true;
+    }
+    if (!have && numeric_only) {
+        // AI_NUMERICHOST: hanya literal numerik yang sah (dipakai
+        // aria2 isNumericHost untuk memutuskan SNI/verifikasi TLS).
+        finish_log(EAI_NONAME, "numeric-only");
+        return EAI_NONAME;
     }
     if (!have) {
         in_addr servers[2];
