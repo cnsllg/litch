@@ -434,6 +434,11 @@ void* EngineMain(void*) {
          ++i) {
         aria2::run(session, aria2::RUN_ONCE);
         stat0 = aria2::getGlobalStat(session);
+        if (has_session && i < 3) {
+            LogLine("startup turn %d: active=%d waiting=%d stopped=%d runActive=%zu", i,
+                    stat0.numActive, stat0.numWaiting, stat0.numStopped,
+                    aria2::getActiveDownload(session).size());
+        }
     }
     LogLine("restored (after initial turns): active=%d waiting=%d stopped=%d down=%d B/s",
             stat0.numActive, stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
@@ -447,14 +452,18 @@ void* EngineMain(void*) {
     // Keputusan per slot: hasil restore (known) > file lengkap di disk
     // (job selesai dari sesi sebelumnya tidak diunduh ulang) > addUri baru.
     for (int i = 0; i < 2; ++i) {
-        if (known[i] != 0) continue;
         char path[512];
         snprintf(path, sizeof(path), "%s/%s", kDownloads, job_names[i]);
         char ctrl[560];
         snprintf(ctrl, sizeof(ctrl), "%s.aria2", path);
         struct stat fst, cst;
-        if (stat(path, &fst) == 0 && fst.st_size == kExpectedSize[i] &&
-            stat(ctrl, &cst) != 0) {
+        bool fexists = stat(path, &fst) == 0;
+        bool cexists = stat(ctrl, &cst) == 0;
+        LogLine("startup slot%d known=%llu fileSize=%lld ctrl=%s", i,
+                (unsigned long long)known[i], fexists ? (long long)fst.st_size : -1LL,
+                cexists ? "yes" : "no");
+        if (known[i] != 0) continue;
+        if (fexists && fst.st_size == kExpectedSize[i] && !cexists) {
             known[i] = ~0ULL;  // sentinel selesai-di-disk (tanpa gid aria2)
             std::lock_guard<std::mutex> lock(g_shared.m);
             g_shared.jobs[i].known = true;
