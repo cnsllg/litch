@@ -38,6 +38,10 @@
 #include <pthread.h>
 
 #include <aria2/aria2.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
 #include <orbis/libkernel.h>
 #include <orbis/Net.h>
 #include <orbis/NetCtl.h>
@@ -216,6 +220,79 @@ void NetDiag() {
     }
 }
 
+// Probe TLS langsung (diagnostik Spike S1): hubungkan ke cdn.kernel.org:443
+// dengan SNI + verifikasi hostname OpenSSL, lalu cetak SAN/CN sertifikat.
+// Memisahkan masalah TLS OpenSSL/server dari logika hostname aria2.
+void TlsProbe() {
+    addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    int grc = getaddrinfo("cdn.kernel.org", "443", &hints, &res);
+    if (grc != 0 || !res) {
+        LogLine("tlsprobe: getaddrinfo rc=%d", grc);
+        return;
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    timeval tv;
+    tv.tv_sec = 5;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    int crc = connect(fd, res->ai_addr, res->ai_addrlen);
+    LogLine("tlsprobe: connect rc=%d errno=%d", crc, errno);
+    if (crc != 0) {
+        close(fd);
+        freeaddrinfo(res);
+        return;
+    }
+    SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
+    int lrc = SSL_CTX_load_verify_locations(ctx, kCaCert, nullptr);
+    LogLine("tlsprobe: load_verify_locations rc=%d", lrc);
+    SSL* ssl = SSL_new(ctx);
+    SSL_set_fd(ssl, fd);
+    SSL_set_tlsext_host_name(ssl, "cdn.kernel.org");
+    SSL_set1_host(ssl, "cdn.kernel.org");
+    int src = SSL_connect(ssl);
+    unsigned long err = ERR_get_error();
+    LogLine("tlsprobe: SSL_connect rc=%d err=%s verify=%ld (%s)", src,
+            err ? ERR_error_string(err, nullptr) : "(none)",
+            SSL_get_verify_result(ssl),
+            X509_verify_cert_error_string(SSL_get_verify_result(ssl)));
+    X509* cert = SSL_get1_peer_certificate(ssl);
+    if (cert) {
+        GENERAL_NAMES* sans = (GENERAL_NAMES*)X509_get_ext_d2i(
+            cert, NID_subject_alt_name, nullptr, nullptr);
+        if (sans) {
+            int n = sk_GENERAL_NAME_num(sans);
+            for (int i = 0; i < n; ++i) {
+                GENERAL_NAME* gn = sk_GENERAL_NAME_value(sans, i);
+                if (gn->type == GEN_DNS) {
+                    LogLine("tlsprobe: SAN DNS=%.*s",
+                            (int)ASN1_STRING_length(gn->d.ia5),
+                            (const char*)ASN1_STRING_get0_data(gn->d.ia5));
+                } else {
+                    LogLine("tlsprobe: SAN type=%d", gn->type);
+                }
+            }
+            GENERAL_NAMES_free(sans);
+        } else {
+            LogLine("tlsprobe: SAN none");
+        }
+        char cn[256];
+        int cnlen = X509_NAME_get_text_by_NID(X509_get_subject_name(cert),
+                                              NID_commonName, cn, sizeof(cn));
+        LogLine("tlsprobe: CN=%.*s", cnlen > 0 ? cnlen : 0, cn);
+        X509_free(cert);
+    }
+    SSL_shutdown(ssl);
+    SSL_free(ssl);
+    SSL_CTX_free(ctx);
+    close(fd);
+    freeaddrinfo(res);
+}
+
 // ---------------------------------------------------------------- shared state
 struct JobSnap {
     bool known = false;
@@ -260,6 +337,7 @@ void* EngineMain(void*) {
                 mrc, nrc, static_cast<uint32_t>(nrc), prc);
     }
     NetDiag();
+    TlsProbe();
 
     if (aria2::libraryInit() != 0) {
         LogLine("libraryInit FAILED");
