@@ -84,10 +84,14 @@ $(BUILD_DIR)/litch.elf: $(OBJS)
 	mkdir -p $(BUILD_DIR)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS)
 
-$(BUILD_DIR)/litch.oelf: $(BUILD_DIR)/litch.elf
-	$(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=$< -out=$@ --eboot "eboot.bin" --paid 0x3800000000000011
+# create-fself menulis DUA output: .oelf (ELF perantara) dan SELF yang
+# namanya diberikan --eboot, di current directory. Yang masuk paket
+# adalah SELF tersebut (magic 4f153d1d) — menyalin .oelf mentah ke paket
+# membuat kernel menolak exec (ENOEXEC / CE-30008-1).
+$(BUILD_DIR)/eboot.bin: $(BUILD_DIR)/litch.elf | $(BUILD_DIR)
+	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=litch.elf -out=litch.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
-$(STAGE_DIR)/eboot.bin: $(BUILD_DIR)/litch.oelf
+$(STAGE_DIR)/eboot.bin: $(BUILD_DIR)/eboot.bin
 	mkdir -p $(STAGE_DIR)
 	cp $< $@
 
