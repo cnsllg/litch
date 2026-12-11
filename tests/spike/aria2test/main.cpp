@@ -373,8 +373,8 @@ void* EngineMain(void*) {
         {"enable-dht", "false"},
         {"seed-time", "0"},
         {"save-session", kSession},
-        {"save-session-interval", "20"},
-        {"auto-save-interval", "20"},
+        {"save-session-interval", "5"},   // spike: sesi singkat; Fase 2 pakai 20 dtk (plan §9.2)
+        {"auto-save-interval", "5"},
         {"force-save", "false"},
     };
     struct stat st;
@@ -403,8 +403,31 @@ void* EngineMain(void*) {
 
     // aria2 memuat input-file pada turn run() pertama (bukan di sessionNew):
     // beri beberapa turn agar download hasil restore terdaftar sebelum
-    // memutuskan session kosong (tanpa ini addUri menduplikasi job hasil
-    // restore — terbukti di log run sebelumnya).
+    // memutuskan per-slot mana yang di-addUri (tanpa ini addUri menduplikasi
+    // job hasil restore — terbukti di log run sebelumnya).
+    uint64_t known[2] = {0, 0};
+    const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
+    const char* job_names[2] = {"linux-6.11.tar.xz", "linux-6.10.tar.xz"};
+    const int64_t kExpectedSize[2] = {146900704, 145142812};  // ukuran resmi kernel.org (spike)
+    auto assign_slot = [&](uint64_t gid) -> int {
+        if (gid == known[0]) return 0;
+        if (gid == known[1]) return 1;
+        int pref = -1;
+        if (aria2::DownloadHandle* dh = aria2::getDownloadHandle(session, gid)) {
+            auto files = dh->getFiles();
+            if (!files.empty()) {
+                if (files[0].path.find("6.11") != std::string::npos) pref = 0;
+                else if (files[0].path.find("6.10") != std::string::npos) pref = 1;
+            }
+            aria2::deleteDownloadHandle(dh);
+        }
+        int slot = (pref >= 0 && known[pref] == 0)
+                       ? pref
+                       : (known[0] == 0 ? 0 : (known[1] == 0 ? 1 : -1));
+        if (slot >= 0) known[slot] = gid;
+        return slot;
+    };
+
     aria2::GlobalStat stat0 = aria2::getGlobalStat(session);
     for (int i = 0; i < 10 &&
                     stat0.numActive + stat0.numWaiting + stat0.numStopped == 0;
@@ -414,18 +437,41 @@ void* EngineMain(void*) {
     }
     LogLine("restored (after initial turns): active=%d waiting=%d stopped=%d down=%d B/s",
             stat0.numActive, stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
-
-    uint64_t known[2] = {0, 0};
-    const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
-    if (stat0.numActive + stat0.numWaiting + stat0.numStopped == 0) {
-        const char** urls = job_urls;
-        for (int i = 0; i < 2; ++i) {
-            aria2::A2Gid gid = 0;
-            aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
-            int rv = aria2::addUri(session, &gid, {urls[i]}, per);
-            known[i] = gid;
-            LogLine("addUri[%d] rv=%d gid=%s %s", i, rv, aria2::gidToHex(gid).c_str(), urls[i]);
+    for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
+        int slot = assign_slot(gid);
+        if (slot >= 0) {
+            LogLine("restored gid=%s -> slot %d", aria2::gidToHex(gid).c_str(), slot);
         }
+    }
+
+    // Keputusan per slot: hasil restore (known) > file lengkap di disk
+    // (job selesai dari sesi sebelumnya tidak diunduh ulang) > addUri baru.
+    for (int i = 0; i < 2; ++i) {
+        if (known[i] != 0) continue;
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", kDownloads, job_names[i]);
+        char ctrl[560];
+        snprintf(ctrl, sizeof(ctrl), "%s.aria2", path);
+        struct stat fst, cst;
+        if (stat(path, &fst) == 0 && fst.st_size == kExpectedSize[i] &&
+            stat(ctrl, &cst) != 0) {
+            known[i] = ~0ULL;  // sentinel selesai-di-disk (tanpa gid aria2)
+            std::lock_guard<std::mutex> lock(g_shared.m);
+            g_shared.jobs[i].known = true;
+            g_shared.jobs[i].gid = 0;
+            g_shared.jobs[i].total = kExpectedSize[i];
+            g_shared.jobs[i].done = kExpectedSize[i];
+            g_shared.jobs[i].status = aria2::DOWNLOAD_COMPLETE;
+            g_shared.jobs[i].error = 0;
+            LogLine("slot%d already complete on disk (%lld bytes) - skip addUri", i,
+                    (long long)kExpectedSize[i]);
+            continue;
+        }
+        aria2::A2Gid gid = 0;
+        aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
+        int rv = aria2::addUri(session, &gid, {job_urls[i]}, per);
+        known[i] = gid;
+        LogLine("addUri[%d] rv=%d gid=%s %s", i, rv, aria2::gidToHex(gid).c_str(), job_urls[i]);
     }
 
     uint64_t last_snap = 0;
@@ -516,24 +562,12 @@ void* EngineMain(void*) {
         if (last_snap != 0 && now - last_snap < 500000) continue;  // ~0.5 dtk (µs)
         last_snap = now;
 
-        // Temukan download hasil restore yang belum dikenal slot-nya;
-        // petakan ke slot berdasarkan nama file (6.11 -> slot 0, 6.10 -> slot 1).
+        // Temukan download hasil restore yang belum dikenal slot-nya
+        // (assign_slot memetakan berdasarkan nama file: 6.11 -> 0, 6.10 -> 1).
         for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
             if (gid == known[0] || gid == known[1]) continue;
-            int pref = -1;
-            if (aria2::DownloadHandle* dh = aria2::getDownloadHandle(session, gid)) {
-                auto files = dh->getFiles();
-                if (!files.empty()) {
-                    if (files[0].path.find("6.11") != std::string::npos) pref = 0;
-                    else if (files[0].path.find("6.10") != std::string::npos) pref = 1;
-                }
-                aria2::deleteDownloadHandle(dh);
-            }
-            int slot = (pref >= 0 && known[pref] == 0)
-                           ? pref
-                           : (known[0] == 0 ? 0 : (known[1] == 0 ? 1 : -1));
+            int slot = assign_slot(gid);
             if (slot >= 0) {
-                known[slot] = gid;
                 LogLine("discovered restored gid=%s -> slot %d", aria2::gidToHex(gid).c_str(), slot);
             }
         }
