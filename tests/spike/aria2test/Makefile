@@ -50,7 +50,7 @@ CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -isysr
 CXXFLAGS := $(CFLAGS) -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -std=c++17 -pthread -isystem $(TOOLCHAIN)/include/c++/v1
 LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(SYSROOT)/lib -L$(ARIA2_PREFIX)/lib -L$(TOOLCHAIN)/lib \
 	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
-	$(LIBS) -lSceNet -lpthread $(TOOLCHAIN)/lib/crt1.o
+	$(LIBS) -lSceNet -lSceSysmodule -lpthread $(TOOLCHAIN)/lib/crt1.o
 
 PKGTOOL_LINUX := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core
 

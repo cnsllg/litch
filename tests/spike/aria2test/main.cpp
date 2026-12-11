@@ -34,7 +34,9 @@
 
 #include <aria2/aria2.h>
 #include <orbis/libkernel.h>
+#include <orbis/Net.h>
 #include <orbis/Pad.h>
+#include <orbis/Sysmodule.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 
@@ -170,6 +172,17 @@ void* EngineMain(void*) {
     g_log = fopen(kSpikeLog, "a");
     LogLine("=== aria2 spike engine start ===");
 
+    // PS4 wajib init jaringan sebelum socket/DNS apa pun dipakai
+    // (pola sampel net_http OpenOrbis): tanpa ini getaddrinfo gagal
+    // ("Failed to resolve the hostname", errorCode 19 di aria2.log).
+    {
+        uint32_t mrc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
+        int32_t nrc = sceNetInit();
+        int32_t prc = sceNetPoolCreate("litchSpikeNetPool", 4096, 0);
+        LogLine("net init: loadModuleInternal=0x%08X sceNetInit=%d (0x%08X) sceNetPoolCreate=%d",
+                mrc, nrc, static_cast<uint32_t>(nrc), prc);
+    }
+
     if (aria2::libraryInit() != 0) {
         LogLine("libraryInit FAILED");
         std::lock_guard<std::mutex> lock(g_shared.m);
@@ -237,8 +250,9 @@ void* EngineMain(void*) {
             stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
 
     uint64_t known[2] = {0, 0};
+    const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
     if (stat0.numActive + stat0.numWaiting + stat0.numStopped == 0) {
-        const char* urls[2] = {SPIKE_URL1, SPIKE_URL2};
+        const char** urls = job_urls;
         for (int i = 0; i < 2; ++i) {
             aria2::A2Gid gid = 0;
             aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
@@ -271,6 +285,20 @@ void* EngineMain(void*) {
                 }
                 if (target == 0) {
                     LogLine("toggle-pause: no gid yet");
+                } else if (target == known[0] &&
+                           last_logged_status[0] == aria2::DOWNLOAD_ERROR) {
+                    // Job error (mis. DNS gagal): Cross = coba lagi dari URL asal
+                    // (remove + addUri baru; strategi re-resolve plan Fase 4).
+                    aria2::removeDownload(session, target, true);
+                    aria2::A2Gid ngid = 0;
+                    aria2::KeyVals per = {{"split", "8"}, {"max-connection-per-server", "8"}};
+                    int rv = aria2::addUri(session, &ngid, {job_urls[0]}, per);
+                    known[0] = ngid;
+                    paused_by_user = false;
+                    last_logged_status[0] = -2;
+                    last_logged_done[0] = 0;
+                    LogLine("retry job0 after error: rv=%d gid=%s %s", rv,
+                            aria2::gidToHex(ngid).c_str(), job_urls[0]);
                 } else if (!paused_by_user) {
                     int rv = aria2::pauseDownload(session, target, false);
                     paused_by_user = true;
