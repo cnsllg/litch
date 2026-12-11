@@ -1,0 +1,113 @@
+#include "app/job_db.h"
+
+#include <cJSON.h>
+#include <time.h>
+
+#include "app/logger.h"
+#include "platform/util_fs.h"
+
+namespace litch::app {
+namespace {
+
+std::string GetStr(cJSON* o, const char* k) {
+    cJSON* v = o ? cJSON_GetObjectItemCaseSensitive(o, k) : nullptr;
+    return (v && cJSON_IsString(v) && v->valuestring) ? v->valuestring : "";
+}
+
+long long GetInt(cJSON* o, const char* k, long long dflt) {
+    cJSON* v = o ? cJSON_GetObjectItemCaseSensitive(o, k) : nullptr;
+    return (v && cJSON_IsNumber(v)) ? (long long)v->valuedouble : dflt;
+}
+
+}  // namespace
+
+bool JobDb::Load(const std::string& path) {
+    path_ = path;
+    jobs_.clear();
+    std::string data;
+    if (!util::ReadFile(path, &data)) {
+        return Save();  // buat file kosong v1
+    }
+    cJSON* root = cJSON_Parse(data.c_str());
+    if (!root) {
+        // Cadangkan file rusak, jangan langsung timpa.
+        std::string backup = path + ".corrupt";
+        rename(path.c_str(), backup.c_str());
+        GetLogger().Warn("jobs.json rusak, dicadangkan ke %s; mulai kosong",
+                         backup.c_str());
+        return Save();
+    }
+    cJSON* arr = cJSON_GetObjectItemCaseSensitive(root, "jobs");
+    if (arr && cJSON_IsArray(arr)) {
+        cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, arr) {
+            JobRecord j;
+            j.id = GetStr(item, "id");
+            j.gid = GetStr(item, "gid");
+            j.origin_url = GetStr(item, "origin_url");
+            j.filename = GetStr(item, "filename");
+            j.status = GetStr(item, "status");
+            if (j.status.empty()) j.status = "waiting";
+            j.attempts = (int)GetInt(item, "attempts", 0);
+            j.created_at = GetInt(item, "created_at", 0);
+            if (!j.id.empty()) jobs_.push_back(j);
+        }
+    }
+    cJSON_Delete(root);
+    return true;
+}
+
+bool JobDb::Save() const {
+    if (path_.empty()) return false;
+    cJSON* root = cJSON_CreateObject();
+    if (!root) return false;
+    cJSON_AddNumberToObject(root, "version", 1);
+    cJSON* arr = cJSON_AddArrayToObject(root, "jobs");
+    for (const auto& j : jobs_) {
+        cJSON* o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", j.id.c_str());
+        cJSON_AddStringToObject(o, "gid", j.gid.c_str());
+        cJSON_AddStringToObject(o, "origin_url", j.origin_url.c_str());
+        cJSON_AddStringToObject(o, "filename", j.filename.c_str());
+        cJSON_AddStringToObject(o, "status", j.status.c_str());
+        cJSON_AddNumberToObject(o, "attempts", j.attempts);
+        cJSON_AddNumberToObject(o, "created_at", (double)j.created_at);
+        cJSON_AddItemToArray(arr, o);
+    }
+    char* text = cJSON_Print(root);
+    bool ok = false;
+    if (text) {
+        ok = util::WriteFileAtomic(path_, text);
+        cJSON_free(text);
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+void JobDb::Add(JobRecord job) {
+    if (job.created_at == 0) job.created_at = (long long)time(nullptr);
+    if (job.status.empty()) job.status = "waiting";
+    jobs_.push_back(job);
+}
+
+bool JobDb::UpdateStatus(const std::string& id, const std::string& status) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.status = status;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool JobDb::UpdateGid(const std::string& id, const std::string& gid) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.gid = gid;
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace litch::app

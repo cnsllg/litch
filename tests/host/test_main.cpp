@@ -1,0 +1,151 @@
+// Unit test host (PC/WSL) untuk modul Fase 2 yang platform-independen:
+// settings, job_db, logger (redact), util_fs, paths.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <string>
+
+#include "app/job_db.h"
+#include "app/logger.h"
+#include "app/settings.h"
+#include "platform/util_fs.h"
+#include "storage/paths.h"
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+#define CHECK(cond)                                                        \
+    do {                                                                   \
+        ++g_checks;                                                        \
+        if (!(cond)) {                                                     \
+            ++g_failures;                                                  \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);         \
+        }                                                                  \
+    } while (0)
+
+std::string ReadAll(const std::string& path) {
+    std::string s;
+    litch::util::ReadFile(path, &s);
+    return s;
+}
+
+}  // namespace
+
+int main() {
+    char tmpl[] = "/tmp/litch-host-test-XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    if (!dir) {
+        printf("mkdtemp gagal\n");
+        return 2;
+    }
+    setenv("LITCH_DATA_ROOT", dir, 1);
+    const std::string root = dir;
+    printf("test root: %s\n", root.c_str());
+
+    // paths mengikuti env override (host test)
+    CHECK(litch::paths::DataRoot() == root);
+    CHECK(litch::paths::ConfigPath() == root + "/config.json");
+    CHECK(litch::paths::EnsureDirs(nullptr));
+    CHECK(litch::util::FileExists(root + "/downloads"));
+
+    // util_fs: tulis atomik + baca balik + FileSize
+    CHECK(litch::util::WriteFileAtomic(root + "/a.txt", "hello"));
+    CHECK(ReadAll(root + "/a.txt") == "hello");
+    CHECK(litch::util::WriteFileAtomic(root + "/a.txt", "world!"));
+    CHECK(ReadAll(root + "/a.txt") == "world!");
+    CHECK(litch::util::FileSize(root + "/a.txt") == 6);
+    CHECK(litch::util::FileSize(root + "/tidak-ada.txt") == -1);
+
+    // MaskSecret
+    CHECK(litch::app::MaskSecret("") == "(not set)");
+    CHECK(litch::app::MaskSecret("abc") == "****");
+    CHECK(litch::app::MaskSecret("123456789:AAsecret") == "*****cret");
+
+    // settings: file tidak ada -> default tercipta
+    const std::string cfg = root + "/config.json";
+    auto s0 = litch::app::LoadSettings(cfg);
+    CHECK(litch::util::FileExists(cfg));
+    CHECK(s0.bot_token.empty());
+    CHECK(s0.max_concurrent == 3 && s0.split == 8 && s0.auto_install);
+
+    // settings: tulis nilai lalu muat ulang
+    litch::app::Settings s1;
+    s1.bot_token = "123456789:AAabcdefghijklmnopqrstuvwxyz0123456789";
+    s1.allowed_chat_id = 42424242;
+    s1.pixeldrain_api_key = "pixkey-secret";
+    s1.max_concurrent = 2;
+    s1.split = 4;
+    s1.download_dir = root + "/downloads";
+    s1.auto_install = false;
+    s1.delete_pkg_after_install = true;
+    CHECK(litch::app::SaveSettings(s1, cfg));
+    auto s2 = litch::app::LoadSettings(cfg);
+    CHECK(s2.bot_token == s1.bot_token);
+    CHECK(s2.allowed_chat_id == 42424242);
+    CHECK(s2.pixeldrain_api_key == "pixkey-secret");
+    CHECK(s2.max_concurrent == 2 && s2.split == 4);
+    CHECK(!s2.auto_install && s2.delete_pkg_after_install);
+
+    // settings: JSON rusak -> default, file tidak ditimpa
+    CHECK(litch::util::WriteFileAtomic(cfg, "{bukan json"));
+    auto s3 = litch::app::LoadSettings(cfg);
+    CHECK(s3.bot_token.empty());
+    CHECK(ReadAll(cfg) == "{bukan json");
+
+    // logger: redact secret terdaftar + pola token bot generik
+    litch::app::Logger log;
+    const std::string logPath = root + "/test.log";
+    CHECK(log.Init(logPath));
+    log.SetSecret("supersecret123");
+    log.Info("token=%s ok", "supersecret123");
+    log.Info("bot 123456789:AAabcdefghijklmnopqrstuvwxyz0123456789 end");
+    const std::string written = ReadAll(logPath);
+    CHECK(written.find("supersecret123") == std::string::npos);
+    CHECK(written.find("123456789:AAabc") == std::string::npos);
+    CHECK(written.find("***") != std::string::npos);
+    auto lines = log.LastLines(10);
+    CHECK(lines.size() >= 2);
+    CHECK(lines.back().find("***") != std::string::npos);
+
+    // job_db: kosong -> tambah -> simpan -> muat ulang
+    const std::string dbPath = root + "/jobs.json";
+    litch::app::JobDb db;
+    CHECK(db.Load(dbPath));
+    CHECK(db.Jobs().empty());
+    litch::app::JobRecord j1;
+    j1.id = "job-1";
+    j1.origin_url = "https://example.com/a.pkg";
+    j1.filename = "a.pkg";
+    db.Add(j1);
+    litch::app::JobRecord j2;
+    j2.id = "job-2";
+    j2.gid = "0123abcd";
+    j2.origin_url = "https://pixeldrain.com/api/file/xyz";
+    j2.filename = "b.pkg";
+    j2.status = "paused";
+    j2.attempts = 2;
+    db.Add(j2);
+    CHECK(db.Save());
+    CHECK(db.UpdateStatus("job-1", "active"));
+    CHECK(db.Save());
+
+    litch::app::JobDb db2;
+    CHECK(db2.Load(dbPath));
+    CHECK(db2.Jobs().size() == 2);
+    CHECK(db2.Jobs()[0].status == "active");
+    CHECK(db2.Jobs()[1].attempts == 2);
+    CHECK(db2.Jobs()[1].created_at > 0);
+
+    // job_db: file rusak -> cadangan .corrupt + mulai kosong
+    CHECK(litch::util::WriteFileAtomic(dbPath, "rusak total"));
+    litch::app::JobDb db3;
+    CHECK(db3.Load(dbPath));
+    CHECK(db3.Jobs().empty());
+    CHECK(litch::util::FileExists(dbPath + ".corrupt"));
+
+    printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

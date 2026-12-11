@@ -1,0 +1,113 @@
+#include "app/settings.h"
+
+#include <cJSON.h>
+
+#include "app/logger.h"
+#include "platform/util_fs.h"
+#include "storage/paths.h"
+
+namespace litch::app {
+namespace {
+
+Settings Defaults() {
+    Settings s;
+    s.download_dir = paths::DownloadsDir();
+    return s;
+}
+
+std::string GetStr(cJSON* obj, const char* key, const std::string& dflt) {
+    cJSON* v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : nullptr;
+    return (v && cJSON_IsString(v) && v->valuestring) ? v->valuestring : dflt;
+}
+
+long long GetInt(cJSON* obj, const char* key, long long dflt) {
+    cJSON* v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : nullptr;
+    return (v && cJSON_IsNumber(v)) ? (long long)v->valuedouble : dflt;
+}
+
+bool GetBool(cJSON* obj, const char* key, bool dflt) {
+    cJSON* v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : nullptr;
+    if (!v) return dflt;
+    if (cJSON_IsTrue(v)) return true;
+    if (cJSON_IsFalse(v)) return false;
+    return dflt;
+}
+
+}  // namespace
+
+std::string MaskSecret(const std::string& secret) {
+    if (secret.empty()) return "(not set)";
+    if (secret.size() <= 4) return "****";
+    return "*****" + secret.substr(secret.size() - 4);
+}
+
+bool SaveSettings(const Settings& settings, const std::string& configPath) {
+    cJSON* root = cJSON_CreateObject();
+    if (!root) return false;
+    cJSON_AddStringToObject(root, "_comment",
+                            "Konfigurasi Litch milik pengguna. File ini memuat "
+                            "rahasia (token bot, API key) — jangan dibagikan.");
+    cJSON* telegram = cJSON_AddObjectToObject(root, "telegram");
+    cJSON_AddStringToObject(telegram, "bot_token", settings.bot_token.c_str());
+    cJSON_AddNumberToObject(telegram, "allowed_chat_id", (double)settings.allowed_chat_id);
+    cJSON* hosts = cJSON_AddObjectToObject(root, "hosts");
+    cJSON* pixeldrain = cJSON_AddObjectToObject(hosts, "pixeldrain");
+    cJSON_AddStringToObject(pixeldrain, "api_key", settings.pixeldrain_api_key.c_str());
+    cJSON* download = cJSON_AddObjectToObject(root, "download");
+    cJSON_AddNumberToObject(download, "max_concurrent", settings.max_concurrent);
+    cJSON_AddNumberToObject(download, "split", settings.split);
+    const std::string dir = settings.download_dir.empty() ? paths::DownloadsDir()
+                                                           : settings.download_dir;
+    cJSON_AddStringToObject(download, "dir", dir.c_str());
+    cJSON_AddBoolToObject(download, "auto_install", settings.auto_install);
+    cJSON_AddBoolToObject(download, "delete_pkg_after_install",
+                          settings.delete_pkg_after_install);
+
+    char* text = cJSON_Print(root);
+    bool ok = false;
+    if (text) {
+        ok = util::WriteFileAtomic(configPath, text);
+        cJSON_free(text);
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+Settings LoadSettings(const std::string& configPath) {
+    std::string data;
+    if (!util::ReadFile(configPath, &data)) {
+        Settings dflt = Defaults();
+        if (SaveSettings(dflt, configPath)) {
+            GetLogger().Info("config tidak ada, dibuat default: %s", configPath.c_str());
+        } else {
+            GetLogger().Warn("config tidak ada dan gagal dibuat: %s", configPath.c_str());
+        }
+        return dflt;
+    }
+    cJSON* root = cJSON_Parse(data.c_str());
+    if (!root) {
+        GetLogger().Warn("config.json rusak, memakai default (file tidak ditimpa)");
+        return Defaults();
+    }
+    Settings s = Defaults();
+    cJSON* telegram = cJSON_GetObjectItemCaseSensitive(root, "telegram");
+    s.bot_token = GetStr(telegram, "bot_token", s.bot_token);
+    s.allowed_chat_id = GetInt(telegram, "allowed_chat_id", s.allowed_chat_id);
+    cJSON* hosts = cJSON_GetObjectItemCaseSensitive(root, "hosts");
+    cJSON* pixeldrain = hosts ? cJSON_GetObjectItemCaseSensitive(hosts, "pixeldrain") : nullptr;
+    s.pixeldrain_api_key = GetStr(pixeldrain, "api_key", s.pixeldrain_api_key);
+    cJSON* download = cJSON_GetObjectItemCaseSensitive(root, "download");
+    s.max_concurrent = (int)GetInt(download, "max_concurrent", s.max_concurrent);
+    s.split = (int)GetInt(download, "split", s.split);
+    s.download_dir = GetStr(download, "dir", s.download_dir);
+    s.auto_install = GetBool(download, "auto_install", s.auto_install);
+    s.delete_pkg_after_install =
+        GetBool(download, "delete_pkg_after_install", s.delete_pkg_after_install);
+    if (s.max_concurrent < 1) s.max_concurrent = 1;
+    if (s.split < 1) s.split = 1;
+    cJSON_Delete(root);
+    GetLogger().Info("config dimuat: %s", configPath.c_str());
+    return s;
+}
+
+}  // namespace litch::app

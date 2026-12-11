@@ -17,7 +17,7 @@ endif
 
 # Identitas paket placeholder (keputusan D4: ID final sebelum Fase 10)
 TITLE       := Litch
-VERSION     := 0.01
+VERSION     := 0.02
 TITLE_ID    := PKGD00001
 CONTENT_ID  := IV0000-PKGD00001_00-LITCH00000000000
 

@@ -671,15 +671,23 @@ aria2 tidak andal (jangan pakai `input-file`; `job_db` otoritatif).
 
 **Goal:** aplikasi kosong berwujud Litch: layar, pad, path, log, settings dasar.
 
-- [ ] `main.cpp`: inisialisasi, loop utama, shutdown berurutan yang memanggil
+- [x] `main.cpp`: inisialisasi, loop utama, shutdown berurutan yang memanggil
       `aria2 shutdown(force)` agar sesi tersimpan.
-- [ ] `storage/paths` + `platform/util_fs`: buat `/data/Litch/...`, tulis atomik, cek ruang kosong.
-- [ ] `app/logger` (redact), `app/settings` baca `config.json` (atau default kosong) + tampilkan ringkasan termasking di Settings.
-- [ ] `platform/pad` + kerangka `ui/` tiga tab (Queue/Settings/Log) statis.
-- [ ] `app/job_db` format v1 (tulis/baca `jobs.json`) + unit test host.
+      *(Shutdown mem-flush file kontrol `.aria2` — temuan S1: session aria2
+      tidak dipakai sama sekali, resume lewat `job_db` + control file.)*
+- [x] `storage/paths` + `platform/util_fs`: buat `/data/Litch/...`, tulis atomik, cek ruang kosong.
+- [x] `app/logger` (redact), `app/settings` baca `config.json` (atau default kosong) + tampilkan ringkasan termasking di Settings.
+- [x] `platform/pad` + kerangka `ui/` tiga tab (Queue/Settings/Log) statis.
+      *(Teks UI via FreeType modul sistem + font Gontserrat di `resources/fonts/`.)*
+- [x] `app/job_db` format v1 (tulis/baca `jobs.json`) + unit test host.
+      *(45 checks host lolos: settings/job_db/logger-redact/util_fs/paths.)*
 
 **Deliverable:** Litch terbuka, navigasi pad jalan, log & config terbaca.
 **Exit criteria:** restart aplikasi tidak kehilangan config/jobs kosong; tidak ada secret di log.
+
+**Status Fase 2:** kode + build PS4 + unit test host selesai; verifikasi di
+konsol (buka aplikasi, pindah tab, config/log terbaca, restart) menunggu
+pemilik proyek — paket sudah ter-deploy ke `/data/pkg/Litch.pkg` via FTP.
 
 ### Fase 3 — `http_fetcher` + resolver generik + unduhan manual pertama
 

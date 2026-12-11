@@ -53,6 +53,15 @@ ke `~/litch-build/` (OpenOrbis stok; keputusan toolchain di
 menghasilkan `build/Litch-aria2-spike.pkg` untuk uji unduh/resume di
 konsol (langkah lengkap di `docs/spike-checklist.md` §S1).
 
+**Fase 2 — kerangka aplikasi:** `make` di root membangun aplikasi utama
+(`build/Litch.pkg`, title-ID `PKGD00001`): tiga tab UI (Queue/Settings/
+Log) dengan teks FreeType, `config.json` termasking di Settings (default
+dibuat otomatis di `/data/Litch/config.json` — bisa diedit via FTP),
+`jobs.json` v1, log ter-redact di `/data/Litch/logs/app.log`, engine
+aria2 jalan di thread sendiri (shutdown bersih via Options). Unit test
+modul host: `make -C tests/host run`. Navigasi: **L1/R1** pindah tab,
+**Options** keluar.
+
 ## Struktur proyek
 
 ```

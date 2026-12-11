@@ -1,7 +1,8 @@
-# Litch — build Fase 0 (hello-world fpkg, OpenOrbis di WSL2/Linux)
+# Litch — build aplikasi utama (Fase 2+, OpenOrbis di WSL2/Linux)
 #
-# Cara pakai (dari WSL):  make check-toolchain && make clean && make
-# Hasil: build/Litch-fase0-hello-world.pkg (+ SHA-256 tercetak).
+# Cara pakai (dari WSL):  bash scripts/build-aria2.sh all   (sekali, deps)
+#                         make check-toolchain && make clean && make
+# Hasil: build/Litch.pkg (+ SHA-256 tercetak).
 #
 # Pembuatan .pkg: PkgTool.Core Linux gagal di Ubuntu 24.04 ("No usable
 # version of libssl") karena runtime .NET lamanya tidak mendukung
@@ -17,6 +18,9 @@ TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
 # create-fself membaca env ini langsung (bukan variabel make).
 export OO_PS4_TOOLCHAIN := $(TOOLCHAIN)
 SAMPLE_DIR := $(TOOLCHAIN)/samples/hello_world
+LITCH_BUILD   ?= $(HOME)/litch-build
+SYSROOT       := $(LITCH_BUILD)/sysroot
+ARIA2_PREFIX  := $(LITCH_BUILD)/aria2
 
 ifeq ($(UNAME_S),Linux)
 CC        := clang
@@ -35,24 +39,26 @@ BUILD_DIR   := build
 OBJ_DIR     := $(BUILD_DIR)/obj
 STAGE_DIR   := $(BUILD_DIR)/stage
 PKGTOOL_DIR := $(BUILD_DIR)/pkgtool-bin
-FINAL_PKG   := $(BUILD_DIR)/Litch-fase0-hello-world.pkg
+FINAL_PKG   := $(BUILD_DIR)/Litch.pkg
 STAGE_PKG   := $(STAGE_DIR)/$(CONTENT_ID).pkg
 
-SRCS_CPP := $(wildcard source/*.cpp)
-SRCS_C   := $(wildcard source/*.c)
+SRCS_CPP := $(shell find source -name '*.cpp' | sort)
+SRCS_C   := $(shell find source -name '*.c' | sort)
 OBJS_CPP := $(patsubst source/%.cpp,$(OBJ_DIR)/%.o,$(SRCS_CPP))
 OBJS_C   := $(patsubst source/%.c,$(OBJ_DIR)/%.o,$(SRCS_C))
 OBJS     := $(OBJS_C) $(OBJS_CPP)
 
-CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
-CXXFLAGS := $(CFLAGS) -std=c++17 -isystem $(TOOLCHAIN)/include/c++/v1
-LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
+CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(SYSROOT)/include -isystem $(ARIA2_PREFIX)/include -isystem source -isystem source/third_party/cJSON
+CXXFLAGS := $(CFLAGS) -std=c++17 -pthread -isystem $(TOOLCHAIN)/include/c++/v1
+LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(SYSROOT)/lib -L$(ARIA2_PREFIX)/lib -L$(TOOLCHAIN)/lib \
+	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
+	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lpthread $(TOOLCHAIN)/lib/crt1.o
 
 # PkgTool.Core Linux hanya dipakai untuk sfo_* (tanpa kripto); invariant
 # mode diperlukan karena ICU tidak ditemukan di sebagian distro.
 PKGTOOL_LINUX := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core
 
-.PHONY: all clean check-toolchain pkgtool-bin
+.PHONY: all clean check-toolchain check-deps pkgtool-bin
 all: $(FINAL_PKG)
 
 check-toolchain:
@@ -71,16 +77,24 @@ check-toolchain:
 	@echo "PKGTOOL_MODE   = $(PKGTOOL_MODE) (auto: windows-dotnet bila dotnet.exe ditemukan, selain itu linux)"
 	@echo "check-toolchain: OK"
 
+check-deps:
+	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: CA bundle host tidak ada (pasang ca-certificates)."; exit 1; }
+	@test -f "resources/fonts/Gontserrat-Regular.ttf" || { echo "ERROR: font UI tidak ada di resources/fonts/."; exit 1; }
+
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
 
 $(OBJ_DIR)/%.o: source/%.cpp | $(OBJ_DIR)
+	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
 $(OBJ_DIR)/%.o: source/%.c | $(OBJ_DIR)
+	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(BUILD_DIR)/litch.elf: $(OBJS)
+$(BUILD_DIR)/litch.elf: $(OBJS) | check-deps
 	mkdir -p $(BUILD_DIR)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS)
 
@@ -129,8 +143,18 @@ $(STAGE_DIR)/sce_module/libSceFios2.prx: $(SAMPLE_DIR)/sce_module/libSceFios2.pr
 	mkdir -p $(STAGE_DIR)/sce_module
 	cp $< $@
 
-$(STAGE_DIR)/pkg.gp4: $(STAGE_DIR)/eboot.bin $(STAGE_DIR)/sce_sys/param.sfo $(STAGE_DIR)/sce_sys/icon0.png $(STAGE_DIR)/sce_sys/pic0.png $(STAGE_DIR)/sce_sys/about/right.sprx $(STAGE_DIR)/sce_module/libc.prx $(STAGE_DIR)/sce_module/libSceFios2.prx
-	cd $(STAGE_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-gp4 -out pkg.gp4 --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png sce_sys/pic0.png sce_module/libSceFios2.prx sce_module/libc.prx"
+# CA bundle + font UI di assets/ (skeleton rootdir create-gp4 tidak
+# mengenal folder data/ baru — temuan Spike S1; packaging final Fase 10).
+$(STAGE_DIR)/assets/cacert.pem: /etc/ssl/certs/ca-certificates.crt
+	mkdir -p $(STAGE_DIR)/assets
+	cp $< $@
+
+$(STAGE_DIR)/assets/fonts/Gontserrat-Regular.ttf: resources/fonts/Gontserrat-Regular.ttf
+	mkdir -p $(STAGE_DIR)/assets/fonts
+	cp $< $@
+
+$(STAGE_DIR)/pkg.gp4: $(STAGE_DIR)/eboot.bin $(STAGE_DIR)/sce_sys/param.sfo $(STAGE_DIR)/sce_sys/icon0.png $(STAGE_DIR)/sce_sys/pic0.png $(STAGE_DIR)/sce_sys/about/right.sprx $(STAGE_DIR)/sce_module/libc.prx $(STAGE_DIR)/sce_module/libSceFios2.prx $(STAGE_DIR)/assets/cacert.pem $(STAGE_DIR)/assets/fonts/Gontserrat-Regular.ttf
+	cd $(STAGE_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-gp4 -out pkg.gp4 --content-id=$(CONTENT_ID) --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png sce_sys/pic0.png sce_module/libSceFios2.prx sce_module/libc.prx assets/cacert.pem assets/fonts/Gontserrat-Regular.ttf"
 
 # Salinan lokal PkgTool.Core.dll toolchain (hanya dipakai mode windows-dotnet).
 pkgtool-bin:
