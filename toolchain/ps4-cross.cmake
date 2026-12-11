@@ -14,8 +14,19 @@ endif()
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
-set(CMAKE_C_COMPILER clang)
-set(CMAKE_CXX_COMPILER clang++)
+# Bila PS4_CC_WRAPPER/PS4_CXX_WRAPPER diberikan (mis. curl yang menjalankan
+# feature-check sebagai link executable), pakai wrapper ps4-cc/ps4-c++ yang
+# sudah menangani link PS4 (crt1.o + link.x + libs) dengan benar.
+if(DEFINED PS4_CC_WRAPPER)
+    set(CMAKE_C_COMPILER "${PS4_CC_WRAPPER}")
+else()
+    set(CMAKE_C_COMPILER clang)
+endif()
+if(DEFINED PS4_CXX_WRAPPER)
+    set(CMAKE_CXX_COMPILER "${PS4_CXX_WRAPPER}")
+else()
+    set(CMAKE_CXX_COMPILER clang++)
+endif()
 set(CMAKE_C_COMPILER_AR llvm-ar-18)
 set(CMAKE_CXX_COMPILER_AR llvm-ar-18)
 set(CMAKE_C_COMPILER_RANLIB llvm-ranlib-18)
@@ -28,6 +39,7 @@ set(_PS4_FLAGS
     -D__BSD_VISIBLE -D_BSD_SOURCE
     -fPIC -funwind-tables -march=btver2
     -isysroot ${OPENORBIS_PATH} -nostdlibinc
+    -DSOL_IP=0
     -isystem ${PS4_SYSROOT}/include -isystem ${OPENORBIS_PATH}/include)
 # Kode C dibangun sebagai Unix generik (tanpa __FreeBSD__) seperti pola Wisp:
 # jalur FreeBSD libc++ headers tidak dipakai; ini menghindari panggilan

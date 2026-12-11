@@ -51,8 +51,8 @@ OBJS     := $(OBJS_C) $(OBJS_CPP)
 CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(SYSROOT)/include -isystem $(ARIA2_PREFIX)/include -isystem source -isystem source/third_party/cJSON
 CXXFLAGS := $(CFLAGS) -std=c++17 -pthread -isystem $(TOOLCHAIN)/include/c++/v1
 LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(SYSROOT)/lib -L$(ARIA2_PREFIX)/lib -L$(TOOLCHAIN)/lib \
-	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
-	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lpthread $(TOOLCHAIN)/lib/crt1.o
+	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libcurl.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
+	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lSceImeDialog -lpthread $(TOOLCHAIN)/lib/crt1.o
 
 # PkgTool.Core Linux hanya dipakai untuk sfo_* (tanpa kripto); invariant
 # mode diperlukan karena ICU tidak ditemukan di sebagian distro.
@@ -80,6 +80,7 @@ check-toolchain:
 check-deps:
 	@test -f "$(ARIA2_PREFIX)/lib/libaria2.a" || { echo "ERROR: libaria2 belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
 	@test -f "$(SYSROOT)/lib/libssl.a" || { echo "ERROR: sysroot deps belum ada. Jalankan: bash scripts/build-aria2.sh all"; exit 1; }
+	@test -f "$(SYSROOT)/lib/libcurl.a" || { echo "ERROR: libcurl.a belum ada. Jalankan: bash scripts/build-aria2.sh curl"; exit 1; }
 	@test -f "/etc/ssl/certs/ca-certificates.crt" || { echo "ERROR: CA bundle host tidak ada (pasang ca-certificates)."; exit 1; }
 	@test -f "resources/fonts/Gontserrat-Regular.ttf" || { echo "ERROR: font UI tidak ada di resources/fonts/."; exit 1; }
 

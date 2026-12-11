@@ -62,6 +62,14 @@ aria2 jalan di thread sendiri (shutdown bersih via Options). Unit test
 modul host: `make -C tests/host run`. Navigasi: **L1/R1** pindah tab,
 **Options** keluar.
 
+**Fase 3 — unduhan manual pertama:** tab Settings → **Cross** membuka
+keyboard untuk Debug URL (atau isi `"debug": {"debug_url": "..."}` di
+`config.json` via FTP). Tab Queue → **Triangle** menambahkannya sebagai
+job: resolver memeriksa link (HEAD/Range), aria2 mengunduh ke
+`/data/Litch/downloads`, progres tampil di Queue, **Cross** =
+pause/resume job terpilih, **Square** = batal. Selesai → magic `.pkg`
+terverifikasi sebelum status `complete`.
+
 ## Struktur proyek
 
 ```

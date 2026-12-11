@@ -1,0 +1,252 @@
+#include "download/http_fetcher.h"
+
+#include <mutex>
+
+#include <curl/curl.h>
+
+namespace litch::download {
+namespace {
+
+const char* kUserAgent =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+struct BodySink {
+    std::string* body;
+    size_t cap;
+    bool discard;
+};
+
+size_t WriteCb(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    BodySink* sink = static_cast<BodySink*>(userdata);
+    size_t total = size * nmemb;
+    if (sink->discard) return total;
+    if (sink->body->size() + total > sink->cap) return 0;  // CURLE_WRITE_ERROR
+    sink->body->append(static_cast<char*>(ptr), total);
+    return total;
+}
+
+struct HeaderSink {
+    std::string filename;
+    long long length = -1;
+    long long rangeTotal = -1;
+    std::string contentType;
+};
+
+bool StartsWithCI(const std::string& s, const char* prefix) {
+    size_t n = strlen(prefix);
+    if (s.size() < n) return false;
+    for (size_t i = 0; i < n; ++i) {
+        char a = s[i], b = prefix[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
+std::string ParseDispositionFilename(const std::string& v) {
+    size_t pos = v.find("filename=");
+    if (pos == std::string::npos) return "";
+    pos += 9;
+    while (pos < v.size() && v[pos] == ' ') ++pos;
+    if (pos < v.size() && v[pos] == '"') {
+        size_t end = v.find('"', pos + 1);
+        if (end == std::string::npos) return "";
+        return v.substr(pos + 1, end - pos - 1);
+    }
+    size_t end = v.find(';', pos);
+    std::string name = v.substr(pos, end == std::string::npos ? end : end - pos);
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    return name;
+}
+
+size_t HeaderCb(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    HeaderSink* hs = static_cast<HeaderSink*>(userdata);
+    std::string line(static_cast<char*>(ptr), size * nmemb);
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    if (StartsWithCI(line, "content-disposition:")) {
+        hs->filename = ParseDispositionFilename(line);
+    } else if (StartsWithCI(line, "content-length:")) {
+        hs->length = strtoll(line.c_str() + 15, nullptr, 10);
+    } else if (StartsWithCI(line, "content-range:")) {
+        const char* slash = strrchr(line.c_str(), '/');
+        if (slash) hs->rangeTotal = strtoll(slash + 1, nullptr, 10);
+    } else if (StartsWithCI(line, "content-type:")) {
+        std::string ct = line.substr(14);
+        size_t b = ct.find_first_not_of(" \t");
+        hs->contentType = b == std::string::npos ? "" : ct.substr(b);
+    }
+    return size * nmemb;
+}
+
+std::string TranslateError(CURLcode code, long httpCode) {
+    switch (code) {
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_RESOLVE_PROXY:
+            return "DNS gagal: hostname tidak bisa di-resolve";
+        case CURLE_COULDNT_CONNECT:
+            return "Gagal terhubung ke server";
+        case CURLE_OPERATION_TIMEDOUT:
+            return "Timeout: server tidak merespons tepat waktu";
+        case CURLE_SSL_CONNECT_ERROR:
+            return "Handshake TLS gagal";
+        case CURLE_PEER_FAILED_VERIFICATION:
+            return "Verifikasi sertifikat TLS gagal (cek tanggal/jam PS4)";
+        case CURLE_GOT_NOTHING:
+            return "Server menutup koneksi tanpa respons";
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+            return "Koneksi terputus saat transfer";
+        case CURLE_TOO_MANY_REDIRECTS:
+            return "Redirect berlebih dari server";
+        case CURLE_WRITE_ERROR:
+            return "Respons server terlalu besar";
+        case CURLE_URL_MALFORMAT:
+            return "URL tidak valid";
+        case CURLE_OK:
+            break;
+        default:
+            break;
+    }
+    if (httpCode == 401 || httpCode == 403) return "Server menolak akses (HTTP " +
+                                                  std::to_string(httpCode) + ")";
+    if (httpCode == 404) return "File tidak ditemukan di server (HTTP 404)";
+    if (httpCode == 429) return "Rate limit dari server (HTTP 429), coba lagi nanti";
+    if (httpCode >= 500) return "Error server (HTTP " + std::to_string(httpCode) + ")";
+    if (httpCode >= 400) return "HTTP error " + std::to_string(httpCode);
+    return std::string("Error HTTP: ") + curl_easy_strerror(code);
+}
+
+void EnsureGlobalInit() {
+    static std::once_flag once;
+    std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
+}
+
+enum class Method { Get, PostForm, Head, RangeGet };
+
+FetchResult Perform(void* share, const std::string& caCertPath, const std::string& url,
+                    Method method, const std::string& postBody,
+                    const std::vector<std::string>& headers, int timeoutSec,
+                    size_t maxBodyBytes) {
+    EnsureGlobalInit();
+    FetchResult out;
+    CURL* c = curl_easy_init();
+    if (!c) {
+        out.error = "Inisialisasi HTTP gagal";
+        return out;
+    }
+    BodySink sink{&out.body, maxBodyBytes, method == Method::Head || method == Method::RangeGet};
+    HeaderSink hsink;
+    char errbuf[CURL_ERROR_SIZE] = {0};
+
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, (long)timeoutSec);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, timeoutSec < 15L ? (long)timeoutSec : 15L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    if (!caCertPath.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath.c_str());
+    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, WriteCb);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &hsink);
+    curl_easy_setopt(c, CURLOPT_COOKIEFILE, "");
+    if (share) curl_easy_setopt(c, CURLOPT_SHARE, static_cast<CURLSH*>(share));
+
+    struct curl_slist* hlist = nullptr;
+    for (const auto& h : headers) hlist = curl_slist_append(hlist, h.c_str());
+    if (method == Method::PostForm) {
+        curl_easy_setopt(c, CURLOPT_POST, 1L);
+        curl_easy_setopt(c, CURLOPT_POSTFIELDS, postBody.c_str());
+        curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)postBody.size());
+    } else if (method == Method::Head) {
+        curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
+    } else if (method == Method::RangeGet) {
+        hlist = curl_slist_append(hlist, "Range: bytes=0-0");
+    }
+    if (hlist) curl_easy_setopt(c, CURLOPT_HTTPHEADER, hlist);
+
+    CURLcode rc = curl_easy_perform(c);
+    long http = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+    char* eff = nullptr;
+    curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &eff);
+    out.httpCode = http;
+    out.finalUrl = eff ? eff : url;
+    out.headerFilename = hsink.filename;
+    out.headerLength = hsink.length;
+    out.rangeTotal = hsink.rangeTotal;
+    out.contentType = hsink.contentType;
+    bool httpOk = (http >= 200 && http < 300) || http == 206;
+    out.ok = (rc == CURLE_OK && httpOk);
+    if (!out.ok) {
+        out.error = TranslateError(rc, http);
+    }
+    if (hlist) curl_slist_free_all(hlist);
+    curl_easy_cleanup(c);
+    return out;
+}
+
+}  // namespace
+
+HttpFetcher::HttpFetcher(const std::string& caCertPath) : caCertPath_(caCertPath) {
+    EnsureGlobalInit();
+    share_ = curl_share_init();
+    if (share_) curl_share_setopt(share_, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+}
+
+HttpFetcher::~HttpFetcher() {
+    if (share_) curl_share_cleanup(static_cast<CURLSH*>(share_));
+}
+
+FetchResult HttpFetcher::Get(const std::string& url, const std::vector<std::string>& headers,
+                             int timeoutSec, size_t maxBodyBytes) {
+    return Perform(share_, caCertPath_, url, Method::Get, "", headers, timeoutSec, maxBodyBytes);
+}
+
+FetchResult HttpFetcher::PostForm(const std::string& url, const std::string& formBody,
+                                  const std::vector<std::string>& headers, int timeoutSec) {
+    return Perform(share_, caCertPath_, url, Method::PostForm, formBody, headers, timeoutSec,
+                   8u << 20);
+}
+
+PreflightResult HttpFetcher::Preflight(const std::string& url,
+                                       const std::vector<std::string>& headers) {
+    PreflightResult out;
+    FetchResult head = Perform(share_, caCertPath_, url, Method::Head, "", headers, 20, 0);
+    std::string filename = head.headerFilename;
+    long long size = head.rangeTotal >= 0 ? head.rangeTotal : head.headerLength;
+    std::string finalUrl = head.finalUrl;
+    std::string contentType = head.contentType;
+    bool headUsable = head.ok && (!filename.empty() || size >= 0);
+    if (!headUsable) {
+        FetchResult range = Perform(share_, caCertPath_, url, Method::RangeGet, "", headers, 20, 0);
+        if (range.ok) {
+            if (filename.empty()) filename = range.headerFilename;
+            if (range.rangeTotal >= 0) size = range.rangeTotal;
+            else if (size < 0) size = range.headerLength;
+            finalUrl = range.finalUrl;
+            contentType = range.contentType;
+            out.ok = true;
+        } else {
+            out.error = range.error.empty() ? head.error : range.error;
+            out.finalUrl = finalUrl;
+            return out;
+        }
+    } else {
+        out.ok = true;
+    }
+    out.filename = filename;
+    out.size = size;
+    out.finalUrl = finalUrl;
+    out.contentType = contentType;
+    return out;
+}
+
+}  // namespace litch::download

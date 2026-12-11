@@ -15,6 +15,7 @@ struct Settings {
     std::string download_dir;  // kosong = default paths::DownloadsDir()
     bool auto_install = true;
     bool delete_pkg_after_install = false;
+    std::string debug_url;  // URL uji Fase 3 (config "debug.debug_url", bukan skema utama)
 };
 
 // Baca config dari path. File tidak ada -> buat file default (atomik) dan

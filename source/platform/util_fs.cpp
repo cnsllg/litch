@@ -72,6 +72,25 @@ long long FileSize(const std::string& path) {
     return sz;
 }
 
+std::string SanitizeFilename(const std::string& input) {
+    size_t slash = input.find_last_of("/\\");
+    std::string name = slash == std::string::npos ? input : input.substr(slash + 1);
+    std::string out;
+    for (char c : name) {
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == ' ';
+        out += ok ? c : '_';
+    }
+    size_t start = 0;
+    while (start < out.size() && (out[start] == ' ' || out[start] == '.')) ++start;
+    size_t end = out.size();
+    while (end > start && out[end - 1] == ' ') --end;
+    out = out.substr(start, end - start);
+    if (out.empty()) return "download";
+    if (out.size() > 128) out.resize(128);
+    return out;
+}
+
 long long FreeSpaceBytes(const std::string& dir) {
     struct statvfs vfs;
     if (statvfs(dir.c_str(), &vfs) != 0) return -1;

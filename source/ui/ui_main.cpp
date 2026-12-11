@@ -13,11 +13,14 @@ namespace {
 
 const Color kBg{0x14, 0x1B, 0x2A};
 const Color kPanel{0x0E, 0x13, 0x20};
+const Color kRowSel{0x1E, 0x2A, 0x3D};
+const Color kBarBg{0x3A, 0x4A, 0x5F};
 const Color kText{0xEC, 0xF2, 0xF5};
 const Color kDim{0x9A, 0xA6, 0xB3};
 const Color kAccent{0x2E, 0xCC, 0x71};
 const Color kWarn{0xE8, 0xC8, 0x3A};
 const Color kBad{0xE0, 0x3B, 0x3B};
+const Color kInfo{0x2E, 0x86, 0xDE};
 const Color kTabSel{0x1E, 0x3A, 0x2A};
 
 std::string FormatBytes(long long bytes) {
@@ -33,14 +36,58 @@ std::string FormatBytes(long long bytes) {
     return buf;
 }
 
+std::string FormatSpeed(int bytesPerSec) { return FormatBytes(bytesPerSec) + "/s"; }
+
+std::string FormatPercent(int64_t done, int64_t total) {
+    if (total <= 0) return "--%";
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%.1f%%", 100.0 * (double)done / (double)total);
+    return buf;
+}
+
 std::string YesNo(bool v) { return v ? "Yes" : "No"; }
+
+std::string TruncateToWidth(Renderer& r, const std::string& text, int pixelSize, int maxWidth) {
+    if (r.TextWidth(text, pixelSize) <= maxWidth) return text;
+    std::string out = text;
+    while (out.size() > 4 && r.TextWidth(out + "...", pixelSize) > maxWidth) {
+        out.pop_back();
+    }
+    return out + "...";
+}
+
+Color StatusColor(const std::string& status) {
+    if (status == "complete") return kAccent;
+    if (status == "error" || status == "failed_verify") return kBad;
+    if (status == "paused") return kWarn;
+    if (status == "waiting") return kInfo;
+    return kAccent;  // active
+}
 
 }  // namespace
 
-bool Ui::HandleInput(const platform::Pad& pad) {
+UiActions Ui::HandleInput(const platform::Pad& pad) {
+    UiActions a;
     if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) tab_ = (tab_ + 2) % 3;
     if (pad.IsPressed(ORBIS_PAD_BUTTON_R1)) tab_ = (tab_ + 1) % 3;
-    return pad.IsPressed(ORBIS_PAD_BUTTON_OPTIONS);
+    if (pad.IsPressed(ORBIS_PAD_BUTTON_OPTIONS)) a.exit = true;
+    if (tab_ == 0) {
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP)) --selected_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN)) ++selected_;
+        if (selected_ < 0) selected_ = 0;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            a.toggleSelected = true;
+            a.selectedIndex = selected_;
+        }
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_SQUARE)) {
+            a.cancelSelected = true;
+            a.selectedIndex = selected_;
+        }
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_TRIANGLE)) a.addDebugUrl = true;
+    } else if (tab_ == 1) {
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) a.editDebugUrl = true;
+    }
+    return a;
 }
 
 void Ui::Draw(const UiModel& model) {
@@ -66,20 +113,59 @@ void Ui::Draw(const UiModel& model) {
     }
 
     const app::Settings* s = model.settings;
+
     if (tab_ == 0) {
         renderer_.DrawText(40, 130, 36, kText, "Downloads");
-        char line[256];
-        snprintf(line, sizeof(line), "Jobs: %zu", model.jobCount);
-        renderer_.DrawText(40, 210, 30, kText, line);
-        if (model.jobCount == 0) {
-            renderer_.DrawText(40, 280, 30, kText, "No downloads yet.");
-            renderer_.DrawText(40, 330, 26, kDim,
-                               "(Fase 3: kirim link dari Telegram untuk mulai)");
+        int contentY = 190;
+        if (model.resolving) {
+            renderer_.DrawText(40, contentY, 28, kWarn, "Resolving URL...");
+            int w = (int)((model.frame * 12) % 1200);
+            renderer_.FillRect(40, contentY + 40, 1200, 14, kBarBg);
+            renderer_.FillRect(40, contentY + 40, w, 14, kWarn);
+            contentY += 90;
+        }
+        if (!model.lastError.empty()) {
+            renderer_.DrawText(40, contentY, 26, kBad,
+                               TruncateToWidth(renderer_, model.lastError, 26, 1800));
+            contentY += 44;
+        }
+        if (model.jobs.empty()) {
+            renderer_.DrawText(40, contentY, 30, kText, "No downloads yet.");
+            renderer_.DrawText(40, contentY + 50, 26, kDim,
+                               "Triangle: tambah dari Debug URL (atur di Settings)");
+            contentY += 130;
+        } else {
+            if (selected_ >= (int)model.jobs.size()) selected_ = (int)model.jobs.size() - 1;
+            if (selected_ < 0) selected_ = 0;
+            const int kMaxRows = 7;
+            int start = selected_ > 3 ? selected_ - 3 : 0;
+            if (start + kMaxRows > (int)model.jobs.size())
+                start = (int)model.jobs.size() > kMaxRows ? (int)model.jobs.size() - kMaxRows : 0;
+            int y = contentY;
+            for (int idx = start; idx < (int)model.jobs.size() && idx < start + kMaxRows; ++idx) {
+                const UiJob& j = model.jobs[idx];
+                if (idx == selected_) renderer_.FillRect(24, y - 10, 1872, 104, kRowSel);
+                std::string name = TruncateToWidth(renderer_, j.filename, 30, 1250);
+                renderer_.DrawText(40, y, 30, kText, name);
+                char info[256];
+                snprintf(info, sizeof(info), "%s  %s  %s", j.statusText.c_str(),
+                         FormatPercent(j.done, j.total).c_str(),
+                         FormatSpeed(j.speed).c_str());
+                renderer_.DrawText(1450, y + 2, 26, kDim, info);
+                double frac = j.total > 0 ? (double)j.done / (double)j.total : 0;
+                if (frac < 0) frac = 0;
+                if (frac > 1) frac = 1;
+                renderer_.FillRect(40, y + 52, 1840, 16, kBarBg);
+                renderer_.FillRect(40, y + 52, (int)(1840 * frac), 16, StatusColor(j.statusText));
+                y += 110;
+            }
+            contentY = y + 10;
         }
         std::string dir = s && !s->download_dir.empty() ? s->download_dir
                                                        : paths::DownloadsDir();
-        renderer_.DrawText(40, 420, 28, kText, "Download dir: " + dir);
-        renderer_.DrawText(40, 470, 28, kText, "Free space: " + FormatBytes(model.freeBytes));
+        renderer_.DrawText(40, contentY, 28, kText, "Download dir: " + dir);
+        renderer_.DrawText(40, contentY + 50, 28, kText,
+                           "Free space: " + FormatBytes(model.freeBytes));
     } else if (tab_ == 1) {
         renderer_.DrawText(40, 130, 36, kText, "Settings");
         if (s) {
@@ -103,8 +189,12 @@ void Ui::Draw(const UiModel& model) {
             row("Delete pkg after install: " + YesNo(s->delete_pkg_after_install));
             row("Download dir: " + (s->download_dir.empty() ? paths::DownloadsDir()
                                                             : s->download_dir));
+            std::string dbg = s->debug_url.empty()
+                                  ? std::string("(not set)")
+                                  : TruncateToWidth(renderer_, s->debug_url, 30, 1000);
+            row("Debug URL: " + dbg);
             renderer_.DrawText(40, y + 16, 26, kDim,
-                               "(Edit via config.json di FTP/USB untuk sekarang; form layar di Fase 8)");
+                               "(Cross: edit Debug URL via keyboard lalu langsung unduh)");
         }
     } else {
         renderer_.DrawText(40, 130, 36, kText, "Log");
@@ -119,9 +209,12 @@ void Ui::Draw(const UiModel& model) {
         }
     }
 
-    // Footer
+    // Footer per tab
     renderer_.FillRect(0, 1010, 1920, 3, kDim);
-    renderer_.DrawText(40, 1026, 26, kDim, "L1/R1: tab    Options: exit");
+    const char* footer = "L1/R1 tab | Options exit";
+    if (tab_ == 0) footer = "L1/R1 tab | X pause/resume | Square cancel | Triangle add | Options exit";
+    if (tab_ == 1) footer = "L1/R1 tab | X edit Debug URL | Options exit";
+    renderer_.DrawText(40, 1026, 24, kDim, footer);
 }
 
 }  // namespace litch::ui

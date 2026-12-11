@@ -186,6 +186,23 @@ b_openssl() {
     cd - >/dev/null
 }
 
+b_curl() {  # libcurl statis untuk http_fetcher (Fase 3): HTTP(S) saja, OpenSSL kita
+    unpack curl-8.12.1.tar.gz curl-8.12.1
+    cmake_dep curl "$SRC/curl-8.12.1" \
+        -DPS4_CC_WRAPPER="$BIN_DIR/ps4-cc" -DPS4_CXX_WRAPPER="$BIN_DIR/ps4-c++" \
+        -DCURL_USE_OPENSSL=ON -DCURL_USE_GNUTLS=OFF \
+        -DOPENSSL_ROOT_DIR="$SYSROOT" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+        -DBUILD_STATIC_LIBS=ON \
+        -DCURL_DISABLE_TESTS=ON -DBUILD_TESTING=OFF \
+        -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON \
+        -DCURL_DISABLE_IDN=ON -DUSE_LIBIDN2=OFF \
+        -DCURL_USE_LIBSSH2=OFF -DUSE_LIBSSH2=OFF \
+        -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
+        -DUSE_NGHTTP2=OFF -DCURL_USE_LIBPSL=OFF \
+        -DENABLE_UNICODE=OFF -DHAVE_STROPTS_H=OFF
+    [ -f "$SYSROOT/lib/libcurl.a" ] || { echo "libcurl.a tidak terpasang di sysroot"; return 1; }
+}
+
 # --- aria2 ---------------------------------------------------------------------
 COMMON_OPTS=(--enable-libaria2 --disable-shared --enable-static --disable-nls --disable-rpath
     --enable-ssl --enable-bittorrent --enable-metalink --disable-websocket
@@ -285,11 +302,14 @@ make_wrappers
 case "${1:-all}" in
     deps)  run_logged "$LOGS/zlib.log" b_zlib
            run_logged "$LOGS/expat.log" b_expat
-           run_logged "$LOGS/openssl.log" b_openssl ;;
+           run_logged "$LOGS/openssl.log" b_openssl
+           run_logged "$LOGS/curl.log" b_curl ;;
     aria2) run_logged "$LOGS/aria2.log" b_aria2 ;;
+    curl)  run_logged "$LOGS/curl.log" b_curl ;;
     all)   run_logged "$LOGS/zlib.log" b_zlib
            run_logged "$LOGS/expat.log" b_expat
            run_logged "$LOGS/openssl.log" b_openssl
+           run_logged "$LOGS/curl.log" b_curl
            run_logged "$LOGS/aria2.log" b_aria2 ;;
     *) echo "usage: $0 [deps|aria2|all]" >&2; exit 2 ;;
 esac

@@ -9,6 +9,7 @@
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "app/settings.h"
+#include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
 
@@ -81,6 +82,7 @@ int main() {
     s1.download_dir = root + "/downloads";
     s1.auto_install = false;
     s1.delete_pkg_after_install = true;
+    s1.debug_url = "https://example.com/x.pkg";
     CHECK(litch::app::SaveSettings(s1, cfg));
     auto s2 = litch::app::LoadSettings(cfg);
     CHECK(s2.bot_token == s1.bot_token);
@@ -88,6 +90,31 @@ int main() {
     CHECK(s2.pixeldrain_api_key == "pixkey-secret");
     CHECK(s2.max_concurrent == 2 && s2.split == 4);
     CHECK(!s2.auto_install && s2.delete_pkg_after_install);
+    CHECK(s2.debug_url == "https://example.com/x.pkg");
+
+    // SanitizeFilename (Fase 3)
+    CHECK(litch::util::SanitizeFilename("https://x.com/a/b/Game.pkg") == "Game.pkg");
+    CHECK(litch::util::SanitizeFilename("../evil/pkg file?.pkg") == "pkg file_.pkg");
+    CHECK(litch::util::SanitizeFilename("") == "download");
+    CHECK(litch::util::SanitizeFilename("..hidden") == "hidden");
+    CHECK(litch::util::SanitizeFilename("a/b/") == "download");
+
+    // pkg_verify: magic CNT + ukuran minimum
+    {
+        std::string fakePkg = root + "/fake.pkg";
+        std::string body(5000, '\0');
+        body[0] = '\x7f';
+        body[1] = 'C';
+        body[2] = 'N';
+        body[3] = 'T';
+        CHECK(litch::util::WriteFileAtomic(fakePkg, body));
+        std::string err;
+        CHECK(litch::installer::VerifyPkgFile(fakePkg, &err));
+        CHECK(litch::util::WriteFileAtomic(fakePkg, "<html>not a pkg</html>"));
+        CHECK(!litch::installer::VerifyPkgFile(fakePkg, &err));
+        CHECK(!err.empty());
+        CHECK(!litch::installer::VerifyPkgFile(root + "/missing.pkg", &err));
+    }
 
     // settings: JSON rusak -> default, file tidak ditimpa
     CHECK(litch::util::WriteFileAtomic(cfg, "{bukan json"));

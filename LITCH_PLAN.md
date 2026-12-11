@@ -696,15 +696,23 @@ disk setelah proses mati + unit test host (save/load).
 
 **Goal:** ujung-ke-ujung pertama: URL → file di HDD dengan progres di layar.
 
-- [ ] `download/http_fetcher`: GET/POST form/HEAD, cookie jar per sesi resolver,
+- [x] `download/http_fetcher`: GET/POST form/HEAD, cookie jar per sesi resolver,
       redirect, UA browser modern, timeout wajar, error diterjemahkan ke string manusiawi.
-- [ ] `resolver/direct_link`: URL `.pkg` langsung + preflight nama/ukuran.
-- [ ] `aria2_engine` produksi (dari kode spike, dibersihkan) + `download_manager` dasar (1 job):
+      *(Libcurl 8.12.1 statis dibangun ke sysroot; cookie via share handle.)*
+- [x] `resolver/direct_link`: URL `.pkg` langsung + preflight nama/ukuran.
+      *(HEAD dulu, fallback GET Range 0-0; nama dari Content-Disposition.)*
+- [x] `aria2_engine` produksi (dari kode spike, dibersihkan) + `download_manager` dasar (1 job):
       Add dari UI (kolom URL debug sementara di Settings) → snapshot ke Queue.
-- [ ] Verifikasi nama file hasil (sanitasi) & file `.aria2` ada selama berjalan.
+      *(Resolve di worker thread; IME asli untuk Debug URL; job tercatat di job_db.)*
+- [x] Verifikasi nama file hasil (sanitasi) & file `.aria2` ada selama berjalan.
+      *(Sanitasi di util_fs + host test; `.aria2` hadir selama unduh aktif.)*
 
 **Deliverable:** unduh satu file `.pkg` direct dari layar Litch sampai tuntas.
 **Exit criteria:** file hasil identik (cek ukuran + magic header via `pkg_verify` kasar).
+
+**Status Fase 3:** kode + build PS4 + host test (57 checks) selesai; verifikasi
+unduh dari layar di konsol menunggu pemilik proyek — paket ter-deploy ke
+`/data/pkg/Litch.pkg` via FTP.
 
 ### Fase 4 — Antrean, pause/resume, persistensi job & re-resolve
 

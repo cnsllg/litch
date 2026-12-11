@@ -10,7 +10,8 @@ SRCS   := test_main.cpp \
           ../../source/app/job_db.cpp \
           ../../source/app/logger.cpp \
           ../../source/storage/paths.cpp \
-          ../../source/platform/util_fs.cpp
+          ../../source/platform/util_fs.cpp \
+          ../../source/installer/pkg_verify.cpp
 OBJS   := $(patsubst ../../source/%.cpp,$(BUILD)/%.o,$(filter ../../source/%.cpp,$(SRCS))) \
           $(BUILD)/test_main.o
 CJSON_O := $(BUILD)/cJSON.o

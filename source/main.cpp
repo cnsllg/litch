@@ -1,16 +1,20 @@
-// Litch — aplikasi utama (Fase 2: kerangka).
+// Litch — aplikasi utama (Fase 3: unduhan manual pertama).
 //
 // Urutan hidup: paths/dirs -> logger -> settings -> job_db -> jaringan
 // (SceNetInit) -> aria2 engine (thread) -> renderer/pad/UI loop ->
 // shutdown berurutan: engine shutdown(force) (control file ter-flush),
-// lalu log terakhir. Download nyata via Telegram datang di Fase 3+.
+// lalu log terakhir.
 #include <stdio.h>
 #include <string.h>
+
+#include <string>
+#include <vector>
 
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "app/settings.h"
 #include "download/download_manager.h"
+#include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
 #include "platform/util_fs.h"
@@ -22,6 +26,13 @@ namespace {
 
 const char* kCaCertPath = "/app0/assets/cacert.pem";
 const char* kFontPath = "/app0/assets/fonts/Gontserrat-Regular.ttf";
+
+std::string Trim(const std::string& s) {
+    size_t b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return "";
+    size_t e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
 
 }  // namespace
 
@@ -39,7 +50,7 @@ int main() {
         printf("Litch: gagal membuka log: %s\n", litch::paths::AppLogPath().c_str());
         return -1;
     }
-    log.Info("=== Litch starting (Fase 2 skeleton) ===");
+    log.Info("=== Litch starting (Fase 3) ===");
 
     litch::app::Settings settings = litch::app::LoadSettings(litch::paths::ConfigPath());
     log.SetSecret(settings.bot_token);
@@ -55,11 +66,11 @@ int main() {
     log.Info("jobs terdaftar: %zu", jobDb.Jobs().size());
 
     if (!litch::platform::NetInit()) {
-        log.Error("init jaringan gagal — unduhan tidak akan berjalan (Fase 3+)");
+        log.Error("init jaringan gagal — unduhan tidak akan berjalan");
     }
 
     litch::download::DownloadManager downloads;
-    bool engineOk = downloads.Start(settings, kCaCertPath, litch::paths::Aria2LogPath());
+    bool engineOk = downloads.Start(settings, kCaCertPath, litch::paths::Aria2LogPath(), jobDb);
     if (!engineOk) {
         log.Error("aria2 engine gagal start");
     }
@@ -80,7 +91,6 @@ int main() {
     for (int i = 0; i < 100; ++i) {  // tunggu engine ready maks ~5 dtk
         snap = downloads.Snapshot();
         if (snap.ready || snap.failed) break;
-        // (loop sibuk singkat; platform pad belum di-poll di fase ini)
         for (volatile int spin = 0; spin < 100000; ++spin) {
         }
     }
@@ -89,16 +99,70 @@ int main() {
     litch::ui::Ui ui(renderer);
     for (uint64_t frame = 0;; ++frame) {
         pad.Poll();
-        if (ui.HandleInput(pad)) break;
+        litch::ui::UiActions actions = ui.HandleInput(pad);
+        if (actions.exit) break;
+
+        std::vector<litch::download::JobView> views = downloads.Jobs();
+
+        if (actions.editDebugUrl) {
+            char buf[1024];
+            strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
+            buf[sizeof(buf) - 1] = '\0';
+            if (litch::platform::ShowTextInput("URL unduhan (.pkg)", buf, sizeof(buf))) {
+                settings.debug_url = Trim(buf);
+                if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
+                    log.Info("debug_url disimpan ke config");
+                }
+                if (!settings.debug_url.empty()) {
+                    if (downloads.AddUrl(settings.debug_url)) {
+                        log.Info("resolve dimulai: %s", settings.debug_url.c_str());
+                    }
+                }
+            }
+        }
+        if (actions.addDebugUrl) {
+            if (settings.debug_url.empty()) {
+                log.Warn("debug URL belum diisi (tab Settings, tekan Cross)");
+            } else if (downloads.AddUrl(settings.debug_url)) {
+                log.Info("resolve dimulai: %s", settings.debug_url.c_str());
+            }
+        }
+        if (actions.toggleSelected && actions.selectedIndex >= 0 &&
+            actions.selectedIndex < (int)views.size()) {
+            const auto& v = views[actions.selectedIndex];
+            if (v.statusText == "paused") {
+                downloads.ResumeJob(v.id);
+            } else {
+                downloads.PauseJob(v.id);
+            }
+        }
+        if (actions.cancelSelected && actions.selectedIndex >= 0 &&
+            actions.selectedIndex < (int)views.size()) {
+            const std::string id = views[actions.selectedIndex].id;
+            downloads.CancelJob(id);
+            log.Info("job dibatalkan: %s", id.c_str());
+        }
 
         litch::download::EngineSnapshot es = downloads.Snapshot();
         litch::ui::UiModel model;
         model.settings = &settings;
+        for (const auto& v : views) {
+            litch::ui::UiJob uj;
+            uj.id = v.id;
+            uj.filename = v.filename;
+            uj.statusText = v.statusText;
+            uj.done = v.done;
+            uj.total = v.total;
+            uj.speed = v.speed;
+            model.jobs.push_back(uj);
+        }
         model.logLines = log.LastLines(22);
         model.freeBytes = litch::util::FreeSpaceBytes(litch::paths::DataRoot());
         model.engineReady = es.ready;
         model.engineFailed = es.failed;
-        model.jobCount = jobDb.Jobs().size();
+        model.resolving = downloads.IsResolving();
+        model.lastError = downloads.LastError();
+        model.frame = frame;
         ui.Draw(model);
         renderer.Present(frame);
     }

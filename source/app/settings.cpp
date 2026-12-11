@@ -62,6 +62,8 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
     cJSON_AddBoolToObject(download, "auto_install", settings.auto_install);
     cJSON_AddBoolToObject(download, "delete_pkg_after_install",
                           settings.delete_pkg_after_install);
+    cJSON* debug = cJSON_AddObjectToObject(root, "debug");
+    cJSON_AddStringToObject(debug, "debug_url", settings.debug_url.c_str());
 
     char* text = cJSON_Print(root);
     bool ok = false;
@@ -103,6 +105,8 @@ Settings LoadSettings(const std::string& configPath) {
     s.auto_install = GetBool(download, "auto_install", s.auto_install);
     s.delete_pkg_after_install =
         GetBool(download, "delete_pkg_after_install", s.delete_pkg_after_install);
+    cJSON* debug = cJSON_GetObjectItemCaseSensitive(root, "debug");
+    s.debug_url = GetStr(debug, "debug_url", s.debug_url);
     if (s.max_concurrent < 1) s.max_concurrent = 1;
     if (s.split < 1) s.split = 1;
     cJSON_Delete(root);

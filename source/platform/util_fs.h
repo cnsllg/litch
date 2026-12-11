@@ -22,4 +22,8 @@ long long FileSize(const std::string& path);
 // Ruang kosong (bytes) di filesystem containing dir; -1 bila gagal.
 long long FreeSpaceBytes(const std::string& dir);
 
+// Sanitasi nama file dari server/host: basename saja, karakter di luar
+// [A-Za-z0-9._\- ] -> '_', tanpa titik/spasi di depan. Kosong -> "download".
+std::string SanitizeFilename(const std::string& input);
+
 }  // namespace litch::util

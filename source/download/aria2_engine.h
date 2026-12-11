@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Wrapper libaria2 (pola thread dm.cpp OrbisWeb, Spike S1):
 // thread sendiri menjalankan aria2::run(RUN_ONCE); thread lain hanya
@@ -18,6 +20,18 @@ struct EngineSnapshot {
     int stopped = 0;
 };
 
+struct JobSnapshot {
+    std::string jobId;
+    uint64_t gid = 0;
+    int status = -1;  // aria2::DownloadStatus
+    int64_t done = 0;
+    int64_t total = 0;
+    int speed = 0;
+    int connections = 0;
+    int error = 0;
+    std::string path;
+};
+
 class Aria2Engine {
 public:
     Aria2Engine();
@@ -26,7 +40,16 @@ public:
     bool Start(const std::string& downloadDir, const std::string& caCertPath,
                const std::string& logFilePath, int maxConcurrent, int split);
     void Stop();  // shutdown(force) + flush control file, lalu join thread
+
+    bool AddJob(const std::string& jobId, const std::string& uri,
+                const std::string& filename, const std::vector<std::string>& headers,
+                int splitOverride);
+    void PauseJob(uint64_t gid);
+    void ResumeJob(uint64_t gid);
+    void RemoveJob(uint64_t gid, bool deleteFiles);
+
     EngineSnapshot Snapshot() const;
+    std::vector<JobSnapshot> JobsSnapshot() const;
 
 private:
     struct Impl;

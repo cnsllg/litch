@@ -1,0 +1,64 @@
+#include <string>
+
+#include "platform/util_fs.h"
+#include "resolver/resolver.h"
+
+namespace litch::resolver {
+namespace {
+
+bool EndsWithPkg(const std::string& name) {
+    if (name.size() < 4) return false;
+    std::string tail = name.substr(name.size() - 4);
+    for (char& c : tail) {
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+    }
+    return tail == ".pkg";
+}
+
+std::string UrlBasename(const std::string& url) {
+    std::string u = url;
+    size_t cut = u.find_first_of("?#");
+    if (cut != std::string::npos) u = u.substr(0, cut);
+    size_t slash = u.find_last_of('/');
+    return slash == std::string::npos ? u : u.substr(slash + 1);
+}
+
+Result MakeError(const std::string& host, const std::string& message) {
+    Result r;
+    r.kind = Kind::Error;
+    r.host = host;
+    r.message = message;
+    return r;
+}
+
+}  // namespace
+
+Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
+                     const std::string& host) {
+    if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+        return MakeError(host, "URL harus diawali http:// atau https://");
+    }
+    download::PreflightResult pre = fetcher.Preflight(url);
+    if (!pre.ok) {
+        return MakeError(host, "Gagal memeriksa link: " + pre.error);
+    }
+    std::string name = util::SanitizeFilename(pre.filename);
+    if (pre.filename.empty()) {
+        name = util::SanitizeFilename(UrlBasename(url));
+    }
+    bool isPkg = EndsWithPkg(name);
+    bool isOctet = pre.contentType.find("octet-stream") != std::string::npos;
+    if (!isPkg && !isOctet) {
+        return MakeError(host, "Bukan file .pkg (" + name +
+                                   "). Fase 3 hanya menerima direct link .pkg");
+    }
+    Result r;
+    r.kind = Kind::Direct;
+    r.host = host;
+    r.url = pre.finalUrl.empty() ? url : pre.finalUrl;
+    r.filename = name;
+    r.size = pre.size;
+    return r;
+}
+
+}  // namespace litch::resolver

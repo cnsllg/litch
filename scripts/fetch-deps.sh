@@ -30,6 +30,8 @@ fetch_all_deps() {
         https://zlib.net/fossils/zlib-1.3.1.tar.gz
     fetch_dep expat-2.7.1.tar.xz 354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30 \
         https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
+    fetch_dep curl-8.12.1.tar.gz 7b40ea64947e0b440716a4d7f0b7aa56230a5341c8377d7b609649d4aea8dbcf \
+        https://curl.se/download/curl-8.12.1.tar.gz
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

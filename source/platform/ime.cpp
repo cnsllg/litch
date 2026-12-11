@@ -1,12 +1,99 @@
+#include <stdint.h>  // harus sebelum header orbis (rtc.h memakainya tanpa include)
+
 #include "platform/ime.h"
 
+#include <stdio.h>
+#include <string.h>
+
+#include <orbis/ImeDialog.h>
+#include <orbis/UserService.h>
+#include <orbis/libkernel.h>
+
 namespace litch::platform {
+namespace {
+
+void Utf8ToWide(const char* src, wchar_t* dst, size_t cap) {
+    size_t out = 0;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(src);
+    while (*p && out + 1 < cap) {
+        uint32_t cp = 0;
+        size_t len = 0;
+        if (*p < 0x80) { cp = *p; len = 1; }
+        else if ((*p & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) { cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F); len = 2; }
+        else if ((*p & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+            cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); len = 3;
+        } else { cp = '?'; len = 1; }
+        dst[out++] = (wchar_t)cp;
+        p += len;
+    }
+    dst[out] = L'\0';
+}
+
+void WideToUtf8(const wchar_t* src, char* dst, size_t cap) {
+    size_t out = 0;
+    for (size_t i = 0; src[i] && out + 4 < cap; ++i) {
+        uint32_t cp = (uint32_t)src[i];
+        if (cp < 0x80) {
+            dst[out++] = (char)cp;
+        } else if (cp < 0x800) {
+            dst[out++] = (char)(0xC0 | (cp >> 6));
+            dst[out++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            dst[out++] = (char)(0xE0 | (cp >> 12));
+            dst[out++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            dst[out++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    dst[out] = '\0';
+}
+
+}  // namespace
 
 bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
+    if (!buffer || bufferSize < 2) return false;
+
+    OrbisUserServiceInitializeParams uparam;
+    uparam.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+    if (sceUserServiceInitialize(&uparam) != 0) return false;
+    int32_t userId = -1;
+    if (sceUserServiceGetInitialUser(&userId) != 0) return false;
+
+    static wchar_t wideBuffer[512];
+    Utf8ToWide(buffer, wideBuffer, 512);
+
+    OrbisImeDialogSetting setting;
+    memset(&setting, 0, sizeof(setting));
+    setting.userId = (uint32_t)userId;
+    setting.type = ORBIS_TYPE_TYPE_URL;
+    setting.supportedLanguages =
+        (1ULL << ORBIS_IME_KEYBOARD_TYPE_ENGLISH_US) |
+        (1ULL << ORBIS_IME_KEYBOARD_TYPE_ENGLISH_GB);
+    setting.enterLabel = ORBIS_BUTTON_LABEL_GO;
+    setting.inputMethod = ORBIS__DEFAULT;
+    setting.maxTextLength = 511;
+    setting.inputTextBuffer = wideBuffer;
+    setting.horizontalAlignment = ORBIS_H_CENTER;
+    setting.verticalAlignment = ORBIS_V_CENTER;
+    setting.title = L"URL unduhan (.pkg)";
+
+    int32_t rc = sceImeDialogInit(&setting, nullptr);
+    if (rc != 0) {
+        printf("ime: sceImeDialogInit gagal (%d)\n", rc);
+        return false;
+    }
+    while (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) {
+        sceKernelUsleep(50000);
+    }
+    OrbisDialogResult result;
+    memset(&result, 0, sizeof(result));
+    int32_t grc = sceImeDialogGetResult(&result);
+    sceImeDialogTerm();
+    if (grc != 0 || result.endstatus != ORBIS_DIALOG_OK) {
+        return false;
+    }
+    WideToUtf8(wideBuffer, buffer, bufferSize);
     (void)title;
-    (void)buffer;
-    (void)bufferSize;
-    return false;  // TODO Fase 8: wrapper sceImeDialog
+    return true;
 }
 
 }  // namespace litch::platform
