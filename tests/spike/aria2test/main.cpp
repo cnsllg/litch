@@ -429,6 +429,18 @@ void* EngineMain(void*) {
     // di disk masih utuh: tanpa input-file tidak ada job restore yang
     // bisa memotong file sebelum keputusan selesai-di-disk dievaluasi.
 
+    // Ukuran file dibaca via fseek/ftello: st_size dari struct stat di TU
+    // ini terbukti salah offset di PS4 (yang terbaca nilai st_blocks —
+    // file lengkap 146900704 terbaca 287168 saat diagnostik).
+    auto file_size_of = [](const char* p) -> long long {
+        FILE* f = fopen(p, "rb");
+        if (!f) return -1;
+        if (fseeko(f, 0, SEEK_END) != 0) { fclose(f); return -2; }
+        long long sz = (long long)ftello(f);
+        fclose(f);
+        return sz;
+    };
+
     // Keputusan per slot: hasil restore (known) > file lengkap di disk
     // (job selesai dari sesi sebelumnya tidak diunduh ulang) > addUri baru.
     for (int i = 0; i < 2; ++i) {
@@ -436,14 +448,13 @@ void* EngineMain(void*) {
         snprintf(path, sizeof(path), "%s/%s", kDownloads, job_names[i]);
         char ctrl[560];
         snprintf(ctrl, sizeof(ctrl), "%s.aria2", path);
-        struct stat fst, cst;
-        bool fexists = stat(path, &fst) == 0;
-        bool cexists = stat(ctrl, &cst) == 0;
+        long long fsize = file_size_of(path);
+        bool cexists = false;
+        if (FILE* cf = fopen(ctrl, "rb")) { cexists = true; fclose(cf); }
         LogLine("startup slot%d known=%llu fileSize=%lld ctrl=%s", i,
-                (unsigned long long)known[i], fexists ? (long long)fst.st_size : -1LL,
-                cexists ? "yes" : "no");
+                (unsigned long long)known[i], fsize, cexists ? "yes" : "no");
         if (known[i] != 0) continue;
-        if (fexists && fst.st_size == kExpectedSize[i] && !cexists) {
+        if (fsize == kExpectedSize[i] && !cexists) {
             known[i] = ~0ULL;  // sentinel selesai-di-disk (tanpa gid aria2)
             std::lock_guard<std::mutex> lock(g_shared.m);
             g_shared.jobs[i].known = true;
