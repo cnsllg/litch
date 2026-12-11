@@ -1,0 +1,27 @@
+# Kredensial pengguna — tidak pernah boleh tercommit
+config.json
+config/config.json
+
+# Hasil build & dependensi lokal
+build/
+.cache/
+toolchain/build/
+*.pkg
+*.gp4
+eboot.bin
+pkg/
+
+# Artefak intermediate compiler
+*.elf
+*.oelf
+**/x64/
+
+# File hasil generate di resources (param.sfo dibuat Makefile di build/stage)
+resources/sce_sys/param.sfo
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

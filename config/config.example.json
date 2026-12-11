@@ -1,0 +1,40 @@
+{
+  "_comment": "Contoh konfigurasi — isi nilai sendiri. File asli (config.json) JANGAN dibagikan; token bot & api key bersifat rahasia. Bisa diimpor aplikasi dari USB atau diisi lewat Settings.",
+
+  "telegram": {
+    "bot_token": "123456789:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "allowed_chat_id": 0,
+    "_field_notes": {
+      "allowed_chat_id": "0 = belum pairing. Isi otomatis setelah user mengirim /pair <kode 6 digit> ke bot-nya dari aplikasi."
+    }
+  },
+
+  "hosts": {
+    "pixeldrain": {
+      "api_key": ""
+    },
+    "mediafire": {
+      "_note": "Tidak butuh key. File berpassword dikirim sebagai: <url>::<password>"
+    },
+    "vikingfile": {
+      "_note": "Umumnya butuh Turnstile di browser -> aplikasi membalas NeedsBrowser dan user menempel direct link."
+    }
+  },
+
+  "download": {
+    "max_concurrent": 3,
+    "split": 8,
+    "min_split_size_mb": 1,
+    "dir": "/data/Litch/downloads",
+    "auto_install": true,
+    "delete_pkg_after_install": false
+  },
+
+  "hosts_policy": {
+    "_note": "Host yang membatasi 1 koneksi (split dipaksa 1). Pola dari referensi resolver PS5.",
+    "single_connection_domains": [
+      "vikingfile.com",
+      "1fichier.com"
+    ]
+  }
+}

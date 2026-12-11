@@ -1,0 +1,7 @@
+{
+  "title": "Litch",
+  "title_id": "PKGD00001",
+  "content_id": "IV0000-PKGD00001_00-LITCH00000000000",
+  "version": "0.01",
+  "_note": "Placeholder Fase 0 (keputusan D4). Sumber kanonis untuk build OpenOrbis adalah toolchain/env.mk; file ini cerminannya. Skema final param.sjson mengikuti toolchain terpilih di Spike S1 (Fase 1). ID unik final ditetapkan sebelum packaging Fase 10."
+}
