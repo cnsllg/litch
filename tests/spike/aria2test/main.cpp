@@ -3,11 +3,11 @@
 // Tujuan: buktikan engine aria2 hasil scripts/build-aria2.sh dapat
 // mengunduh file >100 MB (split=8), pause/resume, dan resume setelah
 // aplikasi dimatikan paksa (jalur plan §9.3/§5.2: thread engine
-// RUN_ONCE + command queue + snapshot; save-session/input-file).
+// RUN_ONCE + command queue + snapshot; resume via file kontrol .aria2).
 //
 // Kontrol pad:
 //   Cross (X)  : pause/resume job yang sedang aktif (atau retry bila error)
-//   Options    : keluar bersih (aria2 shutdown + session tersimpan)
+//   Options    : keluar bersih (aria2 shutdown; control file ter-flush)
 //   Tombol PS  : paksa tutup (uji resume paksa — jangan pakai Options)
 //
 // Tampilan (tanpa font, pola Fase 0):
@@ -84,7 +84,6 @@ const char* kDataRoot = "/data/Litch";
 const char* kDownloads = "/data/Litch/downloads";
 const char* kAria2Dir = "/data/Litch/aria2";
 const char* kLogsDir = "/data/Litch/logs";
-const char* kSession = "/data/Litch/aria2/session.txt";
 const char* kSpikeLog = "/data/Litch/logs/aria2-spike.log";
 const char* kAria2Log = "/data/Litch/logs/aria2.log";
 // Spike: CA bundle di assets/ karena skeleton rootdir create-gp4 tidak
@@ -372,15 +371,16 @@ void* EngineMain(void*) {
         {"log-level", "notice"},
         {"enable-dht", "false"},
         {"seed-time", "0"},
-        {"save-session", kSession},
-        {"save-session-interval", "5"},   // spike: sesi singkat; Fase 2 pakai 20 dtk (plan §9.2)
-        {"auto-save-interval", "5"},
-        {"force-save", "false"},
+        // Tanpa save-session/input-file: terbukti di konsol, jalur session
+        // libaria2 tak terlihat via API (getGlobalStat/getActiveDownload
+        // tetap 0) dan job selesai dari sesi lama di-restart sambil
+        // memotong file lengkapnya. Resume mengandalkan file kontrol
+        // .aria2 + keputusan per-slot di bawah (pelajaran Fase 2: job_db
+        // yang otoritatif, bukan session aria2).
     };
     struct stat st;
-    const bool has_session = stat(kSession, &st) == 0 && st.st_size > 0;
-    if (has_session) options.emplace_back("input-file", kSession);
-    LogLine("sessionNew (input-file=%s)", has_session ? "yes" : "no");
+    (void)st;
+    LogLine("sessionNew (no input-file: resume via .aria2 control + slot decisions)");
 
     aria2::SessionConfig config;
     config.keepRunning = true;
@@ -401,10 +401,7 @@ void* EngineMain(void*) {
         g_shared.ready = true;
     }
 
-    // aria2 memuat input-file pada turn run() pertama (bukan di sessionNew):
-    // beri beberapa turn agar download hasil restore terdaftar sebelum
-    // memutuskan per-slot mana yang di-addUri (tanpa ini addUri menduplikasi
-    // job hasil restore — terbukti di log run sebelumnya).
+    // (Tidak ada restore via input-file: lihat catatan di opsi sesi.)
     uint64_t known[2] = {0, 0};
     const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
     const char* job_names[2] = {"linux-6.11.tar.xz", "linux-6.10.tar.xz"};
@@ -428,26 +425,9 @@ void* EngineMain(void*) {
         return slot;
     };
 
-    aria2::GlobalStat stat0 = aria2::getGlobalStat(session);
-    for (int i = 0; i < 10 &&
-                    stat0.numActive + stat0.numWaiting + stat0.numStopped == 0;
-         ++i) {
-        aria2::run(session, aria2::RUN_ONCE);
-        stat0 = aria2::getGlobalStat(session);
-        if (has_session && i < 3) {
-            LogLine("startup turn %d: active=%d waiting=%d stopped=%d runActive=%zu", i,
-                    stat0.numActive, stat0.numWaiting, stat0.numStopped,
-                    aria2::getActiveDownload(session).size());
-        }
-    }
-    LogLine("restored (after initial turns): active=%d waiting=%d stopped=%d down=%d B/s",
-            stat0.numActive, stat0.numWaiting, stat0.numStopped, stat0.downloadSpeed);
-    for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
-        int slot = assign_slot(gid);
-        if (slot >= 0) {
-            LogLine("restored gid=%s -> slot %d", aria2::gidToHex(gid).c_str(), slot);
-        }
-    }
+    // Keputusan per-slot dilakukan sebelum turn run() pertama, saat file
+    // di disk masih utuh: tanpa input-file tidak ada job restore yang
+    // bisa memotong file sebelum keputusan selesai-di-disk dievaluasi.
 
     // Keputusan per slot: hasil restore (known) > file lengkap di disk
     // (job selesai dari sesi sebelumnya tidak diunduh ulang) > addUri baru.
@@ -618,7 +598,7 @@ void* EngineMain(void*) {
     }
 
     int fin = aria2::sessionFinal(session);
-    LogLine("sessionFinal=%d (session tersimpan di %s)", fin, kSession);
+    LogLine("sessionFinal=%d (control files flushed on shutdown)", fin);
     aria2::libraryDeinit();
     {
         std::lock_guard<std::mutex> lock(g_shared.m);
