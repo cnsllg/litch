@@ -52,7 +52,7 @@ CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -MMD -
 CXXFLAGS := $(CFLAGS) -std=c++17 -pthread -isystem $(TOOLCHAIN)/include/c++/v1
 LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(SYSROOT)/lib -L$(ARIA2_PREFIX)/lib -L$(TOOLCHAIN)/lib \
 	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libcurl.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
-	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lSceImeDialog -lSceAppInstUtil -lpthread $(TOOLCHAIN)/lib/crt1.o
+	$(LIBS) -lSceNet -lSceNetCtl -lSceSysmodule -lSceFreeType -lSceImeDialog -lSceAppInstUtil -lSceBgft -lpthread $(TOOLCHAIN)/lib/crt1.o
 
 # Linux PkgTool.Core is only used for sfo_* (no crypto); invariant
 # mode is required because ICU is missing on some distros.

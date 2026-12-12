@@ -89,11 +89,18 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
 + per-slot completed-file detection before the first `run()` turn.
 
 ## S2 — Auto-install pkg
-- [ ] Copy one test `.pkg` to `/data/Litch/downloads/`, call
-      `sceAppInstUtilInitialize` + `sceAppInstUtilAppInstallPkg(path, 0)`
-      from our fpkg app on the target firmware+GoldHEN; record the return code.
-- [ ] If that fails: verify the Package Installer fallback reads `/data/pkg`
-      (GoldHEN) and the BGFT-loopback path from flatz's Remote PKG Installer.
+- [x] Executed on target firmware (11.00 + GoldHEN) from the Litch fpkg
+      (Dec 12, 2026): `sceAppInstUtilInitialize` rc=0,
+      `GetTitleIdFromPkg` rc=0, `AppExists` rc=0 — but
+      `sceAppInstUtilAppInstallPkg` returns **0x80020012 after ~1 s from
+      both the downloads path and a `/data/pkg/` copy**. Direct install via
+      AppInstUtil is refused for this caller; do not rely on it.
+- [x] Fallback verified end-to-end (Dec 12, 2026): the app stream-copies
+      the package to `/data/pkg/` and the job lands in `install_failed`
+      with both return codes + Package Installer instructions.
+- [ ] BGFT storage-task path (`RegisterTaskByStorageEx` on the physical
+      `/user/data/...` path, start + progress poll): implemented behind
+      the AppInstUtil attempts; console verdict pending the next run.
 
 ## S3 — MediaFire resolver from the PS4
 - [ ] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):

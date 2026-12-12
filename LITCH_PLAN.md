@@ -873,9 +873,14 @@ to `/data/pkg/Litch.pkg` via FTP.
       through installing to a final installed/install-failed message.)*
 
 **Phase 7 status:** implementation complete (host tests 160 checks, PS4
-build verified, deployed via FTP); the Spike S2 console run is pending —
-one manual install attempt from Queue records whether
-`AppInstallPkg` is accepted on firmware 11.00 + GoldHEN from this fpkg.
+build verified, deployed via FTP). Spike S2 executed on console
+(Dec 12, 2026): `AppInstallPkg` is refused with `0x80020012` from both the
+downloads path and a `/data/pkg/` copy, so the automatic-install primary
+path is now the **BGFT storage task** (register/start/poll from the
+physical `/user/data/...` path, implemented behind the AppInstUtil
+attempts; console verdict pending the next run). The `/data/pkg/` +
+Package Installer fallback copy works today, and startup detects a manual
+install finished that way (`AppExists` by title-id → `installed`).
 
 **Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
 **Exit criteria:** a corrupt/HTML file never enters the install stage.

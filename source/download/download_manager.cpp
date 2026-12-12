@@ -153,6 +153,23 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             }
             views_.push_back(v);
 
+            if (rec.status == "install_failed") {
+                // The user may have finished the install manually from
+                // Package Installer since last run: detect it once.
+                installer::PkgInfo info;
+                std::string perr;
+                std::string fpath = downloadDir_ + "/" + rec.filename;
+                if (installer::ParsePkgHeader(fpath, &info, &perr) &&
+                    installer::AppExistsByTitleId(info.titleId)) {
+                    views_.back().statusText = "installed";
+                    views_.back().total = info.fileSize;
+                    views_.back().done = info.fileSize;
+                    if (db_->UpdateStatus(rec.id, "installed")) db_->Save();
+                    app::GetLogger().Info("restore: %s detected installed (title %s)",
+                                          rec.filename.c_str(), info.titleId.c_str());
+                }
+                continue;
+            }
             if (!isUnfinished(rec)) continue;
 
             // Already complete on disk (finished last session but the db
@@ -703,10 +720,30 @@ void DownloadManager::InstallLoop() {
                     log.Info("install: retry from /data/pkg succeeded for %s", task.path.c_str());
                     remove(dest.c_str());
                 } else {
-                    errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
-                                ", retry from /data/pkg " + Hex32(retry.installRc) +
-                                "). File copied to " + dest +
-                                " - install it from GoldHEN Package Installer.";
+                    // Third path: BGFT storage task (the mechanism other
+                    // homebrew installers use). Physical path required.
+                    std::string storagePath = "/user/data/" + dest.substr(6);
+                    size_t slashPos = task.path.find_last_of('/');
+                    std::string baseName =
+                        slashPos == std::string::npos ? task.path : task.path.substr(slashPos + 1);
+                    log.Info("install: trying BGFT storage install from %s", storagePath.c_str());
+                    installer::BgftOutcome bgft = installer::BgftInstallStoragePkg(
+                        storagePath, baseName, outcome.titleId);
+                    if (bgft.completed) {
+                        ok = true;
+                        status = "installed";
+                        errorText.clear();
+                        log.Info("install: BGFT succeeded for %s", task.path.c_str());
+                        remove(dest.c_str());
+                    } else {
+                        errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
+                                    ", retry from /data/pkg " + Hex32(retry.installRc) +
+                                    ", BGFT register " + Hex32(bgft.registerRc) + " start " +
+                                    Hex32(bgft.startRc) + " progress error " +
+                                    Hex32(bgft.progressError) +
+                                    "). File copied to " + dest +
+                                    " - install it from GoldHEN Package Installer.";
+                    }
                 }
             } else {
                 errorText =

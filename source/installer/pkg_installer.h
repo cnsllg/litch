@@ -30,4 +30,24 @@ InstallOutcome InstallPkgFile(const std::string& path);
 // files. On success *destOut receives the destination path.
 bool CopyPkgToFallbackDir(const std::string& path, std::string* destOut);
 
+struct BgftOutcome {
+    int32_t initRc = 0;
+    int32_t registerRc = 0;
+    int32_t startRc = 0;
+    int32_t progressError = 0;  // last non-zero progress error encountered
+    bool completed = false;     // task finished and the app exists
+};
+
+// BGFT storage install: registers a local package file with the
+// console install service (physical /user/data/... path), starts the
+// task and polls progress until it completes, errors, or times out.
+// Blocking: install worker thread only.
+BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
+                                  const std::string& contentName,
+                                  const std::string& titleId);
+
+// True when the title is present on the console (used at startup to
+// detect installs finished manually via Package Installer).
+bool AppExistsByTitleId(const std::string& titleId);
+
 }  // namespace litch::installer
