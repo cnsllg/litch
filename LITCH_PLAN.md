@@ -710,9 +710,14 @@ disk after the process dies + host unit tests (save/load).
 **Deliverable:** download one direct `.pkg` file from the Litch screen to completion.
 **Exit criteria:** the resulting file is identical (size check + magic header via a rough `pkg_verify`).
 
-**Phase 3 status:** code + PS4 build + host tests (57 checks) complete; verification
-of downloading from the screen on the console awaits the project owner — the package was deployed to
-`/data/pkg/Litch.pkg` via FTP.
+**Phase 3 status: complete & verified on the target console (Dec 12, 2026).**
+The debug-URL IME works (centered panel), resolve + the first on-screen
+download completed (`complete`, PKG magic verified, and the file's SHA-256
+on the PS4 is identical to the official Apollo v2.4.0 release file). Two key
+console fixes landed here: IME requires loading its modules plus a valid
+extended struct anchored mid-screen, and curl cleanup is detached (it can
+hang on PS4). Pause/resume through the manager shares the engine path proven
+in Spike S1; a dedicated pause/resume pass in the main app is part of Phase 4.
 
 ### Phase 4 — Queue, pause/resume, job persistence & re-resolve
 
