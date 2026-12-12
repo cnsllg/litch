@@ -59,6 +59,8 @@ int main() {
     CHECK(ReadAll(root + "/a.txt") == "world!");
     CHECK(litch::util::FileSize(root + "/a.txt") == 6);
     CHECK(litch::util::FileSize(root + "/does-not-exist.txt") == -1);
+    CHECK(litch::util::FreeSpaceBytes(root) > 0);
+    CHECK(litch::util::FreeSpaceBytes(root + "/does-not-exist") == -1);
 
     // MaskSecret
     CHECK(litch::app::MaskSecret("") == "(not set)");

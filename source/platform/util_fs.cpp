@@ -1,9 +1,11 @@
 #include "platform/util_fs.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -95,19 +97,149 @@ std::string SanitizeFilename(const std::string& input) {
     return out;
 }
 
+#if defined(__PS4__)
+namespace {
+
+// FreeBSD 9 struct statfs exactly as the PS4 kernel writes it (472 bytes).
+// 64-bit fields: f_bsize @16, f_blocks @32, f_bfree @40, f_bavail @48;
+// f_fstypename @280 (16 chars), f_mntonname @384 (88 chars).
+constexpr size_t kKernelStatfsSize = 472;
+constexpr size_t kKernelStatfsBsizeOff = 16;
+constexpr size_t kKernelStatfsBlocksOff = 32;
+constexpr size_t kKernelStatfsBavailOff = 48;
+constexpr size_t kKernelStatfsMntonnameOff = 384;
+constexpr size_t kKernelStatfsMntonnameLen = 88;
+constexpr int kMaxMounts = 64;
+constexpr long kSysGetFsStat = 395;
+constexpr long kSysStatFs = 396;
+constexpr long kSysFStatFs = 397;
+constexpr long kMntNowait = 2;
+
+// Direct FreeBSD syscall (rax = number, args in rdi/rsi/rdx, error =
+// carry set with rax = errno). Required because the toolchain libc
+// statvfs() never copies its kernel result into the output buffer
+// (verified by disassembling libc.a) and its statfs() does not work in
+// the app sandbox on console. Returns -errno on failure.
+long Ps4Syscall3(long num, long a1, long a2, long a3) {
+    long ret = 0;
+    long carry = 0;
+    __asm__ volatile("syscall\n\tsetc %b1"
+                     : "=a"(ret), "=r"(carry)
+                     : "a"(num), "D"(a1), "S"(a2), "d"(a3)
+                     : "rcx", "r11", "memory");
+    return carry ? -ret : ret;
+}
+
+bool ParseKernelStatfs(const unsigned char* b, long long* freeBytesOut) {
+    uint64_t bsize = 0;
+    uint64_t blocks = 0;
+    int64_t bavail = 0;
+    memcpy(&bsize, b + kKernelStatfsBsizeOff, sizeof(bsize));
+    memcpy(&blocks, b + kKernelStatfsBlocksOff, sizeof(blocks));
+    memcpy(&bavail, b + kKernelStatfsBavailOff, sizeof(bavail));
+    if (bsize < 512 || bsize > (16ULL << 20) || (bsize & (bsize - 1)) != 0) return false;
+    if (blocks == 0 || bavail < 0 || (uint64_t)bavail > blocks) return false;
+    if ((uint64_t)bavail > (uint64_t)LLONG_MAX / bsize) return false;
+    *freeBytesOut = (long long)((uint64_t)bavail * bsize);
+    return true;
+}
+
+std::string MountName(const unsigned char* entry) {
+    char name[kKernelStatfsMntonnameLen + 1];
+    memcpy(name, entry + kKernelStatfsMntonnameOff, kKernelStatfsMntonnameLen);
+    name[kKernelStatfsMntonnameLen] = '\0';
+    return name;
+}
+
+// Mount-list fallback (syscall 395): pick the mount whose f_mntonname is
+// the longest prefix of dir; /user is tried next because /data lives on
+// the user partition even when it has no mount entry of its own.
+bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
+    const size_t bufSize = (size_t)kMaxMounts * kKernelStatfsSize;
+    unsigned char* all = (unsigned char*)malloc(bufSize);
+    if (!all) return false;
+    memset(all, 0, bufSize);
+    long count = Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
+    bool ok = false;
+    if (count > 0) {
+        if (count > kMaxMounts) count = kMaxMounts;
+        int best = -1;
+        size_t bestLen = 0;
+        for (long i = 0; i < count; ++i) {
+            const unsigned char* entry = all + (size_t)i * kKernelStatfsSize;
+            std::string mnt = MountName(entry);
+            if (mnt.empty() || mnt[0] != '/') continue;
+            bool match = mnt == "/";
+            if (!match && dir.size() >= mnt.size() && dir.compare(0, mnt.size(), mnt) == 0 &&
+                (dir.size() == mnt.size() || dir[mnt.size()] == '/')) {
+                match = true;
+            }
+            if (match && mnt.size() >= bestLen) {
+                best = (int)i;
+                bestLen = mnt.size();
+            }
+        }
+        if (best >= 0 && ParseKernelStatfs(all + (size_t)best * kKernelStatfsSize, freeBytesOut)) {
+            ok = true;
+        } else {
+            const char* fallbacks[] = {"/user", "/data"};
+            for (const char* want : fallbacks) {
+                bool done = false;
+                for (long i = 0; i < count && !done; ++i) {
+                    const unsigned char* entry = all + (size_t)i * kKernelStatfsSize;
+                    if (MountName(entry) == want &&
+                        ParseKernelStatfs(entry, freeBytesOut)) {
+                        ok = true;
+                        done = true;
+                    }
+                }
+                if (ok) break;
+            }
+        }
+    }
+    free(all);
+    return ok;
+}
+
+}  // namespace
+#endif  // defined(__PS4__)
+
 long long FreeSpaceBytes(const std::string& dir) {
+#if defined(__PS4__)
+    // Direct kernel syscalls, in order: statfs(396) by path, fstatfs(397)
+    // on an open fd, then the mount list (395). Path-based statfs is
+    // refused in the app sandbox on some paths; the fallbacks cover it.
+    unsigned char buf[4096];
+    long long freeBytes = -1;
+
+    memset(buf, 0, sizeof(buf));
+    long r = Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)buf, 0);
+    if (r >= 0 && ParseKernelStatfs(buf, &freeBytes)) return freeBytes;
+
+    int fd = open(dir.c_str(), O_RDONLY);
+    if (fd >= 0) {
+        memset(buf, 0, sizeof(buf));
+        r = Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)buf, 0);
+        close(fd);
+        if (r >= 0 && ParseKernelStatfs(buf, &freeBytes)) return freeBytes;
+    }
+
+    if (FreeSpaceViaMountList(dir, &freeBytes)) return freeBytes;
+    return -1;
+#else
     struct statvfs vfs;
     memset(&vfs, 0, sizeof(vfs));
     if (statvfs(dir.c_str(), &vfs) != 0) return -1;
-    // Sanity checks: the statvfs layout is untrusted on PS4 (a field
-    // offset mismatch produced "384 bytes free" on a disk that had just
-    // accepted a 13 MB upload). Implausible fields mean "unknown", and
-    // callers skip the precheck instead of blocking every download.
+    // Sanity checks: implausible fields mean "unknown", and callers skip
+    // the precheck instead of blocking every download. (On PS4 the libc
+    // statvfs is a broken stub that never fills the buffer — the __PS4__
+    // branch above uses direct kernel syscalls instead.)
     unsigned long fr = vfs.f_frsize;
     if (fr < 512 || fr > (16UL << 20) || (fr & (fr - 1)) != 0) return -1;
     if (vfs.f_blocks > 0 && vfs.f_bavail > vfs.f_blocks) return -1;
     if ((unsigned long long)vfs.f_bavail > (unsigned long long)LLONG_MAX / fr) return -1;
     return (long long)(vfs.f_bavail * vfs.f_frsize);
+#endif
 }
 
 namespace {
@@ -158,6 +290,64 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
     words = "statfs words:";
     AppendWords(&words, sbuf, 8);
     lines.push_back(words);
+
+#if defined(__PS4__)
+    // Direct-syscall probe results (the path FreeSpaceBytes actually uses):
+    // one line per method with the parsed kernel fields.
+    {
+        unsigned char kbuf[4096];
+        long long parsedFree = -1;
+        uint64_t bsize = 0;
+        uint64_t blocks = 0;
+        int64_t bavail = 0;
+
+        memset(kbuf, 0, sizeof(kbuf));
+        long r396 = Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)kbuf, 0);
+        memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
+        memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
+        memcpy(&bavail, kbuf + kKernelStatfsBavailOff, sizeof(bavail));
+        snprintf(buf, sizeof(buf),
+                 "sys396 statfs rc=%ld bsize=%llu blocks=%llu bavail=%lld parsed=%d",
+                 r396, (unsigned long long)bsize, (unsigned long long)blocks,
+                 (long long)bavail, ParseKernelStatfs(kbuf, &parsedFree) ? 1 : 0);
+        lines.push_back(buf);
+
+        int fd = open(dir.c_str(), O_RDONLY);
+        if (fd >= 0) {
+            memset(kbuf, 0, sizeof(kbuf));
+            long r397 = Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)kbuf, 0);
+            close(fd);
+            memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
+            memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
+            memcpy(&bavail, kbuf + kKernelStatfsBavailOff, sizeof(bavail));
+            snprintf(buf, sizeof(buf),
+                     "sys397 fstatfs rc=%ld bsize=%llu blocks=%llu bavail=%lld parsed=%d",
+                     r397, (unsigned long long)bsize, (unsigned long long)blocks,
+                     (long long)bavail, ParseKernelStatfs(kbuf, &parsedFree) ? 1 : 0);
+            lines.push_back(buf);
+        }
+
+        const size_t allSize = (size_t)kMaxMounts * kKernelStatfsSize;
+        unsigned char* all = (unsigned char*)malloc(allSize);
+        if (all) {
+            memset(all, 0, allSize);
+            long count = Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)allSize, kMntNowait);
+            snprintf(buf, sizeof(buf), "sys395 getfsstat rc=%ld parsedFreeBytes=%lld", count,
+                     FreeSpaceViaMountList(dir, &parsedFree) ? parsedFree : -1LL);
+            lines.push_back(buf);
+            if (count > 0) {
+                if (count > kMaxMounts) count = kMaxMounts;
+                std::string mounts;
+                for (long i = 0; i < count; ++i) {
+                    mounts += " ";
+                    mounts += MountName(all + (size_t)i * kKernelStatfsSize);
+                }
+                lines.push_back("sys395 mounts:" + mounts);
+            }
+            free(all);
+        }
+    }
+#endif
     return lines;
 }
 

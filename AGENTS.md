@@ -161,14 +161,20 @@ not aria2, is the source of truth for jobs.
   layout is misaligned on PS4 (it reads `st_blocks`: a complete
   146,900,704-byte file "reads" as 287,168). Use
   `util::FileSize()` (fopen + fseeko/ftello) for sizes and
-  `util::FileExists()` (fopen probe) for existence. `statvfs` fields are
-  **also untrusted** on PS4 (Phase 4: "384 bytes free" on a disk that had
-  just accepted uploads): sanity-check the fields in
-  `util::FreeSpaceBytes()` (fragment size power-of-two in range,
-  `f_bavail <= f_blocks`, no overflow) and treat implausible values as
-  unknown (-1) so the free-space precheck is skipped. Raw statvfs/statfs
-  words are dumped as `fsdump:` log lines at startup until the layout is
-  decoded.
+  `util::FileExists()` (fopen probe) for existence. **Libc `statvfs` is a
+  broken stub on this toolchain**: disassembly of `libc.a` shows it calls
+  the kernel into a stack buffer and returns without copying anything to
+  the output (Phase 4: "384 bytes free" was stack garbage), and libc
+  `statfs()` returns 15 with a zeroed buffer in the app sandbox. Get free
+  space with direct FreeBSD syscalls instead (see
+  `util::FreeSpaceBytes()`): 396 `statfs` by path, 397 `fstatfs` on an
+  open fd, 395 `getfsstat` mount list as fallback. Kernel struct statfs
+  is 472 bytes; `f_bsize` @16, `f_blocks` @32, `f_bfree` @40, `f_bavail`
+  @48 (all 64-bit), `f_mntonname` @384 (88 chars). Sanity-check parsed
+  fields (block size power-of-two in range, `bavail <= blocks`, no
+  overflow) and fall back to unknown (-1) so the free-space precheck is
+  skipped rather than blocking downloads. `fsdump:` log lines at startup
+  record all of the above for console diagnosis.
 - Runtime data lives in `/data/Litch/` (unsandboxed pattern like
   OrbisWeb's `/data/Wisp`). Writes go through `util::WriteFileAtomic`
   (tmp + rename). Sanitise every server-supplied filename with
