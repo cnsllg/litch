@@ -168,12 +168,16 @@
   .settings-list { flex: 1; }
   .set-row {
     display: flex; align-items: center; justify-content: space-between;
-    height: 58px; padding: 0 20px; border-radius: 14px; margin-bottom: 6px;
+    height: 58px; padding: 0 20px; border-radius: 14px; margin-bottom: 8px;
     font-size: 26px; cursor: pointer;
+    /* Distinct panel tone vs the app base background (#141b2a) so each
+       option + its value reads as its own card at a glance. */
+    background: #1d2a3e;
+    border: 1px solid rgba(255,255,255,0.07);
   }
-  .set-row .val { color: #9aa6b3; font-size: 24px; }
+  .set-row .val { color: #d5dee8; font-size: 24px; font-weight: 600; }
   .set-row .val.on { color: #5fe39a; font-weight: 600; }
-  .set-row.selected { background: #1e2a3d; box-shadow: inset 5px 0 0 #2ecc71; }
+  .set-row.selected { background: #26385c; box-shadow: inset 5px 0 0 #2ecc71; }
   .set-row.selected .val { color: #ecf2f5; }
   .notice {
     margin-top: 16px; padding: 14px 20px; border-radius: 12px;
