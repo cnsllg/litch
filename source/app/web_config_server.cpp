@@ -284,7 +284,7 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
         html += "<br>Bot test: <b>" + HtmlEscape(snap.testStatus) + "</b>";
     }
     html += "</p>";
-    html += "<form method=\"post\" action=\"save\">";
+    html += "<form method=\"post\" action=\"/c/" + configToken_ + "/save\">";
     html += "<label>Bot token (currently " + HtmlEscape(MaskSecret(s.bot_token)) + ")"
             "<input type=\"password\" name=\"bot_token\" autocomplete=\"off\" "
             "placeholder=\"Leave blank to keep the current token\"></label>";
@@ -302,7 +302,7 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
     html += "<label>Debug URL<input type=\"text\" name=\"debug_url\" value=\"" +
             HtmlEscape(s.debug_url) + "\"></label>";
     html += "<button type=\"submit\">Save settings</button></form>";
-    html += "<p><a href=\"test\">Test bot connection</a></p>";
+    html += "<p><a href=\"/c/" + configToken_ + "/test\">Test bot connection</a></p>";
     html += "<div class=\"info\">New bot: in Telegram open @BotFather, send /newbot, "
             "follow the steps, then paste the token here.<br>"
             "Pairing: send any message to your bot, read the 6-digit code on the TV, "
@@ -382,6 +382,17 @@ void WebConfigServer::HandleConnection(int fd) {
     std::string pathNoQuery = path;
     size_t qPos = pathNoQuery.find('?');
     if (qPos != std::string::npos) pathNoQuery = pathNoQuery.substr(0, qPos);
+
+    // Request log with the config token masked out (never log /c/<token>).
+    {
+        std::string sanitized = pathNoQuery;
+        if (sanitized.rfind("/c/", 0) == 0) {
+            size_t next = sanitized.find('/', 3);
+            sanitized = "/c/***" + (next == std::string::npos ? std::string()
+                                                                : sanitized.substr(next));
+        }
+        app::GetLogger().Info("web: %s %s", method.c_str(), sanitized.c_str());
+    }
 
     const std::string route = "/c/" + configToken_;
     if (pathNoQuery == "/") {
@@ -478,6 +489,7 @@ void WebConfigServer::HandleConnection(int fd) {
             }
         }
         if (!error.empty()) {
+            app::GetLogger().Warn("web: settings save rejected: %s", error.c_str());
             SendResponse(fd, 400, "Bad Request", "text/html; charset=utf-8",
                          RenderFormPage(error, false));
             return;
@@ -492,7 +504,7 @@ void WebConfigServer::HandleConnection(int fd) {
                          "Saved",
                          "<p>Settings saved and are being applied on the PS4 now. "
                          "If the bot token changed, Telegram reconnects automatically.</p>"
-                         "<p><a href=\"../\">Back to the form</a></p>"));
+                         "<p><a href=\"/c/" + configToken_ + "/\">Back to the form</a></p>"));
         return;
     }
 
