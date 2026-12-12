@@ -65,6 +65,12 @@ int main() {
     }
     log.Info("registered jobs: %zu", jobDb.Jobs().size());
 
+    // statvfs layout is untrusted on PS4 (see FreeSpaceBytes); dump the raw
+    // fields once per run so the offset mismatch can be decoded from logs.
+    for (const auto& line : litch::util::DebugFsDump(litch::paths::DataRoot())) {
+        log.Info("fsdump: %s", line.c_str());
+    }
+
     if (!litch::platform::NetInit()) {
         log.Error("network init failed - downloads will not work");
     }

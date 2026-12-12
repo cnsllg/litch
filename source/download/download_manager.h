@@ -51,7 +51,9 @@ public:
     void Stop();
 
     // Non-blocking: queues a resolve task for the worker thread.
-    // Returns false only when the same URL is already queued/running.
+    // Returns false when the same URL is already queued/running or present
+    // as a waiting/active/paused/complete job; an errored job with the same
+    // URL is re-resolved in place instead of creating a duplicate record.
     bool AddUrl(const std::string& url);
     bool IsResolving() const;
     std::string LastError();

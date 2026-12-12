@@ -1,10 +1,11 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // Host+PS4 filesystem utilities (POSIX). Deliberately avoids struct stat
 // for file sizes: its layout proved misaligned in the app TU on PS4
-// (st_size membaca st_blocks — temuan Spike S1).
+// (st_size read st_blocks — Spike S1 finding).
 namespace litch::util {
 
 // mkdir -p for one directory (all parents created). Idempotent.
@@ -19,8 +20,14 @@ bool FileExists(const std::string& path);
 // File size via fopen+fseeko/ftello; -1 when missing.
 long long FileSize(const std::string& path);
 
-// Free space (bytes) on the filesystem containing dir; -1 on failure.
+// Free space (bytes) on the filesystem containing dir; -1 on failure or
+// when the statvfs fields fail sanity checks (the struct layout is not
+// trusted on PS4 — same lesson class as struct stat st_size).
 long long FreeSpaceBytes(const std::string& dir);
+
+// Raw statvfs/statfs dump lines for diagnosing the layout on console.
+// Each returned string fits one log line.
+std::vector<std::string> DebugFsDump(const std::string& dir);
 
 // Sanitize server/host file names: basename only, chars outside
 // [A-Za-z0-9._\- ] -> '_', no leading dots/spaces. Empty -> "download".

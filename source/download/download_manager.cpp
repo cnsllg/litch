@@ -2,6 +2,7 @@
 
 #include <time.h>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <aria2/aria2.h>
 
@@ -80,7 +81,15 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     std::vector<ResolveTask> restoreTasks;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        std::unordered_set<std::string> seenOrigins;
         for (const auto& rec : db.Jobs()) {
+            // Duplicate origin URLs (retries that created extra records)
+            // restore only once: same target file, one engine job.
+            if (!rec.origin_url.empty() && !seenOrigins.insert(rec.origin_url).second) {
+                app::GetLogger().Info("restore: duplicate job %s for %s skipped", rec.id.c_str(),
+                                      rec.filename.c_str());
+                continue;
+            }
             JobView v;
             v.id = rec.id;
             v.originUrl = rec.origin_url;
@@ -165,6 +174,31 @@ bool DownloadManager::AddUrl(const std::string& url) {
         if (workerBusy_ && currentTaskUrl_ == url) return false;
         for (const auto& t : queue_) {
             if (t.url == url && t.jobId.empty()) return false;
+        }
+    }
+    {
+        // Same origin already present as a job: never create a duplicate
+        // record. An errored job is re-resolved in place (manual retry);
+        // waiting/active/paused/complete jobs make this a no-op.
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& v : views_) {
+            if (v.originUrl != url) continue;
+            if (v.statusText == "error" || v.statusText == "failed_verify") {
+                if (db_) {
+                    int att = db_->AttemptsOf(v.id);
+                    if (att >= kMaxAttempts && db_->SetAttempts(v.id, 1)) db_->Save();
+                }
+                v.pendingReResolve = true;
+                v.statusText = "waiting";
+                v.errorText.clear();
+                v.gid = 0;
+                v.gidKnown = false;
+                v.status = -1;
+                if (db_ && db_->UpdateStatus(v.id, "waiting")) db_->Save();
+                Enqueue({v.id, v.originUrl, v.filename});
+                return true;
+            }
+            return false;
         }
     }
     Enqueue({"", url, ""});

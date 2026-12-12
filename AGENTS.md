@@ -161,8 +161,14 @@ not aria2, is the source of truth for jobs.
   layout is misaligned on PS4 (it reads `st_blocks`: a complete
   146,900,704-byte file "reads" as 287,168). Use
   `util::FileSize()` (fopen + fseeko/ftello) for sizes and
-  `util::FileExists()` (fopen probe) for existence. `statvfs` for free
-  space is fine.
+  `util::FileExists()` (fopen probe) for existence. `statvfs` fields are
+  **also untrusted** on PS4 (Phase 4: "384 bytes free" on a disk that had
+  just accepted uploads): sanity-check the fields in
+  `util::FreeSpaceBytes()` (fragment size power-of-two in range,
+  `f_bavail <= f_blocks`, no overflow) and treat implausible values as
+  unknown (-1) so the free-space precheck is skipped. Raw statvfs/statfs
+  words are dumped as `fsdump:` log lines at startup until the layout is
+  decoded.
 - Runtime data lives in `/data/Litch/` (unsandboxed pattern like
   OrbisWeb's `/data/Wisp`). Writes go through `util::WriteFileAtomic`
   (tmp + rename). Sanitise every server-supplied filename with

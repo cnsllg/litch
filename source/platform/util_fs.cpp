@@ -1,8 +1,12 @@
 #include "platform/util_fs.h"
 
 #include <errno.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
@@ -93,8 +97,68 @@ std::string SanitizeFilename(const std::string& input) {
 
 long long FreeSpaceBytes(const std::string& dir) {
     struct statvfs vfs;
+    memset(&vfs, 0, sizeof(vfs));
     if (statvfs(dir.c_str(), &vfs) != 0) return -1;
+    // Sanity checks: the statvfs layout is untrusted on PS4 (a field
+    // offset mismatch produced "384 bytes free" on a disk that had just
+    // accepted a 13 MB upload). Implausible fields mean "unknown", and
+    // callers skip the precheck instead of blocking every download.
+    unsigned long fr = vfs.f_frsize;
+    if (fr < 512 || fr > (16UL << 20) || (fr & (fr - 1)) != 0) return -1;
+    if (vfs.f_blocks > 0 && vfs.f_bavail > vfs.f_blocks) return -1;
+    if ((unsigned long long)vfs.f_bavail > (unsigned long long)LLONG_MAX / fr) return -1;
     return (long long)(vfs.f_bavail * vfs.f_frsize);
+}
+
+namespace {
+
+void AppendWords(std::string* out, const unsigned char* buf, int words) {
+    char tmp[32];
+    for (int i = 0; i < words; ++i) {
+        uint64_t w = 0;
+        memcpy(&w, buf + i * sizeof(w), sizeof(w));
+        snprintf(tmp, sizeof(tmp), " %016llx", (unsigned long long)w);
+        *out += tmp;
+    }
+}
+
+}  // namespace
+
+std::vector<std::string> DebugFsDump(const std::string& dir) {
+    std::vector<std::string> lines;
+    char buf[256];
+
+    unsigned char vbuf[1024];
+    memset(vbuf, 0, sizeof(vbuf));
+    errno = 0;
+    int vrc = statvfs(dir.c_str(), reinterpret_cast<struct statvfs*>(vbuf));
+    int verr = errno;
+    const struct statvfs* v = reinterpret_cast<const struct statvfs*>(vbuf);
+    snprintf(buf, sizeof(buf),
+             "statvfs rc=%d errno=%d bsize=%lu frsize=%lu blocks=%llu bfree=%llu "
+             "bavail=%llu files=%llu ffree=%llu favail=%llu",
+             vrc, verr, v->f_bsize, v->f_frsize, (unsigned long long)v->f_blocks,
+             (unsigned long long)v->f_bfree, (unsigned long long)v->f_bavail,
+             (unsigned long long)v->f_files, (unsigned long long)v->f_ffree,
+             (unsigned long long)v->f_favail);
+    lines.push_back(buf);
+
+    std::string words = "statvfs words:";
+    AppendWords(&words, vbuf, 8);
+    lines.push_back(words);
+
+    unsigned char sbuf[4096];
+    memset(sbuf, 0, sizeof(sbuf));
+    errno = 0;
+    int src = statfs(dir.c_str(), reinterpret_cast<struct statfs*>(sbuf));
+    int serr = errno;
+    snprintf(buf, sizeof(buf), "statfs rc=%d errno=%d", src, serr);
+    lines.push_back(buf);
+
+    words = "statfs words:";
+    AppendWords(&words, sbuf, 8);
+    lines.push_back(words);
+    return lines;
 }
 
 }  // namespace litch::util
