@@ -45,6 +45,7 @@ struct JobView {
     std::string subdir;          // shared folder under downloads/ (folder jobs)
     std::string contentId;       // parsed PKG header (complete/installed jobs)
     std::string titleId;         // parsed PKG header title segment
+    std::string iconSourcePath;  // file to extract the pkg icon from (png or pkg)
 };
 
 class DownloadManager {

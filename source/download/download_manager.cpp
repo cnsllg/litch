@@ -160,6 +160,22 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                 if (installer::ParsePkgHeader(recDir + "/" + rec.filename, &pkgInfo, nullptr)) {
                     v.contentId = pkgInfo.contentId;
                     v.titleId = pkgInfo.titleId;
+                    std::string iconSrc = recDir + "/" + rec.filename;
+                    if (!util::FileExists(iconSrc)) {
+                        std::string appmeta =
+                            "/user/appmeta/" + pkgInfo.titleId + "/icon0.png";
+                        std::string pkgCopy = "/data/pkg/" + rec.filename;
+                        std::string installedPkg =
+                            "/user/app/" + pkgInfo.titleId + "/app.pkg";
+                        if (util::FileExists(appmeta)) {
+                            iconSrc = appmeta;
+                        } else if (util::FileExists(pkgCopy)) {
+                            iconSrc = pkgCopy;
+                        } else if (util::FileExists(installedPkg)) {
+                            iconSrc = installedPkg;
+                        }
+                    }
+                    v.iconSourcePath = iconSrc;
                 }
             }
             views_.push_back(v);
@@ -628,6 +644,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     if (installer::ParsePkgHeader(path, &pkgInfo, nullptr)) {
                         v.contentId = pkgInfo.contentId;
                         v.titleId = pkgInfo.titleId;
+                        v.iconSourcePath = path;
                     }
                 } else {
                     dbStatus = "failed_verify";
@@ -849,6 +866,18 @@ void DownloadManager::InstallLoop() {
             // delete below): a job restored as install_failed may have
             // total==0, which would render as "installed 0B" + empty bar.
             long long installedSize = util::FileSize(task.path);
+            std::string iconSource;
+            if (ok) {
+                if (outcome.titleKnown) {
+                    std::string appmeta =
+                        "/user/appmeta/" + outcome.titleId + "/icon0.png";
+                    if (util::FileExists(appmeta)) iconSource = appmeta;
+                }
+                if (iconSource.empty() && util::FileExists(task.path)) iconSource = task.path;
+                if (iconSource.empty() && outcome.titleKnown) {
+                    iconSource = "/user/app/" + outcome.titleId + "/app.pkg";
+                }
+            }
             std::lock_guard<std::mutex> lock(mutex_);
             for (auto& v : views_) {
                 if (v.id == task.jobId) {
@@ -858,6 +887,7 @@ void DownloadManager::InstallLoop() {
                         v.total = installedSize;
                         v.done = installedSize;
                     }
+                    if (!iconSource.empty()) v.iconSourcePath = iconSource;
                 }
             }
             if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();

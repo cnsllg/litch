@@ -347,6 +347,7 @@ int main() {
             uj.subdir = v.subdir;
             uj.contentId = v.contentId;
             uj.titleId = v.titleId;
+            uj.iconSourcePath = v.iconSourcePath;
             model.jobs.push_back(uj);
         }
         model.logLines = log.LastLines(22);

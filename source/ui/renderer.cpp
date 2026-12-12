@@ -2,7 +2,11 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
+
+#include <algorithm>
 
 #include <orbis/Sysmodule.h>
 #include <orbis/libkernel.h>
@@ -22,6 +26,177 @@ uint32_t Pack(Color c) {
 }
 
 size_t AlignUp(size_t v, size_t a) { return (v + a - 1) / a * a; }
+
+// --- PNG extraction from a .pkg file + minimal PNG decoding ---
+// Package icons (sce_sys/icon0.png, 512x512) are stored uncompressed
+// near the start of the PFS data in practice (verified on real
+// packages on console), so a signature scan of the first 8 MiB finds
+// them without a full PFS parser. Direct .png files (appmeta icons)
+// take the same path with the signature at offset 0.
+
+uint32_t ReadBE32(const unsigned char* p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+bool ExtractPngFromFile(const std::string& path, std::string* pngOut) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+
+    const size_t kScanLimit = 8u << 20;
+    std::string head;
+    {
+        char buf[65536];
+        while (head.size() < kScanLimit) {
+            size_t want = std::min(sizeof(buf), kScanLimit - head.size());
+            size_t n = fread(buf, 1, want, f);
+            if (n == 0) break;
+            head.append(buf, n);
+        }
+    }
+    static const unsigned char kSig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    long long chosenOffset = -1;
+    long long firstOffset = -1;
+    size_t pos = 0;
+    while (true) {
+        size_t at = head.find(reinterpret_cast<const char*>(kSig), pos, 8);
+        if (at == std::string::npos) break;
+        if (firstOffset < 0) firstOffset = (long long)at;
+        if (at + 24 <= head.size() && memcmp(head.data() + at + 12, "IHDR", 4) == 0) {
+            uint32_t w = ReadBE32(reinterpret_cast<const unsigned char*>(head.data() + at + 16));
+            uint32_t h = ReadBE32(reinterpret_cast<const unsigned char*>(head.data() + at + 20));
+            if (w == 512 && h == 512) {
+                chosenOffset = (long long)at;
+                break;
+            }
+        }
+        pos = at + 8;
+    }
+    if (chosenOffset < 0) chosenOffset = firstOffset;
+    if (chosenOffset < 0) {
+        fclose(f);
+        return false;
+    }
+
+    if (fseeko(f, (off_t)chosenOffset, SEEK_SET) != 0) {
+        fclose(f);
+        return false;
+    }
+    std::string png;
+    png.resize(8);
+    memcpy(&png[0], kSig, 8);
+    bool sawIend = false;
+    while (png.size() <= kScanLimit) {
+        unsigned char hdr[8];
+        if (fread(hdr, 1, 8, f) != 8) break;
+        uint32_t len = ReadBE32(hdr);
+        if (len > kScanLimit) break;
+        png.append(reinterpret_cast<const char*>(hdr), 8);
+        std::string chunkData;
+        chunkData.resize(len);
+        if (len > 0 && fread(&chunkData[0], 1, len, f) != len) break;
+        png += chunkData;
+        unsigned char crc[4];
+        if (fread(crc, 1, 4, f) != 4) break;
+        png.append(reinterpret_cast<const char*>(crc), 4);
+        if (memcmp(hdr + 4, "IEND", 4) == 0) {
+            sawIend = true;
+            break;
+        }
+    }
+    fclose(f);
+    if (!sawIend) return false;
+    *pngOut = png;
+    return true;
+}
+
+struct DecodedImage {
+    int w = 0, h = 0;
+    std::vector<uint32_t> px;  // 0xAARRGGBB
+};
+
+bool DecodePng(const std::string& png, DecodedImage* out) {
+    if (png.size() < 8 || memcmp(png.data(), "\x89PNG\r\n\x1a\n", 8) != 0) return false;
+    uint32_t width = 0, height = 0;
+    int bitDepth = 0, colorType = -1, interlace = 0;
+    std::string idat;
+    size_t pos = 8;
+    bool sawIend = false;
+    while (pos + 12 <= png.size()) {
+        uint32_t len = ReadBE32(reinterpret_cast<const unsigned char*>(png.data() + pos));
+        const unsigned char* type = reinterpret_cast<const unsigned char*>(png.data() + pos + 4);
+        if (pos + 12 + len > png.size()) return false;
+        const unsigned char* data = reinterpret_cast<const unsigned char*>(png.data() + pos + 8);
+        if (memcmp(type, "IHDR", 4) == 0 && len >= 13) {
+            width = ReadBE32(data);
+            height = ReadBE32(data + 4);
+            bitDepth = data[8];
+            colorType = data[9];
+            interlace = data[12];
+        } else if (memcmp(type, "IDAT", 4) == 0) {
+            idat.append(reinterpret_cast<const char*>(data), len);
+        } else if (memcmp(type, "IEND", 4) == 0) {
+            sawIend = true;
+            break;
+        }
+        pos += 12 + len;
+    }
+    if (!sawIend || width == 0 || height == 0 || width > 2048 || height > 2048 ||
+        (uint64_t)width * height > 4000000) {
+        return false;
+    }
+    if (bitDepth != 8 || interlace != 0 || (colorType != 2 && colorType != 6)) return false;
+    const int bpp = colorType == 6 ? 4 : 3;
+    const size_t stride = (size_t)width * (size_t)bpp;
+    const size_t rawSize = (stride + 1) * (size_t)height;
+    std::vector<uint8_t> raw(rawSize);
+    uLongf destLen = (uLongf)rawSize;
+    if (uncompress(raw.data(), &destLen, reinterpret_cast<const Bytef*>(idat.data()),
+                   (uLong)idat.size()) != Z_OK ||
+        destLen != rawSize) {
+        return false;
+    }
+    // Unfilter scanlines.
+    std::vector<uint8_t> pixels(stride * (size_t)height);
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t* srcRow = raw.data() + (size_t)y * (stride + 1);
+        uint8_t filter = srcRow[0];
+        const uint8_t* src = srcRow + 1;
+        uint8_t* dst = pixels.data() + (size_t)y * stride;
+        const uint8_t* prev = y > 0 ? pixels.data() + (size_t)(y - 1) * stride : nullptr;
+        for (size_t x = 0; x < stride; ++x) {
+            int left = x >= (size_t)bpp ? dst[x - bpp] : 0;
+            int up = prev ? prev[x] : 0;
+            int upLeft = (prev && x >= (size_t)bpp) ? prev[x - bpp] : 0;
+            int value = src[x];
+            switch (filter) {
+                case 0: break;
+                case 1: value += left; break;
+                case 2: value += up; break;
+                case 3: value += (left + up) / 2; break;
+                case 4: {
+                    int p = left + up - upLeft;
+                    int pa = abs(p - left);
+                    int pb = abs(p - up);
+                    int pc = abs(p - upLeft);
+                    int pred = (pa <= pb && pa <= pc) ? left : (pb <= pc ? up : upLeft);
+                    value += pred;
+                    break;
+                }
+                default: return false;
+            }
+            dst[x] = (uint8_t)(value & 0xFF);
+        }
+    }
+    out->w = (int)width;
+    out->h = (int)height;
+    out->px.resize((size_t)width * height);
+    for (size_t i = 0; i < (size_t)width * height; ++i) {
+        const uint8_t* p = pixels.data() + i * (size_t)bpp;
+        uint32_t a = bpp == 4 ? p[3] : 255;
+        out->px[i] = (a << 24) | ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[2];
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -138,14 +313,41 @@ void Renderer::FillRoundedRect(int x, int y, int w, int h, int radius, Color c) 
     }
 }
 
+const Renderer::GlyphEntry* Renderer::GetGlyph(unsigned char ch, int pixelSize) {
+    uint32_t key = ((uint32_t)pixelSize << 8) | (uint32_t)ch;
+    auto it = glyphCache_.find(key);
+    if (it != glyphCache_.end()) return &it->second;
+    if (glyphCache_.size() > 8192) glyphCache_.clear();
+    GlyphEntry entry;
+    if (fontOk_ && face_) {
+        EnsureFaceSize(pixelSize);
+        FT_UInt idx = FT_Get_Char_Index(face_, ch);
+        if (FT_Load_Glyph(face_, idx, FT_LOAD_DEFAULT) == 0 &&
+            FT_Render_Glyph(face_->glyph, ft_render_mode_normal) == 0) {
+            FT_GlyphSlot g = face_->glyph;
+            FT_Bitmap& bm = g->bitmap;
+            entry.w = (int)bm.width;
+            entry.h = (int)bm.rows;
+            entry.left = (int)g->bitmap_left;
+            entry.top = (int)g->bitmap_top;
+            entry.advance = (int)(g->advance.x >> 6);
+            entry.alpha.reserve((size_t)entry.w * (size_t)entry.h);
+            for (int row = 0; row < entry.h; ++row) {
+                const unsigned char* src = bm.buffer + (size_t)row * bm.pitch;
+                entry.alpha.insert(entry.alpha.end(), src, src + entry.w);
+            }
+        }
+    }
+    auto inserted = glyphCache_.emplace(key, std::move(entry));
+    return &inserted.first->second;
+}
+
 int Renderer::TextWidth(const std::string& text, int pixelSize) {
     if (!fontOk_) return (int)text.size() * pixelSize / 2;
-    EnsureFaceSize(pixelSize);
     int width = 0;
     for (unsigned char ch : text) {
-        FT_UInt idx = FT_Get_Char_Index(face_, ch);
-        if (FT_Load_Glyph(face_, idx, FT_LOAD_DEFAULT) != 0) continue;
-        width += (int)(face_->glyph->advance.x >> 6);
+        const GlyphEntry* g = GetGlyph(ch, pixelSize);
+        if (g) width += g->advance;
     }
     return width;
 }
@@ -163,20 +365,17 @@ void Renderer::DrawText(int x, int y, int pixelSize, Color fg, const std::string
             baseline += pixelSize * 13 / 10;
             continue;
         }
-        FT_UInt glyph_index = FT_Get_Char_Index(face_, ch);
-        if (FT_Load_Glyph(face_, glyph_index, FT_LOAD_DEFAULT) != 0) continue;
-        FT_GlyphSlot g = face_->glyph;
-        if (FT_Render_Glyph(g, ft_render_mode_normal) != 0) continue;
-        FT_Bitmap& bm = g->bitmap;
-        int gx = penX + (int)g->bitmap_left;
-        int gy = baseline - (int)g->bitmap_top;
-        for (unsigned int row = 0; row < bm.rows; ++row) {
-            int py = gy + (int)row;
+        const GlyphEntry* g = GetGlyph(ch, pixelSize);
+        if (!g) continue;
+        const int gx = penX + g->left;
+        const int gy = baseline - g->top;
+        for (int row = 0; row < g->h; ++row) {
+            int py = gy + row;
             if (py < 0 || py >= kHeight) continue;
-            const unsigned char* src = bm.buffer + (size_t)row * bm.pitch;
+            const unsigned char* src = g->alpha.data() + (size_t)row * (size_t)g->w;
             uint32_t* dst = fb + py * kWidth;
-            for (unsigned int col = 0; col < bm.width; ++col) {
-                int px = gx + (int)col;
+            for (int col = 0; col < g->w; ++col) {
+                int px = gx + col;
                 if (px < 0 || px >= kWidth) continue;
                 unsigned int alpha = src[col];
                 if (alpha == 0) continue;
@@ -188,8 +387,77 @@ void Renderer::DrawText(int x, int y, int pixelSize, Color fg, const std::string
                 dst[px] = 0x80000000u | (r << 16) | (gg << 8) | b;
             }
         }
-        penX += (int)(g->advance.x >> 6);
+        penX += g->advance;
     }
+}
+
+bool Renderer::DrawPkgIcon(const std::string& cacheKey, const std::string& imagePath, int x, int y,
+                           int w, int h, int radius) {
+    if (w <= 0 || h <= 0 || imagePath.empty()) return false;
+    auto it = imageCache_.find(cacheKey);
+    if (it == imageCache_.end()) {
+        CachedImage entry;
+        entry.failed = true;
+        std::string png;
+        DecodedImage decoded;
+        if (ExtractPngFromFile(imagePath, &png) && DecodePng(png, &decoded)) {
+            // Downscale once to at most 256px on the longest side.
+            const int maxDim = 256;
+            int dw = decoded.w;
+            int dh = decoded.h;
+            if (dw > maxDim || dh > maxDim) {
+                double scale = std::min((double)maxDim / dw, (double)maxDim / dh);
+                int nw = std::max(1, (int)(dw * scale));
+                int nh = std::max(1, (int)(dh * scale));
+                std::vector<uint32_t> small((size_t)nw * nh);
+                for (int row2 = 0; row2 < nh; ++row2) {
+                    int sy = row2 * decoded.h / nh;
+                    for (int col2 = 0; col2 < nw; ++col2) {
+                        int sx = col2 * decoded.w / nw;
+                        small[(size_t)row2 * nw + col2] =
+                            decoded.px[(size_t)sy * decoded.w + sx];
+                    }
+                }
+                dw = nw;
+                dh = nh;
+                decoded.px = std::move(small);
+            }
+            entry.w = dw;
+            entry.h = dh;
+            entry.px = std::move(decoded.px);
+            entry.failed = false;
+        }
+        it = imageCache_.emplace(cacheKey, std::move(entry)).first;
+    }
+    const CachedImage& img = it->second;
+    if (img.failed || img.w <= 0 || img.h <= 0) return false;
+
+    uint32_t* fb = static_cast<uint32_t*>(buffers_[active_]);
+    if (radius > w / 2) radius = w / 2;
+    if (radius > h / 2) radius = h / 2;
+    for (int dy = 0; dy < h; ++dy) {
+        int py = y + dy;
+        if (py < 0 || py >= kHeight) continue;
+        int sy = dy * img.h / h;
+        for (int dx = 0; dx < w; ++dx) {
+            int px = x + dx;
+            if (px < 0 || px >= kWidth) continue;
+            if (radius > 0) {
+                int cx = dx < radius ? radius : (dx >= w - radius ? w - 1 - radius : -1);
+                int cy = dy < radius ? radius : (dy >= h - radius ? h - 1 - radius : -1);
+                if (cx >= 0 && cy >= 0) {
+                    int ddx = dx - cx;
+                    int ddy = dy - cy;
+                    if (ddx * ddx + ddy * ddy > radius * radius) continue;
+                }
+            }
+            int sx = dx * img.w / w;
+            uint32_t src = img.px[(size_t)sy * img.w + sx];
+            if ((src >> 24) == 0) continue;
+            fb[py * kWidth + px] = 0x80000000u | (src & 0xFFFFFFu);
+        }
+    }
+    return true;
 }
 
 void Renderer::Present(uint64_t frameId) {

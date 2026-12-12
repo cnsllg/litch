@@ -27,6 +27,7 @@ struct UiJob {
     std::string subdir;
     std::string contentId;
     std::string titleId;
+    std::string iconSourcePath;
 };
 
 struct UiModel {

@@ -288,6 +288,11 @@ void Ui::Draw(const UiModel& model) {
         };
         auto drawIconTile = [&](int ix, int iy, int sz, const UiJob& j) {
             const bool pkg = isPkgIcon(j);
+            if (pkg && !j.iconSourcePath.empty() &&
+                renderer_.DrawPkgIcon(j.id + "|" + j.iconSourcePath, j.iconSourcePath, ix, iy, sz,
+                                      sz, sz / 5)) {
+                return;
+            }
             const std::string ext = FileExtensionUpper(j.filename);
             const bool isRar = ext == "RAR";
             Color bg = pkg ? PkgIconColor(j.titleId, j.contentId)
@@ -334,7 +339,6 @@ void Ui::Draw(const UiModel& model) {
                 const int ty = gridY + (pos / cols) * (tileH + gap);
                 const bool selected = idx == selected_;
                 renderer_.FillRoundedRect(tx, ty, tileW, tileH, 18, selected ? kTileSel : kTileBg);
-                if (selected) renderer_.FillRect(tx, ty + 14, 5, tileH - 28, kAccent);
                 drawIconTile(tx + (tileW - 88) / 2, ty + 18, 88, j);
                 std::vector<std::string> nameLines =
                     WrapLines(renderer_, j.filename, 22, tileW - 36, 2);
