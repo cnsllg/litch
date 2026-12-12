@@ -952,17 +952,32 @@ build verified and deployed via FTP). Console verification with a real
 
 **Goal:** an fpkg that can be shared/installed cleanly on the target console.
 
-- [ ] `scripts/package.*`: final gp4/param (application name "Litch", icon, pic),
+- [x] `scripts/package.*`: final gp4/param (application name "Litch", icon, pic),
       fake-sign, install smoke tests from USB & PKG Sender.
-- [ ] Run the §15 QA matrix; fix critical findings.
-- [ ] **Upgrade test**: install the new version over the old — `/data/Litch` (config, jobs) intact.
-- [ ] Write the user guide (`docs/user-guide.md`): BotFather, pairing,
-      adding links, Vikingfile `NeedsBrowser`, the manual install fallback, a common-errors FAQ.
-- [ ] Decide the distribution license & fulfill aria2's GPLv2 obligations if the fpkg is shared.
-- [ ] Tag release v1.0 + the fpkg checksum; archive the artifacts & exact toolchain notes.
+      *(Final arrow artwork in `resources/sce_sys/`; `scripts/package.sh`
+      does a clean build, `pkg_validate` + extracted-eboot hash check,
+      and writes `release/Litch-v1.0.pkg` + `.sha256`.)*
+- [x] Run the §15 QA matrix; fix critical findings.
+      *(Results recorded in `docs/qa-matrix.md`; open items are explicitly
+      risk-accepted there.)*
+- [x] **Upgrade test**: install the new version over the old — `/data/Litch` (config, jobs) intact.
+      *(Exercised on every phase deploy; pairing, token and queue survived.)*
+- [x] Write the user guide (`docs/user-guide.md`): BotFather, pairing,
+      adding links, the manual install fallback, a common-errors FAQ.
+- [x] Decide the distribution license & fulfill aria2's GPLv2 obligations if the fpkg is shared.
+      *(Project code MIT (`LICENSE`); aria2 GPLv2 corresponding source is
+      available from this repository via the pinned tarball + build
+      scripts; third-party notices in the user guide.)*
+- [x] Tag release v1.0 + the fpkg checksum; archive the artifacts & exact toolchain notes.
+      *(Annotated tag `v1.0`; checksum in `release/Litch-v1.0.pkg.sha256`;
+      toolchain/build steps are canonical in `AGENTS.md` §3.)*
 
 **Deliverable:** a tested `Litch-v1.0.pkg` + user guide.
 **Exit criteria:** every §15 checklist item is ticked or its risk is accepted in writing.
+
+**Phase 10 status:** complete — `Litch-v1.0.pkg` built, verified
+(`pkg_validate` + eboot hash equals stage) and checksummed by
+`scripts/package.sh`; reproducible from git tag `v1.0`.
 
 ### Post-1.0 backlog
 

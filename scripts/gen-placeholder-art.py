@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Generate placeholder icon0.png/pic0.png for resources/sce_sys/.
+"""Generate final icon0.png/pic0.png artwork for resources/sce_sys/.
 
 Stdlib-only and deterministic (no timestamp chunks), so the PNGs are
-reproducible byte-for-byte. Replace with final artwork before Phase 10.
+reproducible byte-for-byte. Motif: a download arrow over a tray, the
+app's accent green on the same dark navy as the UI background.
 """
 import struct
 import zlib
@@ -10,6 +11,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "resources" / "sce_sys"
+
+BG_TOP = (13, 18, 30, 255)
+BG_BOTTOM = (27, 38, 54, 255)
+ACCENT = (46, 204, 113, 255)
 
 
 def write_png(path: Path, width: int, height: int, rows) -> None:
@@ -23,54 +28,62 @@ def write_png(path: Path, width: int, height: int, rows) -> None:
     print(f"{path.relative_to(ROOT)}: {width}x{height}, {len(png)} bytes")
 
 
-def fill_row(width: int, rgba):
-    return bytes(rgba) * width
+def canvas(width: int, height: int, gradient: bool):
+    rows = []
+    for y in range(height):
+        if gradient:
+            t = y / max(1, height - 1)
+            color = tuple(round(BG_TOP[i] + (BG_BOTTOM[i] - BG_TOP[i]) * t) for i in range(3)) + (255,)
+        else:
+            color = BG_TOP
+        rows.append(bytearray(bytes(color) * width))
+    return rows
 
 
-def set_px(row: bytearray, x: int, rgba) -> None:
-    row[x * 4 : x * 4 + 4] = bytes(rgba)
+def fill_rect(rows, x0, y0, x1, y1, rgba):
+    pixel = bytes(rgba)
+    for y in range(max(0, y0), min(len(rows), y1)):
+        row = rows[y]
+        for x in range(max(0, x0), min(len(row) // 4, x1)):
+            row[x * 4: x * 4 + 4] = pixel
+
+
+def fill_triangle(rows, cx, y_top, y_bottom, half_width, rgba):
+    pixel = bytes(rgba)
+    height = max(1, y_bottom - y_top)
+    for y in range(max(0, y_top), min(len(rows), y_bottom)):
+        t = (y - y_top) / height
+        half = int(round(half_width * t))
+        row = rows[y]
+        for x in range(max(0, cx - half), min(len(row) // 4, cx + half + 1)):
+            row[x * 4: x * 4 + 4] = pixel
+
+
+def draw_arrow(rows, cx, shaft_half, shaft_top, shaft_bottom, head_bottom, head_half, tray_half, tray_y):
+    fill_rect(rows, cx - shaft_half, shaft_top, cx + shaft_half, shaft_bottom, ACCENT)
+    fill_triangle(rows, cx, shaft_bottom, head_bottom, head_half, ACCENT)
+    fill_rect(rows, cx - tray_half, tray_y, cx + tray_half, tray_y + head_half // 6, ACCENT)
 
 
 def make_icon() -> None:
     w = h = 512
-    bg = (17, 24, 39, 255)
-    accent = (46, 204, 113, 255)
-    fg = (236, 242, 245, 255)
-    rows = []
-    for y in range(h):
-        row = bytearray(fill_row(w, bg))
-        # border
-        if 24 <= y < 36 or 476 <= y < 488:
-            for x in range(24, 488):
-                set_px(row, x, accent)
-        else:
-            for x in list(range(24, 36)) + list(range(476, 488)):
-                set_px(row, x, accent)
-        # letter "L": vertical bar + foot
-        if 140 <= y < 372:
-            for x in range(176, 216):
-                set_px(row, x, fg)
-        if 332 <= y < 372:
-            for x in range(176, 336):
-                set_px(row, x, fg)
-        rows.append(bytes(row))
+    rows = canvas(w, h, gradient=False)
+    # Accent frame.
+    fill_rect(rows, 24, 24, 488, 36, ACCENT)
+    fill_rect(rows, 24, 476, 488, 488, ACCENT)
+    fill_rect(rows, 24, 24, 36, 488, ACCENT)
+    fill_rect(rows, 476, 24, 488, 488, ACCENT)
+    draw_arrow(rows, cx=256, shaft_half=30, shaft_top=110, shaft_bottom=264,
+               head_bottom=414, head_half=104, tray_half=106, tray_y=432)
     write_png(OUT / "icon0.png", w, h, rows)
 
 
 def make_pic() -> None:
     w, h = 1920, 1080
-    top = (13, 18, 30)
-    bottom = (27, 38, 54)
-    accent = (46, 204, 113, 255)
-    rows = []
-    for y in range(h):
-        t = y / (h - 1)
-        color = tuple(round(top[i] + (bottom[i] - top[i]) * t) for i in range(3)) + (255,)
-        row = bytearray(fill_row(w, color))
-        if 760 <= y < 772:
-            for x in range(160, w - 160):
-                set_px(row, x, accent)
-        rows.append(bytes(row))
+    rows = canvas(w, h, gradient=True)
+    draw_arrow(rows, cx=960, shaft_half=60, shaft_top=280, shaft_bottom=540,
+               head_bottom=740, head_half=190, tray_half=220, tray_y=790)
+    fill_rect(rows, 160, 900, w - 160, 912, ACCENT)
     write_png(OUT / "pic0.png", w, h, rows)
 
 

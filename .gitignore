@@ -4,6 +4,7 @@ config/config.json
 
 # Build outputs & local dependency cache
 build/
+release/
 .cache/
 toolchain/build/
 *.pkg

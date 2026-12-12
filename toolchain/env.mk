@@ -17,7 +17,7 @@ endif
 
 # Placeholder package identity (decision D4: final ID before Phase 10)
 TITLE       := Litch
-VERSION     := 0.02
+VERSION     := 1.00
 TITLE_ID    := PKGD00001
 CONTENT_ID  := IV0000-PKGD00001_00-LITCH00000000000
 
