@@ -739,10 +739,18 @@ in Spike S1; a dedicated pause/resume pass in the main app is part of Phase 4.
 **Deliverable:** a queue of 3 varied jobs (success, long pause, dropped network).
 **Exit criteria:** the forced-pause + artificial-expiry scenarios pass per §9.3.
 
-**Phase 4 status:** code + PS4 build + host tests (63 checks) complete;
-console verification of the restart/re-resolve scenarios awaits the project
-owner — the package is deployed to `/data/pkg/Litch.pkg` via FTP and the
-test state on the console was reset.
+**Phase 4 status: complete & verified on the target console (Dec 12, 2026)**
+(host tests grew to 73 checks during the fixes below). Verified end-to-end:
+restore of a paused job from `job_db` across restarts (re-resolve +
+`continue=true` resume, attempts incremented, pause/resume within the
+session), duplicate-record selection per origin URL, cancel removing the
+record, clean shutdown restoring sandbox credentials, free-space display
+via direct `statfs` syscalls after leaving the sandbox through GoldHEN
+(syscall 500), font/CA assets resolved before the sandbox escape, and pad
+input via a 5 ms sampling thread with latched edges. Remaining caveat: the
+error-triggered link-expiry re-resolve path is code-complete but has not
+been exercised live against a genuinely expiring link yet; it will be
+covered naturally once host resolvers (Phase 6) feed it short-lived URLs.
 
 ### Phase 5 — Telegram: client, pairing, commands, status
 
