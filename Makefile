@@ -48,7 +48,7 @@ OBJS_CPP := $(patsubst source/%.cpp,$(OBJ_DIR)/%.o,$(SRCS_CPP))
 OBJS_C   := $(patsubst source/%.c,$(OBJ_DIR)/%.o,$(SRCS_C))
 OBJS     := $(OBJS_C) $(OBJS_CPP)
 
-CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(SYSROOT)/include -isystem $(ARIA2_PREFIX)/include -isystem source -isystem source/third_party/cJSON
+CFLAGS   := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -MMD -MP -D_GNU_SOURCE -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(SYSROOT)/include -isystem $(ARIA2_PREFIX)/include -isystem source -isystem source/third_party/cJSON
 CXXFLAGS := $(CFLAGS) -std=c++17 -pthread -isystem $(TOOLCHAIN)/include/c++/v1
 LDFLAGS  := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(SYSROOT)/lib -L$(ARIA2_PREFIX)/lib -L$(TOOLCHAIN)/lib \
 	--start-group $(ARIA2_PREFIX)/lib/libaria2.a $(SYSROOT)/lib/libcurl.a $(SYSROOT)/lib/libssl.a $(SYSROOT)/lib/libcrypto.a $(SYSROOT)/lib/libz.a $(SYSROOT)/lib/libexpat.a --end-group \
@@ -183,3 +183,8 @@ $(FINAL_PKG): $(STAGE_PKG)
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+# Generated header dependencies (-MMD -MP). Without these, editing a
+# header does not rebuild dependent objects, silently mixing stale and
+# fresh translation units (ABI layout mismatch -> CE-34878-0 in Phase 6).
+-include $(OBJS:.o=.d)
