@@ -427,6 +427,15 @@ bool Renderer::DrawPkgIcon(const std::string& cacheKey, const std::string& image
             entry.px = std::move(decoded.px);
             entry.failed = false;
         }
+        // One log line per source (the cache makes this once per job):
+        // makes a missing icon diagnosable from app.log alone.
+        if (entry.failed) {
+            app::GetLogger().Warn("pkg icon: no image decoded from %s (fallback tile)",
+                                  imagePath.c_str());
+        } else {
+            app::GetLogger().Info("pkg icon: %dx%d from %s", entry.w, entry.h,
+                                  imagePath.c_str());
+        }
         it = imageCache_.emplace(cacheKey, std::move(entry)).first;
     }
     const CachedImage& img = it->second;

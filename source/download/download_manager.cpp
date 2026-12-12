@@ -62,6 +62,48 @@ std::string Hex32(int32_t rc) {
     return buf;
 }
 
+// Best-effort title id from a pkg filename ("IV0000-APOL00004_00-...",
+// "...-CUSA45390-..."): 4 uppercase letters + 5 digits. Used only as a
+// fallback for records saved before title ids were persisted, so an
+// installed job whose download file was deleted still resolves its
+// appmeta icon.
+std::string TitleIdFromFilename(const std::string& filename) {
+    auto isUpper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+    for (size_t i = 0; i + 9 <= filename.size(); ++i) {
+        bool ok = true;
+        for (int k = 0; k < 4; ++k) ok = ok && isUpper(filename[i + k]);
+        for (int k = 4; k < 9; ++k) ok = ok && isDigit(filename[i + k]);
+        if (ok) {
+            // Require a non-letter/digit boundary before the match so a
+            // longer alphanumeric run does not yield a false segment.
+            if (i > 0 && (isUpper(filename[i - 1]) || isDigit(filename[i - 1]))) continue;
+            return filename.substr(i, 9);
+        }
+    }
+    return "";
+}
+
+// Icon source resolution that does NOT depend on the download file
+// still existing (it is deleted after install by default): prefer the
+// installed app's appmeta icon, then the installed app.pkg, then the
+// /data/pkg copy, then the download itself.
+std::string ResolveIconSource(const std::string& titleId, const std::string& downloadPath,
+                              const std::string& filename) {
+    if (!titleId.empty()) {
+        std::string appmeta = "/user/appmeta/" + titleId + "/icon0.png";
+        if (util::FileExists(appmeta)) return appmeta;
+        std::string installedPkg = "/user/app/" + titleId + "/app.pkg";
+        if (util::FileExists(installedPkg)) return installedPkg;
+    }
+    if (!filename.empty()) {
+        std::string pkgCopy = "/data/pkg/" + filename;
+        if (util::FileExists(pkgCopy)) return pkgCopy;
+    }
+    if (!downloadPath.empty() && util::FileExists(downloadPath)) return downloadPath;
+    return "";
+}
+
 bool IsReResolvableCode(int code) {
     // Transient / expiry-shaped failures worth a fresh resolve attempt.
     return code == 3 || code == 22 || code == 6 || code == 2 || code == 29;
@@ -156,44 +198,56 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                     v.total = onDisk;
                     v.done = onDisk;
                 }
+                // Identity/icon must survive the download file being
+                // deleted after install: persisted ids first, then the
+                // header (when the file is still here), then a filename
+                // heuristic for pre-persistence records.
+                v.contentId = rec.content_id;
+                v.titleId = rec.title_id;
                 installer::PkgInfo pkgInfo;
                 if (installer::ParsePkgHeader(recDir + "/" + rec.filename, &pkgInfo, nullptr)) {
                     v.contentId = pkgInfo.contentId;
                     v.titleId = pkgInfo.titleId;
-                    std::string iconSrc = recDir + "/" + rec.filename;
-                    if (!util::FileExists(iconSrc)) {
-                        std::string appmeta =
-                            "/user/appmeta/" + pkgInfo.titleId + "/icon0.png";
-                        std::string pkgCopy = "/data/pkg/" + rec.filename;
-                        std::string installedPkg =
-                            "/user/app/" + pkgInfo.titleId + "/app.pkg";
-                        if (util::FileExists(appmeta)) {
-                            iconSrc = appmeta;
-                        } else if (util::FileExists(pkgCopy)) {
-                            iconSrc = pkgCopy;
-                        } else if (util::FileExists(installedPkg)) {
-                            iconSrc = installedPkg;
-                        }
+                    if (db_) {
+                        db_->SetPkgIdentity(rec.id, pkgInfo.contentId, pkgInfo.titleId);
+                        db_->Save();
                     }
-                    v.iconSourcePath = iconSrc;
                 }
+                if (v.titleId.empty()) v.titleId = TitleIdFromFilename(rec.filename);
+                v.iconSourcePath =
+                    ResolveIconSource(v.titleId, recDir + "/" + rec.filename, rec.filename);
             }
             views_.push_back(v);
 
             if (rec.status == "install_failed") {
                 // The user may have finished the install manually from
                 // Package Installer since last run: detect it once.
+                // Title id may come from persistence/filename when the
+                // download file is already gone.
+                std::string titleId = views_.back().titleId;
                 installer::PkgInfo info;
                 std::string perr;
                 std::string fpath = recDir + "/" + rec.filename;
-                if (installer::ParsePkgHeader(fpath, &info, &perr) &&
-                    installer::AppExistsByTitleId(info.titleId)) {
+                long long parsedSize = 0;
+                if (installer::ParsePkgHeader(fpath, &info, &perr)) {
+                    titleId = info.titleId;
+                    parsedSize = info.fileSize;
+                }
+                if (!titleId.empty() && installer::AppExistsByTitleId(titleId)) {
                     views_.back().statusText = "installed";
-                    views_.back().total = info.fileSize;
-                    views_.back().done = info.fileSize;
+                    if (parsedSize > 0) {
+                        views_.back().total = parsedSize;
+                        views_.back().done = parsedSize;
+                    } else if (views_.back().total == 0) {
+                        long long sz = util::FileSize("/user/app/" + titleId + "/app.pkg");
+                        if (sz > 0) {
+                            views_.back().total = sz;
+                            views_.back().done = sz;
+                        }
+                    }
                     if (db_->UpdateStatus(rec.id, "installed")) db_->Save();
                     app::GetLogger().Info("restore: %s detected installed (title %s)",
-                                          rec.filename.c_str(), info.titleId.c_str());
+                                          rec.filename.c_str(), titleId.c_str());
                 }
                 continue;
             }
@@ -645,6 +699,9 @@ std::vector<JobView> DownloadManager::Jobs() {
                         v.contentId = pkgInfo.contentId;
                         v.titleId = pkgInfo.titleId;
                         v.iconSourcePath = path;
+                        // Persisted with the status save below, so the
+                        // identity survives delete-after-install.
+                        if (db_) db_->SetPkgIdentity(v.id, pkgInfo.contentId, pkgInfo.titleId);
                     }
                 } else {
                     dbStatus = "failed_verify";
@@ -867,15 +924,12 @@ void DownloadManager::InstallLoop() {
             // total==0, which would render as "installed 0B" + empty bar.
             long long installedSize = util::FileSize(task.path);
             std::string iconSource;
-            if (ok) {
-                if (outcome.titleKnown) {
-                    std::string appmeta =
-                        "/user/appmeta/" + outcome.titleId + "/icon0.png";
-                    if (util::FileExists(appmeta)) iconSource = appmeta;
-                }
-                if (iconSource.empty() && util::FileExists(task.path)) iconSource = task.path;
-                if (iconSource.empty() && outcome.titleKnown) {
-                    iconSource = "/user/app/" + outcome.titleId + "/app.pkg";
+            if (ok && outcome.titleKnown) {
+                std::string base = task.path;
+                std::string fname = base.substr(base.find_last_of('/') + 1);
+                iconSource = ResolveIconSource(outcome.titleId, task.path, fname);
+                if (db_) {
+                    db_->SetPkgIdentity(task.jobId, outcome.contentId, outcome.titleId);
                 }
             }
             std::lock_guard<std::mutex> lock(mutex_);
@@ -888,6 +942,10 @@ void DownloadManager::InstallLoop() {
                         v.done = installedSize;
                     }
                     if (!iconSource.empty()) v.iconSourcePath = iconSource;
+                    if (ok && outcome.titleKnown) {
+                        if (!outcome.contentId.empty()) v.contentId = outcome.contentId;
+                        if (!outcome.titleId.empty()) v.titleId = outcome.titleId;
+                    }
                 }
             }
             if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();

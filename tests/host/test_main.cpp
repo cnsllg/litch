@@ -180,6 +180,16 @@ int main() {
     CHECK(db2.AttemptsOf("job-2") == 3);
     CHECK(db2.AttemptsOf("nope") == -1);
 
+    // PKG identity (content/title id) persists across save/reload so the
+    // Queue icon survives delete-after-install.
+    CHECK(db2.SetPkgIdentity("job-2", "EP0297-CUSA45390_00-0158818094014204", "CUSA45390"));
+    CHECK(!db2.SetPkgIdentity("nope", "x", "y"));
+    CHECK(db2.Save());
+    litch::app::JobDb dbIdentity;
+    CHECK(dbIdentity.Load(dbPath));
+    CHECK(dbIdentity.Jobs()[1].content_id == "EP0297-CUSA45390_00-0158818094014204");
+    CHECK(dbIdentity.Jobs()[1].title_id == "CUSA45390");
+
     // Remove: cancelled jobs delete their record instead of lingering as
     // a terminal entry that shadows newer jobs for the same origin URL.
     CHECK(db2.Remove("job-1"));

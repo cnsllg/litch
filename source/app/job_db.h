@@ -14,6 +14,8 @@ struct JobRecord {
     std::string origin_url;  // origin URL from Telegram (re-resolve source)
     std::string filename;    // target file name in downloads/ (base name only)
     std::string subdir;      // optional shared folder under downloads/ (Phase 9)
+    std::string content_id;  // parsed PKG header content id (optional, v1)
+    std::string title_id;    // parsed PKG header title id (optional, v1)
     std::string status;      // waiting|active|paused|complete|error|installed|failed_verify
     int attempts = 0;
     long long created_at = 0;  // unix seconds
@@ -29,6 +31,10 @@ public:
     const std::vector<JobRecord>& Jobs() const { return jobs_; }
     void Add(JobRecord job);
     bool UpdateStatus(const std::string& id, const std::string& status);
+    // Persist parsed PKG identity so icons/metadata survive the
+    // download file being deleted after install.
+    bool SetPkgIdentity(const std::string& id, const std::string& contentId,
+                        const std::string& titleId);
     bool UpdateGid(const std::string& id, const std::string& gid);
     bool SetAttempts(const std::string& id, int attempts);
     int AttemptsOf(const std::string& id) const;  // -1 when not found
