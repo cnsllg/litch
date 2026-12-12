@@ -143,7 +143,11 @@ std::string MountName(const unsigned char* entry) {
 // the longest prefix of dir; /user is tried next because /data lives on
 // the user partition even when it has no mount entry of its own.
 bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
-    const size_t bufSize = (size_t)kMaxMounts * kKernelStatfsSize;
+    // Oversized on purpose: the kernel struct stride is not yet measured
+    // on console (472 assumed), and a too-small buffer here is the prime
+    // suspect for a heap-corruption crash after getfsstat. See
+    // DebugMountListDump for the stride measurement.
+    const size_t bufSize = (size_t)kMaxMounts * 4096;
     unsigned char* all = (unsigned char*)malloc(bufSize);
     if (!all) return false;
     memset(all, 0, bufSize);
@@ -327,28 +331,57 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
             lines.push_back(buf);
         }
 
-        const size_t allSize = (size_t)kMaxMounts * kKernelStatfsSize;
-        unsigned char* all = (unsigned char*)malloc(allSize);
-        if (all) {
-            memset(all, 0, allSize);
-            log.Info("fsdump step: sys395 begin");
-            long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)allSize, kMntNowait);
-            log.Info("fsdump step: sys395 done rc=%ld", count);
-            snprintf(buf, sizeof(buf), "sys395 getfsstat rc=%ld parsedFreeBytes=%lld", count,
-                     FreeSpaceViaMountList(dir, &parsedFree) ? parsedFree : -1LL);
-            lines.push_back(buf);
-            if (count > 0) {
-                if (count > kMaxMounts) count = kMaxMounts;
-                std::string mounts;
-                for (long i = 0; i < count; ++i) {
-                    mounts += " ";
-                    mounts += MountName(all + (size_t)i * kKernelStatfsSize);
-                }
-                lines.push_back("sys395 mounts:" + mounts);
-            }
-            free(all);
-        }
     }
+#endif
+    return lines;
+}
+
+std::vector<std::string> DebugMountListDump(const std::string& dir) {
+    std::vector<std::string> lines;
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    char buf[256];
+    const size_t bufSize = 1u << 20;
+    unsigned char* all = (unsigned char*)malloc(bufSize);
+    if (!all) {
+        log.Warn("mountlist step: malloc %zu failed", bufSize);
+        return lines;
+    }
+    memset(all, 0x5A, bufSize);
+    log.Info("mountlist step: getfsstat begin dir=%s", dir.c_str());
+    long rc = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
+    log.Info("mountlist step: getfsstat done rc=%ld", rc);
+
+    // Bytes written: structs are mostly zero-filled by the kernel, so the
+    // overwritten region ends where the 0x5A sentinel survives.
+    size_t written = bufSize;
+    while (written > 0 && all[written - 1] == 0x5A) --written;
+
+    char name0[kKernelStatfsMntonnameLen + 1];
+    memcpy(name0, all + kKernelStatfsMntonnameOff, kKernelStatfsMntonnameLen);
+    name0[kKernelStatfsMntonnameLen] = '\0';
+    snprintf(buf, sizeof(buf), "getfsstat rc=%ld written~%zu entry0@384=%.88s", rc, written, name0);
+    lines.push_back(buf);
+
+    const char* needles[] = {"/user", "/data"};
+    for (const char* needle : needles) {
+        const size_t nlen = strlen(needle);
+        std::string offsets;
+        int found = 0;
+        if (written >= nlen) {
+            for (size_t i = 0; i + nlen <= written && found < 4; ++i) {
+                if (memcmp(all + i, needle, nlen) == 0) {
+                    char tmp[32];
+                    snprintf(tmp, sizeof(tmp), " %zu", i);
+                    offsets += tmp;
+                    ++found;
+                }
+            }
+        }
+        lines.push_back(std::string("mountlist offsets of ") + needle + ":" + offsets);
+    }
+    log.Info("mountlist step: scan done");
+    free(all);
 #endif
     return lines;
 }

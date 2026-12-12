@@ -29,6 +29,11 @@ long long FreeSpaceBytes(const std::string& dir);
 // Each returned string fits one log line.
 std::vector<std::string> DebugFsDump(const std::string& dir);
 
+// getfsstat (395) mount-list probe with a sentinel-filled oversized
+// buffer: reports the return count, bytes actually written, and where
+// "/user"/"/data" mount names land, to measure the kernel struct stride.
+std::vector<std::string> DebugMountListDump(const std::string& dir);
+
 // Sanitize server/host file names: basename only, chars outside
 // [A-Za-z0-9._\- ] -> '_', no leading dots/spaces. Empty -> "download".
 std::string SanitizeFilename(const std::string& input);

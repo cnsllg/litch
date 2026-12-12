@@ -79,6 +79,10 @@ int main() {
         log.Info("fsdump: %s", line.c_str());
     }
     log.Info("fsdump: done");
+    for (const auto& line : litch::util::DebugMountListDump(litch::paths::DataRoot())) {
+        log.Info("fsdump: %s", line.c_str());
+    }
+    log.Info("fsdump: mountlist done");
 
     if (!litch::platform::NetInit()) {
         log.Error("network init failed - downloads will not work");
