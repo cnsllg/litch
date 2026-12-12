@@ -42,6 +42,7 @@ struct TelegramJobInfo {
     int64_t done = 0;
     int64_t total = 0;
     int speed = 0;
+    long long createdEpoch = 0;
 };
 
 bool IsTerminalStatus(const std::string& statusText);

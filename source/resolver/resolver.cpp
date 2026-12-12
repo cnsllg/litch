@@ -1,5 +1,10 @@
 #include "resolver/resolver.h"
 
+#include "resolver/mediafire.h"
+#include "resolver/mediafire_parse.h"
+#include "resolver/pixeldrain.h"
+#include "resolver/vikingfile.h"
+
 namespace litch::resolver {
 namespace {
 
@@ -19,31 +24,36 @@ std::string HostOf(const std::string& url) {
     return host;
 }
 
-Result MakeError(const std::string& host, const std::string& message) {
-    Result r;
-    r.kind = Kind::Error;
-    r.host = host;
-    r.message = message;
-    return r;
-}
-
 }  // namespace
 
-Result Resolve(const std::string& rawUrl, download::HttpFetcher& fetcher) {
-    std::string url = rawUrl;
-    // Konvensi MLTB: url::password — Phase 3 abaikan password (Phase 6 MediaFire).
-    size_t sep = url.find("::");
-    if (sep != std::string::npos) url = url.substr(0, sep);
-
-    const std::string host = HostOf(url);
-    if (host.find("pixeldrain") != std::string::npos ||
-        host.find("mediafire") != std::string::npos ||
-        host.find("vikingfile") != std::string::npos) {
-        return MakeError(host, "Host " + host +
-                                   " is supported from Phase 6. Phase 3 only "
-                                   "accepts direct .pkg links");
+Result Resolve(const std::string& url, download::HttpFetcher& fetcher,
+               const std::string& pixeldrainApiKey) {
+    std::string clean = url;
+    std::string password;
+    // Convention: <url>::<password> (MediaFire, Phase 6). The password is
+    // forwarded intact to the host resolver and never logged (managers
+    // log util::RedactUrlPassword forms of URLs).
+    size_t sep = clean.find("::");
+    if (sep != std::string::npos) {
+        password = clean.substr(sep + 2);
+        clean = clean.substr(0, sep);
     }
-    return ResolveDirect(url, fetcher, host);
+
+    const std::string host = HostOf(clean);
+    if (host.find("pixeldrain") != std::string::npos) {
+        return ResolvePixeldrain(clean, pixeldrainApiKey, fetcher, host);
+    }
+    if (host.find("mediafire") != std::string::npos) {
+        if (MediaFireIsFolderUrl(clean)) {
+            return ResolveMediaFireFolder(clean, password, fetcher, host);
+        }
+        return ResolveMediaFire(clean, password, fetcher, host);
+    }
+    if (host.find("vikingfile") != std::string::npos ||
+        host.find("vik1ngfile") != std::string::npos) {
+        return ResolveVikingfile(clean, fetcher, host);
+    }
+    return ResolveDirect(clean, fetcher, host);
 }
 
 }  // namespace litch::resolver

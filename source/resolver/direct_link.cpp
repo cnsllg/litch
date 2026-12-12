@@ -34,11 +34,11 @@ Result MakeError(const std::string& host, const std::string& message) {
 }  // namespace
 
 Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
-                     const std::string& host) {
+                     const std::string& host, const std::vector<std::string>& headers) {
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
         return MakeError(host, "URL must start with http:// or https://");
     }
-    download::PreflightResult pre = fetcher.Preflight(url);
+    download::PreflightResult pre = fetcher.Preflight(url, headers);
     if (!pre.ok) {
         return MakeError(host, "Failed to inspect link: " + pre.error);
     }
@@ -49,8 +49,7 @@ Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
     bool isPkg = EndsWithPkg(name);
     bool isOctet = pre.contentType.find("octet-stream") != std::string::npos;
     if (!isPkg && !isOctet) {
-        return MakeError(host, "Not a .pkg file (" + name +
-                                   "). Phase 3 only accepts direct .pkg links");
+        return MakeError(host, "Not a .pkg file (" + name + "). Send a direct .pkg link.");
     }
     Result r;
     r.kind = Kind::Direct;
@@ -58,6 +57,7 @@ Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
     r.url = pre.finalUrl.empty() ? url : pre.finalUrl;
     r.filename = name;
     r.size = pre.size;
+    r.headers = headers;
     return r;
 }
 

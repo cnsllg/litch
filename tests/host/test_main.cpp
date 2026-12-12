@@ -11,6 +11,9 @@
 #include "app/settings.h"
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
+#include "resolver/mediafire_parse.h"
+#include "resolver/pixeldrain_parse.h"
+#include "resolver/vikingfile_parse.h"
 #include "storage/paths.h"
 #include "telegram/commands.h"
 #include "telegram/telegram_client.h"
@@ -283,6 +286,132 @@ int main() {
     CHECK(litch::util::RedactUrlPassword("https://user:pw@x.com/a.pkg") ==
           "https://user:***@x.com/a.pkg");
     CHECK(litch::util::RedactUrlPassword("https://x.com/a.pkg") == "https://x.com/a.pkg");
+
+    // Base64 round-trips (util) + known vectors
+    CHECK(litch::util::Base64Encode("Man") == "TWFu");
+    CHECK(litch::util::Base64Encode("Ma") == "TWE=");
+    CHECK(litch::util::Base64Encode("M") == "TQ==");
+    CHECK(litch::util::Base64Decode("TWFu") == "Man");
+    CHECK(litch::util::Base64Decode("TWE=") == "Ma");
+    CHECK(litch::util::Base64Decode("TWE") == "Ma");  // missing padding tolerated
+    CHECK(litch::util::Base64Decode(litch::util::Base64Encode("https://x.y/z.pkg")) ==
+          "https://x.y/z.pkg");
+    CHECK(litch::util::Base64Decode("!!!not-base64!!!").empty());
+
+    // Pixeldrain parsing (Phase 6): fixtures + error envelope + URL forms
+    {
+        using namespace litch::resolver;
+        PixeldrainFileInfo info;
+        CHECK(PixeldrainParseFileInfo(ReadAll("fixtures/pixeldrain_file_info.json"), &info,
+                                      nullptr, nullptr));
+        CHECK(info.id == "AbC12345" && info.name == "ExampleGame.pkg");
+        CHECK(info.size == 123456789 && info.availability.empty());
+        CHECK(info.hasCanDownload && info.canDownload);
+
+        std::string title;
+        std::vector<PixeldrainListEntry> files;
+        CHECK(PixeldrainParseList(ReadAll("fixtures/pixeldrain_list.json"), &title, &files,
+                                  nullptr, nullptr));
+        CHECK(title == "Example list" && files.size() == 2);
+        CHECK(files[0].id == "FileA001" && files[0].name == "a.pkg" && files[0].size == 111);
+        CHECK(files[1].id == "FileB002" && files[1].size == 222);
+
+        std::string errValue;
+        std::string errMessage;
+        CHECK(!PixeldrainParseFileInfo(
+            "{\"success\":false,\"value\":\"not_found\",\"message\":\"gone\"}", &info,
+            &errValue, &errMessage));
+        CHECK(errValue == "not_found" && errMessage == "gone");
+        CHECK(PixeldrainParseError(
+            "{\"success\":false,\"value\":\"ip_rate_limit_reached\",\"message\":\"slow down\"}",
+            &errValue, &errMessage));
+        CHECK(errValue == "ip_rate_limit_reached");
+
+        bool isList = false;
+        std::string id;
+        CHECK(PixeldrainExtractId("https://pixeldrain.com/u/AbC12345", &isList, &id));
+        CHECK(!isList && id == "AbC12345");
+        CHECK(PixeldrainExtractId("https://pixeldrain.com/l/List1234", &isList, &id));
+        CHECK(isList && id == "List1234");
+        CHECK(PixeldrainExtractId("https://pixeldrain.com/api/file/AbC12345/info", &isList,
+                                  &id));
+        CHECK(!isList && id == "AbC12345");
+        CHECK(!PixeldrainExtractId("https://pixeldrain.com/d/AbC12345", &isList, &id));
+        CHECK(!PixeldrainExtractId("https://example.com/u/AbC12345/x/y/z", &isList, &id) ||
+              id == "AbC12345");
+    }
+
+    // MediaFire parsing (Phase 6): fixtures, scrambled, password, folder API
+    {
+        using namespace litch::resolver;
+        std::string direct;
+        CHECK(MediaFireExtractDirectLink(ReadAll("fixtures/mediafire_file.html"), &direct));
+        CHECK(direct == "https://download1234.mediafire.com/abc123def456/ExampleGame.pkg");
+        CHECK(MediaFireExtractDirectLink(ReadAll("fixtures/mediafire_scrambled.html"),
+                                         &direct));
+        CHECK(direct == "https://download1234.mediafire.com/abc123def456/ExampleGame.pkg");
+        CHECK(!MediaFirePageNeedsPassword(ReadAll("fixtures/mediafire_file.html")));
+
+        std::string pwHtml = ReadAll("fixtures/mediafire_password.html");
+        CHECK(MediaFirePageNeedsPassword(pwHtml));
+        CHECK(!MediaFireExtractDirectLink(pwHtml, &direct));
+
+        // aria-label-only and protocol-relative variants (inline)
+        CHECK(MediaFireExtractDirectLink(
+                  "<a href=\"https://download9.mediafire.com/k/f.pkg\" "
+                  "aria-label=\"Download file\">x</a>",
+                  &direct));
+        CHECK(direct == "https://download9.mediafire.com/k/f.pkg");
+        CHECK(MediaFireExtractDirectLink(
+                  "<a id=\"downloadButton\" href=\"//download9.mediafire.com/k/f.pkg\">x</a>",
+                  &direct));
+        CHECK(direct == "https://download9.mediafire.com/k/f.pkg");
+
+        CHECK(MediaFireIsDirectCdnUrl("https://download1234.mediafire.com/a/b.pkg"));
+        CHECK(!MediaFireIsDirectCdnUrl("https://www.mediafire.com/file/abc/f.pkg"));
+        CHECK(MediaFireIsFolderUrl("https://www.mediafire.com/folder/abc123/MyFolder"));
+        CHECK(MediaFireExtractFolderKey("https://www.mediafire.com/folder/abc123/MyFolder") ==
+              "abc123");
+
+        std::string title;
+        std::string apiErr;
+        CHECK(MediaFireParseFolderInfo(
+            "{\"response\":{\"result\":\"success\",\"folder\":{\"name\":\"My Folder\"}}}",
+            &title, &apiErr));
+        CHECK(title == "My Folder");
+
+        std::vector<MediaFireFolderFile> files;
+        std::vector<MediaFireFolderEntry> folders;
+        int chunkNumber = 0;
+        int chunkCount = 0;
+        CHECK(MediaFireParseFolderContent(
+            "{\"response\":{\"result\":\"success\",\"chunk_number\":1,\"chunk_count\":2,"
+            "\"folder_contents\":{\"files\":[{\"quickkey\":\"qk1\",\"filename\":\"a.pkg\","
+            "\"size\":\"111\"}],\"folders\":[{\"folderkey\":\"fk9\",\"name\":\"Sub\"}]}}}",
+            &files, &folders, &chunkNumber, &chunkCount, &apiErr));
+        CHECK(files.size() == 1 && files[0].quickkey == "qk1" && files[0].size == 111);
+        CHECK(folders.size() == 1 && folders[0].key == "fk9" && folders[0].name == "Sub");
+        CHECK(chunkNumber == 1 && chunkCount == 2);
+        CHECK(!MediaFireParseFolderContent(
+            "{\"response\":{\"result\":\"error\",\"errortext\":\"Invalid folder key\"}}",
+            &files, &folders, nullptr, nullptr, &apiErr));
+        CHECK(apiErr == "Invalid folder key");
+    }
+
+    // Vikingfile parsing (Phase 6): fixture JSON link wins; plain page -> none
+    {
+        using namespace litch::resolver;
+        std::string direct;
+        CHECK(VikingExtractDirectLink(ReadAll("fixtures/vikingfile_page.html"), &direct));
+        CHECK(direct == "https://cdn.vikingfile.com/download/token123/ExampleGame.pkg");
+        CHECK(!VikingExtractDirectLink(
+            "<html><body><div class=\"cf-turnstile\"></div>verify</body></html>", &direct));
+        CHECK(VikingExtractDirectLink(
+                  "<a class=\"btn download-link\" "
+                  "href=\"https://vikingfile.com/download/tok/f.pkg\">Download</a>",
+                  &direct));
+        CHECK(direct == "https://vikingfile.com/download/tok/f.pkg");
+    }
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -86,6 +86,15 @@ progress edits and a final notification arrive in the same chat. Unknown
 chats are ignored once paired. Restarting mid-polling does not duplicate
 commands (persistent offset in `telegram_offset.txt`).
 
+**Phase 6 — host resolvers:** Pixeldrain file/list links (API key
+optional, key never forwarded off pixeldrain.com), MediaFire file pages
+(including scrambled links, `url::password` protected files, and
+recursive folders), and Vikingfile (best-effort page extraction, otherwise
+browser instructions; pasted direct links download single-stream with a
+Referer header) all resolve from the PS4 itself — send the page link to
+the bot and the direct file is queued. Folder/list links expand to one
+job per file, each re-resolvable on its own if its CDN link expires.
+
 ## Project structure
 
 ```

@@ -804,17 +804,41 @@ gate, by design until the install phase.
 
 **Goal:** the main hosts work with no intermediary PC.
 
-- [ ] **Pixeldrain** (§7.2B): file API + folder list using the user's API key;
+- [x] **Pixeldrain** (§7.2B): file API + folder list using the user's API key;
       CDN redirect fallback; human-readable 429 messages.
-- [ ] **MediaFire** (§7.2C): files (including scrambled + password + repair link)
+      *(Auth `Basic base64(":<key>")` per official API docs; file info via
+      `/api/file/<id>/info` with availability/captcha mapping; download
+      preflighted to the CDN URL and the key is never forwarded to a
+      non-pixeldrain host; `/u/` + `/l/` + `/api/file|list/` forms; lists
+      expand to one job per file.)*
+- [x] **MediaFire** (§7.2C): files (including scrambled + password + repair link)
       and the recursive folder API 1.5.
-- [ ] **Vikingfile** (§7.2D): best-effort extraction + the `NeedsBrowser`
+      *(Extraction order: `data-scrambled-url` base64 → `downloadButton` →
+      `aria-label="Download file"` → direct `download*.mediafire.com` href;
+      www intermediate layer followed once; password POST `downloadp` from
+      the `url::password` suffix; folders via API 1.5 `get_info`/`get_content`
+      chunks, recursive to depth 3 / 200 files, each file resolved per file.)*
+- [x] **Vikingfile** (§7.2D): best-effort extraction + the `NeedsBrowser`
       path with clear instructions; a pasted direct link accepted by the generic resolver.
-- [ ] Per-host policies (§7.3) applied as per-download aria2 options.
-- [ ] Saved (sanitized) host HTML fixtures for `tests/host/`; extractors tested offline.
+      *(Page JSON `"link"` / `download-link` anchor extraction, otherwise
+      `NeedsBrowser` with the browser instructions; pasted `/download/`
+      links resolve directly under the policies below.)*
+- [x] Per-host policies (§7.3) applied as per-download aria2 options.
+      *(MediaFire: Referer + user split. Pixeldrain: user split, auth
+      header only to pixeldrain.com. Vikingfile: split 1 + Referer.)*
+- [x] Saved (sanitized) host HTML fixtures for `tests/host/`; extractors tested offline.
+      *(Synthetic fixtures under `tests/host/fixtures/`; pure parsers in
+      `*_parse.cpp` host-tested — 168 checks total.)*
 
 **Deliverable:** one successful example per host from Telegram (Vikingfile = the pasted-direct-link path).
 **Exit criteria:** no host crashes the application; every failure takes the form of a reasonable message.
+
+**Phase 6 status:** code + PS4 build + host tests (168 checks) complete;
+live verification against real Pixeldrain/MediaFire/Vikingfile links from
+Telegram awaits the project owner — the package is deployed to
+`/data/pkg/Litch.pkg` via FTP. Pixeldrain API key is optional
+(`pixeldrain_api_key` in `config.json`); anonymous links work until rate
+limits/captchas apply, which surface as plain-language errors.
 
 ### Phase 7 — PKG installer & verification
 

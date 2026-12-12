@@ -278,6 +278,29 @@ not aria2, is the source of truth for jobs.
 - System clock skew breaks TLS verification for everything at once;
   when all HTTPS fails, suspect the console date/time first.
 
+### 7.7 Host resolvers (Phase 6)
+
+- Pure parsing lives in `resolver/*_parse.cpp` (no curl/fetcher deps) so
+  host tests link it without libcurl headers; network orchestration is
+  in `resolver/<host>.cpp`. Follow that split for new hosts, with a
+  synthetic fixture in `tests/host/fixtures/`.
+- Pixeldrain auth is `Authorization: Basic base64(":<api-key>")` (empty
+  username). Download URLs are preflighted to the CDN; **never forward
+  the key header to a non-pixeldrain.com final URL**.
+- MediaFire extraction order: `data-scrambled-url` (base64) →
+  `downloadButton` href → `aria-label="Download file"` href → direct
+  `download*.mediafire.com` href. A www.mediafire.com intermediate is
+  followed once. Passwords come from the `url::password` suffix, are
+  POSTed as `downloadp`, and must never reach logs
+  (`util::RedactUrlPassword` at every URL log site).
+- Folder/list results expand in `download_manager` to one job per file;
+  each job's DB origin is its own page URL so expiry re-resolve
+  re-resolves that file only. JobView carries `createdEpoch`, which the
+  Telegram poller uses to associate folder jobs with the queued link.
+- Vikingfile has no official download API (Turnstile in browser):
+  best-effort page extraction only, otherwise `NeedsBrowser`. Pasted
+  direct links use split=1 + `Referer: https://vikingfile.com/`.
+
 ## 8. Testing & verification discipline
 
 - Host tests (`make -C tests/host run`) must pass before every build

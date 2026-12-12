@@ -57,6 +57,7 @@ std::vector<TelegramJobInfo> ToInfos(const std::vector<download::JobView>& views
         info.done = v.done;
         info.total = v.total;
         info.speed = v.speed;
+        info.createdEpoch = v.createdEpoch;
         out.push_back(info);
     }
     return out;
@@ -459,6 +460,18 @@ void TelegramPoller::TickProgress() {
             if (job.originUrl == it->url && tracked_.find(job.id) == tracked_.end()) {
                 found = &job;
                 break;
+            }
+        }
+        if (!found && now - it->queuedEpoch >= 3) {
+            // Folder/list links expand to per-file jobs whose origin URLs
+            // are the file pages, not the folder URL: associate the first
+            // still-untracked job created after this link was queued.
+            for (const auto& job : jobs) {
+                if (tracked_.find(job.id) == tracked_.end() &&
+                    job.createdEpoch >= it->queuedEpoch - 2) {
+                    found = &job;
+                    break;
+                }
             }
         }
         if (!found) {

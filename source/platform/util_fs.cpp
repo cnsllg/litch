@@ -16,6 +16,75 @@
 #include <unistd.h>
 
 namespace litch::util {
+namespace {
+
+const char kBase64Alphabet[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+int Base64Value(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+}  // namespace
+
+std::string Base64Encode(const std::string& input) {
+    std::string out;
+    size_t i = 0;
+    while (i + 3 <= input.size()) {
+        uint32_t n = ((uint32_t)(unsigned char)input[i] << 16) |
+                     ((uint32_t)(unsigned char)input[i + 1] << 8) |
+                     (uint32_t)(unsigned char)input[i + 2];
+        out += kBase64Alphabet[(n >> 18) & 63];
+        out += kBase64Alphabet[(n >> 12) & 63];
+        out += kBase64Alphabet[(n >> 6) & 63];
+        out += kBase64Alphabet[n & 63];
+        i += 3;
+    }
+    size_t rem = input.size() - i;
+    if (rem == 1) {
+        uint32_t n = (uint32_t)(unsigned char)input[i] << 16;
+        out += kBase64Alphabet[(n >> 18) & 63];
+        out += kBase64Alphabet[(n >> 12) & 63];
+        out += '=';
+        out += '=';
+    } else if (rem == 2) {
+        uint32_t n = ((uint32_t)(unsigned char)input[i] << 16) |
+                     ((uint32_t)(unsigned char)input[i + 1] << 8);
+        out += kBase64Alphabet[(n >> 18) & 63];
+        out += kBase64Alphabet[(n >> 12) & 63];
+        out += kBase64Alphabet[(n >> 6) & 63];
+        out += '=';
+    }
+    return out;
+}
+
+std::string Base64Decode(const std::string& input) {
+    std::string clean;
+    for (char c : input) {
+        if (c == '=' || Base64Value(c) >= 0) clean += c;
+    }
+    // One padding group may be missing entirely in the wild; normalize.
+    while (!clean.empty() && clean.size() % 4 != 0) clean += '=';
+    std::string out;
+    for (size_t i = 0; i + 4 <= clean.size(); i += 4) {
+        int a = Base64Value(clean[i]);
+        int b = Base64Value(clean[i + 1]);
+        int c = Base64Value(clean[i + 2]);
+        int d = Base64Value(clean[i + 3]);
+        if (a < 0 || b < 0) return "";
+        uint32_t n = ((uint32_t)a << 18) | ((uint32_t)b << 12) |
+                     ((uint32_t)(c < 0 ? 0 : c) << 6) | (uint32_t)(d < 0 ? 0 : d);
+        out += (char)((n >> 16) & 0xFF);
+        if (clean[i + 2] != '=') out += (char)((n >> 8) & 0xFF);
+        if (clean[i + 3] != '=') out += (char)(n & 0xFF);
+    }
+    return out;
+}
 
 bool EnsureDir(const std::string& path) {
     if (path.empty()) return false;

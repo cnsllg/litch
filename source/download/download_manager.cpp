@@ -128,6 +128,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.originUrl = rec.origin_url;
             v.filename = rec.filename;
             v.statusText = rec.status;
+            v.createdEpoch = rec.created_at;
             views_.push_back(v);
 
             if (!isUnfinished(rec)) continue;
@@ -277,9 +278,99 @@ void DownloadManager::WorkerLoop() {
 void DownloadManager::ProcessTask(const ResolveTask& task) {
     auto& log = app::GetLogger();
     download::HttpFetcher fetcher(caCertPath_);
-    resolver::Result r = resolver::Resolve(task.url, fetcher);
-    log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld msg=%s", (int)r.kind,
-             r.filename.c_str(), (long long)r.size, r.message.c_str());
+    resolver::Result r = resolver::Resolve(task.url, fetcher, settings_.pixeldrain_api_key);
+    log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld items=%zu msg=%s",
+             (int)r.kind, r.filename.c_str(), (long long)r.size, r.items.size(), r.message.c_str());
+
+    if (r.kind == resolver::Kind::Folder) {
+        // One job per item. Each item keeps its own origin page URL in
+        // job_db, so expiry re-resolve restores that single file.
+        int added = 0;
+        for (size_t i = 0; i < r.items.size(); ++i) {
+            const resolver::Result& item = r.items[i];
+            if (item.kind != resolver::Kind::Direct) continue;
+            std::string filename = item.filename;
+            if (!item.relativePath.empty()) {
+                std::string flat = item.relativePath;
+                for (char& c : flat) {
+                    if (c == '/' || c == '\\') c = '_';
+                }
+                filename = util::SanitizeFilename(flat) + "_" + filename;
+            }
+            const std::string origin = !item.sourceUrl.empty() ? item.sourceUrl : item.url;
+            std::string jobId;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!task.jobId.empty() && i == 0) {
+                    // Restore/re-resolve of an existing record: reuse it
+                    // for the first item (folder restores effectively
+                    // only happen for brand-new tasks).
+                    jobId = task.jobId;
+                    bool exists = false;
+                    for (auto& v : views_) {
+                        if (v.id == jobId) {
+                            exists = true;
+                            v.pendingReResolve = false;
+                            v.statusText = "waiting";
+                            v.errorText.clear();
+                            v.filename = filename;
+                        }
+                    }
+                    if (!exists) continue;
+                    if (db_) {
+                        int att = db_->AttemptsOf(jobId);
+                        if (att >= 0 && db_->SetAttempts(jobId, att + 1)) db_->Save();
+                    }
+                } else {
+                    app::JobRecord rec;
+                    rec.id = NewJobId();
+                    rec.origin_url = origin;
+                    rec.filename = filename;
+                    rec.status = "waiting";
+                    rec.attempts = 1;
+                    jobId = rec.id;
+                    JobView v;
+                    v.id = rec.id;
+                    v.originUrl = origin;
+                    v.filename = filename;
+                    v.statusText = "waiting";
+                    v.total = item.size;
+                    v.createdEpoch = (long long)time(nullptr);
+                    views_.push_back(v);
+                    if (db_) {
+                        db_->Add(rec);
+                        db_->Save();
+                    }
+                }
+            }
+            if (item.size > 0) {
+                long long freeBytes = util::FreeSpaceBytes(downloadDir_);
+                if (freeBytes >= 0 && freeBytes < item.size) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    lastError_ = "not enough free space for " + filename;
+                    for (auto& v : views_) {
+                        if (v.id == jobId) {
+                            v.statusText = "error";
+                            v.errorText = "not enough free space";
+                        }
+                    }
+                    if (db_ && db_->UpdateStatus(jobId, "error")) db_->Save();
+                    log.Warn("not enough free space for %s (need %lld, free %lld)",
+                             filename.c_str(), (long long)item.size, freeBytes);
+                    continue;
+                }
+            }
+            const std::vector<std::string>& itemHeaders =
+                !item.headers.empty() ? item.headers : r.headers;
+            const int itemConnections =
+                item.maxConnections != 0 ? item.maxConnections : r.maxConnections;
+            engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections);
+            ++added;
+        }
+        log.Info("resolve folder: %s -> %d job(s) queued",
+                 util::RedactUrlPassword(task.url).c_str(), added);
+        return;
+    }
 
     if (r.kind != resolver::Kind::Direct) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -317,6 +408,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         v.filename = filename;
         v.statusText = "waiting";
         v.total = r.size;
+        v.createdEpoch = (long long)time(nullptr);
         views_.push_back(v);
         if (db_) {
             db_->Add(rec);

@@ -40,6 +40,7 @@ struct JobView {
     int error = 0;
     std::string path;
     bool pendingReResolve = false;
+    long long createdEpoch = 0;  // job_db created_at (0 when unknown)
 };
 
 class DownloadManager {

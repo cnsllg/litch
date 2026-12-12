@@ -39,6 +39,11 @@ std::vector<std::string> DebugMountListDump(const std::string& dir);
 // userinfo passwords ("://user:pass@host"). Non-URL text passes through.
 std::string RedactUrlPassword(const std::string& url);
 
+// Standard Base64 (with padding). Decode returns "" on invalid input
+// and tolerates missing padding / whitespace (MediaFire scrambled URLs).
+std::string Base64Encode(const std::string& input);
+std::string Base64Decode(const std::string& input);
+
 // Sanitize server/host file names: basename only, chars outside
 // [A-Za-z0-9._\- ] -> '_', no leading dots/spaces. Empty -> "download".
 std::string SanitizeFilename(const std::string& input);
