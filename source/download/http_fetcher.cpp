@@ -122,8 +122,12 @@ std::string TranslateError(CURLcode code, long httpCode) {
 
 int DebugCb(CURL*, curl_infotype type, char* data, size_t size, void*) {
     // Verbose transfer resolver saja (bukan unduhan aria2): menunjukkan
-    // titik macet (DNS/connect/TLS/headers) di app.log.
-    app::GetLogger().Info("curl[%d] %.*s", (int)type, (int)size, data);
+    // titik macet (DNS/connect/TLS/headers) di app.log. Hanya TEXT (0) dan
+    // HEADER_IN/OUT (1/2) yang dicatat — data biner TLS tidak.
+    if (type == CURLINFO_TEXT || type == CURLINFO_HEADER_IN ||
+        type == CURLINFO_HEADER_OUT) {
+        app::GetLogger().Info("curl[%d] %.*s", (int)type, (int)size, data);
+    }
     return 0;
 }
 
@@ -182,8 +186,12 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
         hlist = curl_slist_append(hlist, "Range: bytes=0-0");
     }
     if (hlist) curl_easy_setopt(c, CURLOPT_HTTPHEADER, hlist);
+    // Tanpa reuse: cleanup tidak menunggu penutupan koneksi dari cache.
+    curl_easy_setopt(c, CURLOPT_FORBID_REUSE, 1L);
 
+    app::GetLogger().Info("curl: perform start %s", url.c_str());
     CURLcode rc = curl_easy_perform(c);
+    app::GetLogger().Info("curl: perform done rc=%d", (int)rc);
     long http = 0;
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
     char* eff = nullptr;
@@ -201,6 +209,7 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     }
     if (hlist) curl_slist_free_all(hlist);
     curl_easy_cleanup(c);
+    app::GetLogger().Info("curl: cleanup done");
     return out;
 }
 
@@ -230,14 +239,14 @@ FetchResult HttpFetcher::PostForm(const std::string& url, const std::string& for
 PreflightResult HttpFetcher::Preflight(const std::string& url,
                                        const std::vector<std::string>& headers) {
     PreflightResult out;
-    FetchResult head = Perform(share_, caCertPath_, url, Method::Head, "", headers, 12, 0);
+    FetchResult head = Perform(share_, caCertPath_, url, Method::Head, "", headers, 8, 0);
     std::string filename = head.headerFilename;
     long long size = head.rangeTotal >= 0 ? head.rangeTotal : head.headerLength;
     std::string finalUrl = head.finalUrl;
     std::string contentType = head.contentType;
     bool headUsable = head.ok && (!filename.empty() || size >= 0);
     if (!headUsable) {
-        FetchResult range = Perform(share_, caCertPath_, url, Method::RangeGet, "", headers, 12, 0);
+        FetchResult range = Perform(share_, caCertPath_, url, Method::RangeGet, "", headers, 8, 0);
         if (range.ok) {
             if (filename.empty()) filename = range.headerFilename;
             if (range.rangeTotal >= 0) size = range.rangeTotal;
