@@ -891,18 +891,29 @@ Queue bar/size display for installed jobs after reinstall.
 
 **Goal:** a layperson can set up the bot & keys with no PC.
 
-- [ ] Complete Settings form: token (masked), `getMe` test showing @username,
+- [x] Complete Settings form: token (masked), `getMe` test showing @username,
       split/concurrency, auto-install on/off.
-      *(Pixeldrain key items dropped: its handler was removed in the
-      direct-link-first cleanup.)*
-- [ ] Import `config.json` from USB (`/mnt/usb*/litch/config.json`) + an import-result message.
-- [ ] IME for manually typed fields; token format validation before saving.
+      *(On TV via selectable fields + IME, and on the phone via the web
+      configuration server below. Pixeldrain key items dropped: its handler
+      was removed in the direct-link-first cleanup.)*
+- [x] Web configuration server instead of USB import (owner decision,
+      Dec 2026): the app serves a small HTML form on the LAN; the Settings
+      screen shows its address as a QR code plus a per-launch config token
+      in the URL path. USB import was dropped in favour of this.
+- [x] IME for manually typed fields; token format validation before saving.
+      *(BotFather format `<digits>:<35 chars>` validated on IME/web edits
+      and config imports; invalid values are rejected with a reason.)*
 - [x] The pairing screen shows the code + a clear expiry countdown.
       *(Shipped in Phase 5 Settings; Phase 8 keeps it and polishes.)*
-- [ ] Brief in-app guide: steps to create a bot via @BotFather (3–4 lines per step).
+- [x] Brief in-app guide: steps to create a bot via @BotFather (3–4 lines per step).
 
 **Deliverable:** setup from scratch to a connected bot using only the PS4 + phone.
 **Exit criteria:** a wrong token is rejected with actionable instructions.
+
+**Phase 8 status:** implementation complete (host tests 182 checks; QR
+encoder verified with a real decoder — OpenCV decoded representative
+config URLs exactly; PS4 build verified and deployed via FTP). Console
+verification by scanning the QR code with the phone is pending.
 
 ### Phase 9 — Folders, multiple files, and robustness (optional but planned)
 

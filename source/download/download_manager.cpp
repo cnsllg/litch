@@ -666,6 +666,12 @@ bool DownloadManager::EnqueueInstallLocked(const std::string& jobId, const std::
     return true;
 }
 
+void DownloadManager::UpdateRuntimeSettings(const app::Settings& settings) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    settings_.auto_install = settings.auto_install;
+    settings_.delete_pkg_after_install = settings.delete_pkg_after_install;
+}
+
 bool DownloadManager::RequestInstall(const std::string& jobId) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : views_) {

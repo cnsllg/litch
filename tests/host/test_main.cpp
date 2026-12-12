@@ -10,6 +10,7 @@
 #include "app/logger.h"
 #include "app/settings.h"
 #include "installer/pkg_verify.h"
+#include "platform/qr_code.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
 #include "storage/paths.h"
@@ -396,6 +397,45 @@ int main() {
         failedInst.statusText = "install_failed";
         failedInst.errorText = "Automatic install failed (0x00000001).";
         CHECK(FormatFinalMessage(failedInst).find("install failed") != std::string::npos);
+    }
+
+    // Bot token format validation + config JSON validation (Phase 8)
+    {
+        std::string good = "123456789:" + std::string(35, 'A');
+        CHECK(litch::app::IsValidBotTokenFormat(good));
+        CHECK(!litch::app::IsValidBotTokenFormat(""));
+        CHECK(!litch::app::IsValidBotTokenFormat("123456789"));
+        CHECK(!litch::app::IsValidBotTokenFormat("123456789:short"));
+        CHECK(!litch::app::IsValidBotTokenFormat("1234abcde:" + std::string(35, 'A')));
+        CHECK(!litch::app::IsValidBotTokenFormat("123456789:" + std::string(34, 'A') + "+"));
+        CHECK(!litch::app::IsValidBotTokenFormat("123:" + std::string(35, 'A')));
+
+        std::string err;
+        CHECK(litch::app::ValidateConfigJson(
+            "{\"telegram\":{\"bot_token\":\"" + good + "\"}}", &err));
+        CHECK(litch::app::ValidateConfigJson("{\"telegram\":{\"bot_token\":\"\"}}", &err));
+        CHECK(!litch::app::ValidateConfigJson(
+            "{\"telegram\":{\"bot_token\":\"not-a-token\"}}", &err));
+        CHECK(!err.empty());
+        CHECK(!litch::app::ValidateConfigJson("not json", &err));
+    }
+
+    // QR encoder sanity (Phase 8): structure checks; full decode
+    // verification is done out-of-band with a real QR decoder.
+    {
+        litch::platform::QrCode qr;
+        CHECK(litch::platform::EncodeQr("HELLO WORLD", &qr));
+        CHECK(qr.version == 1);
+        CHECK(qr.size == 21);
+        CHECK(qr.modules[0][0] && qr.modules[0][6]);   // finder top row dark
+        CHECK(!qr.modules[0][7]);                      // separator light
+        CHECK(qr.modules[6][0] && qr.modules[6][6]);   // finder left column
+        litch::platform::QrCode qr2;
+        CHECK(litch::platform::EncodeQr("http://192.168.10.40:8080/c/AbC123xYz9", &qr2));
+        CHECK(qr2.size == 4 * qr2.version + 17);
+        CHECK(qr2.version >= 2 && qr2.version <= 6);
+        litch::platform::QrCode qr3;
+        CHECK(!litch::platform::EncodeQr(std::string(200, 'A'), &qr3));
     }
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -27,4 +27,14 @@ bool SaveSettings(const Settings& settings, const std::string& configPath);
 // "" -> "(not set)"; <=4 chars -> "****"; otherwise "*****" + last 4 chars.
 std::string MaskSecret(const std::string& secret);
 
+// BotFather token shape: "<bot id digits>:<35 url-safe chars>"
+// (id 5..16 digits, secret part at least 30 chars). Used to validate
+// IME/web edits and USB/web imports before saving.
+bool IsValidBotTokenFormat(const std::string& token);
+
+// Validate a config.json text without applying it: must parse as JSON
+// and, when a bot token is present and non-empty, match the format
+// above. errorOut receives a human-readable reason on failure.
+bool ValidateConfigJson(const std::string& jsonText, std::string* errorOut);
+
 }  // namespace litch::app

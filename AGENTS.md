@@ -336,6 +336,27 @@ not aria2, is the source of truth for jobs.
   documented variable (FPKGi notes the install service wants raised
   auth id/caps, which the jailbreak provides).
 
+### 7.9 Web configuration server (Phase 8)
+
+- The app serves a small HTTP form on port 8080 (first free of
+  8080..8084) so the phone can configure it by scanning the QR code on
+  the Settings screen. The URL path carries a per-launch 10-char config
+  token (`/c/<token>/...`) that is only ever displayed on the TV —
+  **never log URLs, paths, or form bodies** (they contain the token or
+  user secrets). Local IP discovery: UDP-connect trick, then
+  `getifaddrs` fallback.
+- Threading: the server thread only reads snapshots and queues pending
+  settings; the **UI thread owns all `Settings` mutations** (drain via
+  `TakePendingSettings` each frame, then save + runtime update +
+  poller restart when the token changed). Never let the web thread
+  write `config.json` or touch the live `Settings` struct.
+- The QR encoder (`platform/qr_code.*`) is byte-mode EC-M versions
+  1–6, sized for our short URLs. It was verified with a real decoder
+  (OpenCV on host decoded representative config URLs exactly);
+  OpenCV's detector is flaky on tiny/crisp synthetic codes, so a
+  detection failure there alone is not proof of a bad code — the
+  format/RS/text self-check plus a real decode at version 3 is.
+
 ## 8. Testing & verification discipline
 
 - Host tests (`make -C tests/host run`) must pass before every build

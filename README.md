@@ -106,6 +106,16 @@ Telegram tell you to finish from GoldHEN Package Installer. The
 `delete_pkg_after_install` option removes the file after a successful
 install. (Spike S2 console verdict pending first run.)
 
+**Phase 8 — Settings UX / web configuration:** the Settings tab is now a
+selectable form (bot token via IME with format validation, bot-connection
+test, split/concurrency, auto-install toggles, Debug URL), and the app
+also serves a small web form on your LAN — scan the QR code shown in
+Settings with your phone to configure everything from the browser
+(including the bot token, with the same validation). The web address
+carries a per-launch config token that only ever appears on the TV
+screen; edits apply immediately (Telegram reconnects if the token
+changed).
+
 ## Project structure
 
 ```

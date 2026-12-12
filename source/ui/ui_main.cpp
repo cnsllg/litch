@@ -92,7 +92,13 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
         }
         if (pad.IsPressed(ORBIS_PAD_BUTTON_TRIANGLE)) a.addDebugUrl = true;
     } else if (tab_ == 1) {
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) a.editDebugUrl = true;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP) && settingsField_ > 0) --settingsField_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN) && settingsField_ < kFieldCount - 1) {
+            ++settingsField_;
+        }
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_LEFT)) a.settingsAdjust = -1;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_RIGHT)) a.settingsAdjust = 1;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) a.settingsActivate = true;
     }
     return a;
 }
@@ -189,37 +195,101 @@ void Ui::Draw(const UiModel& model) {
     } else if (tab_ == 1) {
         renderer_.DrawText(40, 130, 36, kText, "Settings");
         if (s) {
-            char line[512];
-            int y = 210;
-            auto row = [&](const std::string& text) {
-                renderer_.DrawText(40, y, 30, kText, text);
-                y += 48;
+            struct Row {
+                std::string text;
+                int field;  // SettingsField, or -1 for display-only rows
             };
-            row("Config file: " + paths::ConfigPath());
-            row("Bot token: " + app::MaskSecret(s->bot_token));
+            std::vector<Row> rows;
+            char line[512];
+            rows.push_back({"Config file: " + paths::ConfigPath(), -1});
+            rows.push_back({"Bot token: " + app::MaskSecret(s->bot_token) + "  (X: edit)", kFieldToken});
             snprintf(line, sizeof(line), "Chat ID: %lld%s", s->allowed_chat_id,
                      s->allowed_chat_id == 0 ? " (not paired)" : "");
-            row(line);
-            row("Telegram: " +
-                (model.telegramStatus.empty() ? std::string("(off)") : model.telegramStatus));
+            rows.push_back({line, -1});
+            rows.push_back({"Telegram: " +
+                                (model.telegramStatus.empty() ? std::string("(off)")
+                                                              : model.telegramStatus),
+                            -1});
+            rows.push_back({"Test bot connection: " +
+                                (model.telegramTestStatus.empty() ? std::string("(X to test)")
+                                                                  : model.telegramTestStatus),
+                            kFieldTest});
             if (!model.pairCodeText.empty()) {
-                row("Pairing code: " + model.pairCodeText);
+                rows.push_back({"Pairing code: " + model.pairCodeText, -1});
             }
-            row("Pixeldrain API key: " + app::MaskSecret(s->pixeldrain_api_key));
-            snprintf(line, sizeof(line), "Max concurrent: %d", s->max_concurrent);
-            row(line);
-            snprintf(line, sizeof(line), "Split (connections/file): %d", s->split);
-            row(line);
-            row("Auto-install: " + YesNo(s->auto_install));
-            row("Delete pkg after install: " + YesNo(s->delete_pkg_after_install));
-            row("Download dir: " + (s->download_dir.empty() ? paths::DownloadsDir()
-                                                            : s->download_dir));
+            snprintf(line, sizeof(line), "Max concurrent: %d  (Left/Right)", s->max_concurrent);
+            rows.push_back({line, kFieldConcurrent});
+            snprintf(line, sizeof(line), "Split (connections/file): %d  (Left/Right)", s->split);
+            rows.push_back({line, kFieldSplit});
+            rows.push_back({"Auto-install: " + YesNo(s->auto_install) + "  (X: toggle)",
+                            kFieldAutoInstall});
+            rows.push_back({"Delete pkg after install: " + YesNo(s->delete_pkg_after_install) +
+                                "  (X: toggle)",
+                            kFieldDeletePkg});
+            rows.push_back({"Download dir: " + (s->download_dir.empty()
+                                                     ? paths::DownloadsDir()
+                                                     : s->download_dir),
+                            -1});
             std::string dbg = s->debug_url.empty()
                                   ? std::string("(not set)")
                                   : TruncateToWidth(renderer_, s->debug_url, 30, 1000);
-            row("Debug URL: " + dbg);
-            renderer_.DrawText(40, y + 16, 26, kDim,
-                               "(Cross: edit Debug URL via keyboard, then download immediately)");
+            rows.push_back({"Debug URL: " + dbg + "  (X: edit)", kFieldDebugUrl});
+
+            int y = 205;
+            for (const auto& row : rows) {
+                if (row.field == settingsField_) {
+                    renderer_.FillRect(24, y - 8, 1390, 44, kRowSel);
+                }
+                renderer_.DrawText(40, y, 30, kText, row.text);
+                y += 48;
+            }
+
+            if (!model.noticeText.empty()) {
+                renderer_.DrawText(40, y + 6, 26, kAccent,
+                                   TruncateToWidth(renderer_, model.noticeText, 26, 1350));
+                y += 44;
+            }
+
+            // Web configuration QR (right side): scan with the phone to
+            // open the config page; URL split so the token stays visible.
+            if (!model.qrRows.empty() && !model.webUrlText.empty()) {
+                const int scale = 8;
+                const int quiet = 2;
+                const int n = (int)model.qrRows.size();
+                const int qrX = 1470;
+                const int qrY = 205;
+                const int qrPx = (n + quiet * 2) * scale;
+                renderer_.FillRect(qrX, qrY, qrPx, qrPx, Color{255, 255, 255});
+                for (int r = 0; r < n; ++r) {
+                    const std::string& rowStr = model.qrRows[(size_t)r];
+                    for (int c = 0; c < (int)rowStr.size() && c < n; ++c) {
+                        if (rowStr[(size_t)c] == '#') {
+                            renderer_.FillRect(qrX + (c + quiet) * scale,
+                                               qrY + (r + quiet) * scale, scale, scale,
+                                               Color{0, 0, 0});
+                        }
+                    }
+                }
+                std::string url = model.webUrlText;
+                std::string line1 = url;
+                std::string line2;
+                size_t cut = url.find("/c/");
+                if (cut != std::string::npos) {
+                    line1 = url.substr(0, cut + 3);
+                    line2 = url.substr(cut + 3);
+                }
+                renderer_.DrawText(qrX, qrY + qrPx + 18, 24, kDim, line1);
+                if (!line2.empty()) {
+                    renderer_.DrawText(qrX, qrY + qrPx + 52, 24, kText, line2);
+                }
+            }
+
+            renderer_.DrawText(
+                40, 930, 24, kDim,
+                "New bot: Telegram > @BotFather > /newbot > copy the token here (or scan the QR).");
+            renderer_.DrawText(
+                40, 962, 24, kDim,
+                "Pairing: send any message to your bot, read the code above, reply /pair <code>.");
         }
     } else {
         renderer_.DrawText(40, 130, 36, kText, "Log");
@@ -238,7 +308,7 @@ void Ui::Draw(const UiModel& model) {
     renderer_.FillRect(0, 1010, 1920, 3, kDim);
     const char* footer = "L1/R1 tab | Options exit";
     if (tab_ == 0) footer = "L1/R1 tab | X pause/resume/install | Square cancel | Triangle add | Options exit";
-    if (tab_ == 1) footer = "L1/R1 tab | X edit Debug URL | Options exit";
+    if (tab_ == 1) footer = "L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit";
     renderer_.DrawText(40, 1026, 24, kDim, footer);
 }
 

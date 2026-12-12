@@ -74,6 +74,7 @@ bool TelegramPoller::Start(const app::Settings& settings, const std::string& caC
     settings_ = settings;
     configPath_ = configPath;
     offsetPath_ = offsetPath;
+    caCertPath_ = caCertPath;
     downloads_ = &downloads;
     allowedChatId_.store(settings.allowed_chat_id);
     fetcher_ = std::make_unique<download::HttpFetcher>(caCertPath);
@@ -94,7 +95,57 @@ bool TelegramPoller::Start(const app::Settings& settings, const std::string& caC
 void TelegramPoller::Stop() {
     stop_.store(true);
     if (thread_.joinable()) thread_.join();
+    if (testThread_.joinable()) {
+        if (testBusy_.load()) {
+            app::GetLogger().Warn("telegram: getMe test still running, thread detached");
+            testThread_.detach();
+        } else {
+            testThread_.join();
+        }
+    }
     running_.store(false);
+}
+
+void TelegramPoller::RequestTest(const std::string& token) {
+    if (testBusy_.load()) return;
+    if (token.empty()) {
+        std::lock_guard<std::mutex> lock(testMutex_);
+        testStatus_ = "no bot token configured";
+        return;
+    }
+    if (testThread_.joinable()) testThread_.join();  // previous test finished
+    {
+        std::lock_guard<std::mutex> lock(testMutex_);
+        testStatus_ = "testing...";
+    }
+    testBusy_.store(true);
+    const std::string caCertPath = caCertPath_;
+    testThread_ = std::thread([this, token, caCertPath]() {
+        download::HttpFetcher fetcher(caCertPath);
+        TelegramClient client(fetcher, token);
+        std::string username;
+        ApiResult raw;
+        bool ok = client.GetMe(&username, &raw);
+        std::string status;
+        if (ok) {
+            status = "@" + username + " OK";
+        } else if (raw.description.empty()) {
+            status = "failed (HTTP " + std::to_string(raw.httpCode) + ")";
+        } else {
+            status = "failed: " + raw.description;
+        }
+        {
+            std::lock_guard<std::mutex> lock(testMutex_);
+            testStatus_ = status;
+        }
+        app::GetLogger().Info("telegram: getMe test -> %s", status.c_str());
+        testBusy_.store(false);
+    });
+}
+
+std::string TelegramPoller::TestStatusText() const {
+    std::lock_guard<std::mutex> lock(testMutex_);
+    return testStatus_;
 }
 
 std::string TelegramPoller::StatusText() const {

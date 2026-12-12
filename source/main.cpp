@@ -20,6 +20,8 @@
 #include "platform/sandbox.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
+#include "app/web_config_server.h"
+#include "platform/qr_code.h"
 #include "telegram/telegram_poller.h"
 #include "ui/renderer.h"
 #include "ui/ui_main.h"
@@ -133,6 +135,40 @@ int main() {
     } else {
         log.Warn("telegram: poller not started (bot_token not configured)");
     }
+    // Restart helper for token changes (IME/web edit): Stop+Start the
+    // poller with the current settings copy.
+    auto restartTelegram = [&]() {
+        telegram.Stop();
+        if (telegram.Start(settings, caCertPath, litch::paths::ConfigPath(),
+                           litch::paths::TelegramOffsetPath(), downloads)) {
+            log.Info("telegram: poller restarted with new settings");
+        } else {
+            log.Warn("telegram: poller restart failed (bot_token empty?)");
+        }
+    };
+
+    // Web configuration server (Phase 8): phone scans the QR code on the
+    // Settings screen. Edits arrive as pending settings drained below on
+    // this (UI) thread, which owns the live Settings struct.
+    litch::app::WebConfigServer webConfig;
+    std::vector<std::string> qrRows;
+    if (webConfig.Start(8080, caCertPath)) {
+        log.Info("web config: server listening (URL/QR on Settings screen)");
+        litch::platform::QrCode qr;
+        if (litch::platform::EncodeQr(webConfig.UrlText(), &qr)) {
+            for (const auto& row : qr.modules) {
+                std::string line;
+                for (bool dark : row) line += dark ? '#' : ' ';
+                qrRows.push_back(line);
+            }
+        } else {
+            log.Warn("web config: QR encode failed for URL length %zu", webConfig.UrlText().size());
+        }
+    } else {
+        log.Warn("web config: server failed to start");
+    }
+    std::string noticeText;
+    uint64_t noticeUntilFrame = 0;
 
     litch::download::EngineSnapshot snap;
     long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
@@ -150,27 +186,120 @@ int main() {
         litch::ui::UiActions actions = ui.HandleInput(pad);
         if (actions.exit) break;
 
+        if (auto pending = webConfig.TakePendingSettings()) {
+            litch::app::Settings next = *pending;
+            if (settings.allowed_chat_id != 0 && next.allowed_chat_id == 0) {
+                next.allowed_chat_id = settings.allowed_chat_id;  // keep pairing
+            }
+            const bool tokenChanged = next.bot_token != settings.bot_token;
+            settings = next;
+            if (!settings.bot_token.empty()) log.SetSecret(settings.bot_token);
+            if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
+                log.Info("web config: settings applied from web UI");
+            } else {
+                log.Warn("web config: failed to save settings");
+            }
+            downloads.UpdateRuntimeSettings(settings);
+            if (tokenChanged) restartTelegram();
+            noticeText = "Settings saved from web browser";
+            noticeUntilFrame = frame + 600;
+        }
+
         std::vector<litch::download::JobView> views = downloads.Jobs();
 
-        if (actions.editDebugUrl) {
-            char buf[1024];
-            strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (litch::platform::ShowTextInput("Download URL (.pkg)", buf, sizeof(buf))) {
-                std::string entered = Trim(buf);
-                if (entered.rfind("http://", 0) != 0 && entered.rfind("https://", 0) != 0) {
-                    log.Warn("ime: invalid URL ignored (must start with http:// or https://)");
-                    entered = settings.debug_url;
-                }
-                settings.debug_url = entered;
-                if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
-                    log.Info("debug_url saved to config");
-                }
-                if (!settings.debug_url.empty()) {
-                    if (downloads.AddUrl(settings.debug_url)) {
-                        log.Info("resolve started: %s", litch::util::RedactUrlPassword(settings.debug_url).c_str());
+        auto saveSettingsNotice = [&](const char* what) {
+            if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
+                log.Info("%s saved to config", what);
+            }
+            noticeText = std::string(what) + " saved";
+            noticeUntilFrame = frame + 600;
+        };
+        auto adjustNumeric = [&](int field, int delta, bool wrap) {
+            if (field == litch::ui::kFieldConcurrent) {
+                int v = settings.max_concurrent + delta;
+                if (wrap && v > 10) v = 1;
+                if (wrap && v < 1) v = 10;
+                settings.max_concurrent = v < 1 ? 1 : (v > 10 ? 10 : v);
+                saveSettingsNotice("Max concurrent");
+                noticeText = "Max concurrent saved (applies on restart)";
+            } else if (field == litch::ui::kFieldSplit) {
+                int v = settings.split + delta;
+                if (wrap && v > 16) v = 1;
+                if (wrap && v < 1) v = 16;
+                settings.split = v < 1 ? 1 : (v > 16 ? 16 : v);
+                saveSettingsNotice("Split");
+                noticeText = "Split saved (applies on restart)";
+            }
+            noticeUntilFrame = frame + 600;
+        };
+        if (actions.settingsAdjust != 0) {
+            adjustNumeric(ui.SelectedSettingsField(), actions.settingsAdjust, false);
+        }
+        if (actions.settingsActivate) {
+            switch (ui.SelectedSettingsField()) {
+                case litch::ui::kFieldToken: {
+                    char buf[1024] = {};
+                    if (litch::platform::ShowTextInput("Bot token", buf, sizeof(buf))) {
+                        std::string entered = Trim(buf);
+                        if (entered.empty()) {
+                            noticeText = "Bot token unchanged";
+                        } else if (!litch::app::IsValidBotTokenFormat(entered)) {
+                            noticeText = "Invalid bot token format";
+                            log.Warn("telegram: invalid bot token format rejected at IME");
+                        } else {
+                            bool changed = entered != settings.bot_token;
+                            settings.bot_token = entered;
+                            log.SetSecret(settings.bot_token);
+                            saveSettingsNotice("Bot token");
+                            if (changed) restartTelegram();
+                        }
+                        noticeUntilFrame = frame + 600;
                     }
+                    break;
                 }
+                case litch::ui::kFieldTest:
+                    telegram.RequestTest(settings.bot_token);
+                    noticeText = "Testing bot connection...";
+                    noticeUntilFrame = frame + 600;
+                    break;
+                case litch::ui::kFieldConcurrent:
+                case litch::ui::kFieldSplit:
+                    adjustNumeric(ui.SelectedSettingsField(), 1, true);
+                    break;
+                case litch::ui::kFieldAutoInstall:
+                    settings.auto_install = !settings.auto_install;
+                    saveSettingsNotice("Auto-install");
+                    downloads.UpdateRuntimeSettings(settings);
+                    break;
+                case litch::ui::kFieldDeletePkg:
+                    settings.delete_pkg_after_install = !settings.delete_pkg_after_install;
+                    saveSettingsNotice("Delete pkg after install");
+                    downloads.UpdateRuntimeSettings(settings);
+                    break;
+                case litch::ui::kFieldDebugUrl: {
+                    char buf[1024];
+                    strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
+                    buf[sizeof(buf) - 1] = '\0';
+                    if (litch::platform::ShowTextInput("Download URL (.pkg)", buf, sizeof(buf))) {
+                        std::string entered = Trim(buf);
+                        if (entered.rfind("http://", 0) != 0 && entered.rfind("https://", 0) != 0) {
+                            log.Warn("ime: invalid URL ignored (must start with http:// or https://)");
+                            entered = settings.debug_url;
+                        }
+                        settings.debug_url = entered;
+                        if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
+                            log.Info("debug_url saved to config");
+                        }
+                        if (!settings.debug_url.empty() &&
+                            downloads.AddUrl(settings.debug_url)) {
+                            log.Info("resolve started: %s",
+                                     litch::util::RedactUrlPassword(settings.debug_url).c_str());
+                        }
+                    }
+                    break;
+                }
+                default:
+                    break;
             }
         }
         if (actions.addDebugUrl) {
@@ -218,6 +347,8 @@ int main() {
         model.logLines = log.LastLines(22);
         if (frame % 60 == 0) {
             cachedFreeBytes = litch::util::FreeSpaceBytes(litch::paths::DataRoot());
+            webConfig.SetSnapshot({settings, telegram.StatusText(), telegram.PairCodeText(),
+                                   telegram.TestStatusText()});
         }
         model.freeBytes = cachedFreeBytes;
         model.engineReady = es.ready;
@@ -226,6 +357,10 @@ int main() {
         model.lastError = downloads.LastError();
         model.telegramStatus = telegram.StatusText();
         model.pairCodeText = telegram.PairCodeText();
+        model.telegramTestStatus = telegram.TestStatusText();
+        model.noticeText = frame < noticeUntilFrame ? noticeText : "";
+        model.webUrlText = webConfig.UrlText();
+        model.qrRows = qrRows;
         if (telegram.AllowedChatId() != 0 && telegram.AllowedChatId() != settings.allowed_chat_id) {
             // Pairing happened on the poller thread: keep the UI-side
             // settings copy (and any later IME save) in sync with it.
@@ -239,6 +374,7 @@ int main() {
 
     log.Info("exit requested: shutting down engine (flush control files)");
     pad.StopInputThread();
+    webConfig.Stop();
     telegram.Stop();
     downloads.Stop();
     litch::platform::RestoreSandbox();

@@ -38,6 +38,10 @@ public:
     void Stop();
 
     bool Running() const { return running_.load(); }
+    // One-shot getMe test on its own thread (own fetcher/client, never
+    // the poller loop's). Result lands in TestStatusText().
+    void RequestTest(const std::string& token);
+    std::string TestStatusText() const;
     long long AllowedChatId() const { return allowedChatId_.load(); }
     // "@botname" / "@botname (not paired)" / "connecting..." /
     // "invalid token" / "not configured".
@@ -84,11 +88,16 @@ private:
     app::Settings settings_;
     std::string configPath_;
     std::string offsetPath_;
+    std::string caCertPath_;
     download::DownloadManager* downloads_ = nullptr;
     std::unique_ptr<download::HttpFetcher> fetcher_;
     std::unique_ptr<TelegramClient> client_;
 
     std::thread thread_;
+    std::thread testThread_;
+    mutable std::mutex testMutex_;
+    std::string testStatus_;
+    std::atomic<bool> testBusy_{false};
     std::atomic<bool> running_{false};
     std::atomic<bool> stop_{false};
     std::atomic<long long> allowedChatId_{0};

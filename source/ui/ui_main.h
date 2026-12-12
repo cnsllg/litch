@@ -35,16 +35,36 @@ struct UiModel {
     std::string lastError;
     std::string telegramStatus;  // "@bot" / "(not paired)" suffix / "invalid token" / ...
     std::string pairCodeText;    // "123456 (expires in 4:12)" while unpaired, else ""
+    std::string telegramTestStatus;  // last getMe test result for Settings
+    std::string noticeText;          // transient Settings feedback line
+    std::string webUrlText;          // "http://<ip>:<port>/c/<token>" when web config runs
+    std::vector<std::string> qrRows; // QR modules as '#'/' ' rows (empty = no QR)
     uint64_t frame = 0;
 };
 
 struct UiActions {
     bool exit = false;
-    bool editDebugUrl = false;
     bool addDebugUrl = false;
     bool toggleSelected = false;
     bool cancelSelected = false;
     int selectedIndex = -1;
+    // Settings tab (Phase 8): Left/Right adjust (-1/+1), Cross activates
+    // the selected field (see Ui::SelectedSettingsField).
+    int settingsAdjust = 0;
+    bool settingsActivate = false;
+};
+
+// Selectable Settings fields in display order (display-only rows such
+// as Chat ID / pairing code are not fields).
+enum SettingsField {
+    kFieldToken = 0,
+    kFieldTest,
+    kFieldConcurrent,
+    kFieldSplit,
+    kFieldAutoInstall,
+    kFieldDeletePkg,
+    kFieldDebugUrl,
+    kFieldCount,
 };
 
 // Main screen with three tabs (Queue/Settings/Log).
@@ -56,11 +76,13 @@ public:
 
     UiActions HandleInput(const platform::Pad& pad);
     void Draw(const UiModel& model);
+    int SelectedSettingsField() const { return settingsField_; }
 
 private:
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Log
     int selected_ = 0; // index of the selected job in Queue
+    int settingsField_ = 0;  // SettingsField index on the Settings tab
 };
 
 }  // namespace litch::ui

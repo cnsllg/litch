@@ -71,6 +71,9 @@ public:
     // trigger from UI/Telegram; auto-install enqueues from Jobs()).
     // Runs on the install worker thread; never blocks the caller.
     bool RequestInstall(const std::string& jobId);
+    // Live-apply the runtime-affecting settings (auto-install toggles).
+    // Split/concurrency/download-dir stay startup-only (engine session).
+    void UpdateRuntimeSettings(const app::Settings& settings);
 
     EngineSnapshot Snapshot() const { return engine_.Snapshot(); }
 

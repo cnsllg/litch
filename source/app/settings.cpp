@@ -42,6 +42,38 @@ bool GetBool(cJSON* obj, const char* key, bool dflt) {
 
 }  // namespace
 
+bool IsValidBotTokenFormat(const std::string& token) {
+    size_t colon = token.find(':');
+    if (colon == std::string::npos || colon < 5 || colon > 16) return false;
+    for (size_t i = 0; i < colon; ++i) {
+        if (token[i] < '0' || token[i] > '9') return false;
+    }
+    if (token.size() - colon - 1 < 30) return false;
+    for (size_t i = colon + 1; i < token.size(); ++i) {
+        char c = token[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool ValidateConfigJson(const std::string& jsonText, std::string* errorOut) {
+    cJSON* root = cJSON_Parse(jsonText.c_str());
+    if (!root) {
+        if (errorOut) *errorOut = "Config is not valid JSON";
+        return false;
+    }
+    cJSON* telegram = cJSON_GetObjectItemCaseSensitive(root, "telegram");
+    std::string token = GetStr(telegram, "bot_token", "");
+    bool ok = token.empty() || IsValidBotTokenFormat(token);
+    if (!ok && errorOut) {
+        *errorOut = "Bot token format is invalid (expected <bot id>:<35 characters> from BotFather)";
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
 std::string MaskSecret(const std::string& secret) {
     if (secret.empty()) return "(not set)";
     if (secret.size() <= 4) return "****";
