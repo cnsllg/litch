@@ -142,6 +142,15 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.filename = rec.filename;
             v.statusText = rec.status;
             v.createdEpoch = rec.created_at;
+            if (rec.status == "complete" || rec.status == "installed") {
+                // Terminal views are not re-added to the engine, so fill
+                // size from disk or the Queue row reads "complete 0B".
+                long long onDisk = util::FileSize(downloadDir_ + "/" + rec.filename);
+                if (onDisk > 0) {
+                    v.total = onDisk;
+                    v.done = onDisk;
+                }
+            }
             views_.push_back(v);
 
             if (!isUnfinished(rec)) continue;

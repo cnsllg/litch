@@ -10,6 +10,7 @@
 
 #if defined(__PS4__)
 #include <orbis/AppInstUtil.h>
+#include <orbis/Sysmodule.h>
 #endif
 
 #include "installer/pkg_verify.h"
@@ -28,6 +29,14 @@ int32_t EnsureInitialized() {
     static std::atomic<bool> done{false};
     static int32_t rc = 0;
     if (done.load()) return rc;
+    // The AppInstUtil module is not auto-loaded for this app: calling
+    // Initialize without loading it crashed (CE-34878-0, Spike S2
+    // first run). Load the internal system module explicitly first,
+    // mirroring NetInit's pattern.
+    uint32_t loadRc =
+        sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL);
+    app::GetLogger().Info("pkg install: LoadModuleInternal(APP_INST_UTIL) rc=0x%08x",
+                          (unsigned int)loadRc);
     rc = sceAppInstUtilInitialize();
     app::GetLogger().Info("pkg install: sceAppInstUtilInitialize rc=%s", Hex32(rc).c_str());
     if (rc == 0) done.store(true);
