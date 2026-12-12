@@ -17,6 +17,7 @@
 #include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
+#include "platform/sandbox.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
 #include "ui/renderer.h"
@@ -65,6 +66,12 @@ int main() {
     }
     log.Info("registered jobs: %zu", jobDb.Jobs().size());
 
+    // Leave the app sandbox via GoldHEN before any worker threads start:
+    // sandboxed processes get EPERM for raw syscalls such as statfs, so
+    // free-space reporting needs the lifted credentials. On failure the
+    // app simply stays sandboxed (downloads still work).
+    litch::platform::LeaveSandbox();
+
     // statvfs layout is untrusted on PS4 (see FreeSpaceBytes); dump the raw
     // fields once per run so the offset mismatch can be decoded from logs.
     for (const auto& line : litch::util::DebugFsDump(litch::paths::DataRoot())) {
@@ -85,6 +92,7 @@ int main() {
     if (!renderer.Init(kFontPath)) {
         log.Error("renderer init failed");
         downloads.Stop();
+        litch::platform::RestoreSandbox();
         return -1;
     }
 
@@ -94,6 +102,7 @@ int main() {
     }
 
     litch::download::EngineSnapshot snap;
+    long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
     for (int i = 0; i < 100; ++i) {  // wait for engine ready, max ~5s
         snap = downloads.Snapshot();
         if (snap.ready || snap.failed) break;
@@ -169,7 +178,10 @@ int main() {
             model.jobs.push_back(uj);
         }
         model.logLines = log.LastLines(22);
-        model.freeBytes = litch::util::FreeSpaceBytes(litch::paths::DataRoot());
+        if (frame % 60 == 0) {
+            cachedFreeBytes = litch::util::FreeSpaceBytes(litch::paths::DataRoot());
+        }
+        model.freeBytes = cachedFreeBytes;
         model.engineReady = es.ready;
         model.engineFailed = es.failed;
         model.resolving = downloads.IsResolving();
@@ -181,6 +193,7 @@ int main() {
 
     log.Info("exit requested: shutting down engine (flush control files)");
     downloads.Stop();
+    litch::platform::RestoreSandbox();
     log.Info("shutdown complete");
     return 0;
 }

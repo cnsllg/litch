@@ -168,7 +168,15 @@ not aria2, is the source of truth for jobs.
   `statfs()` returns 15 with a zeroed buffer in the app sandbox. Get free
   space with direct FreeBSD syscalls instead (see
   `util::FreeSpaceBytes()`): 396 `statfs` by path, 397 `fstatfs` on an
-  open fd, 395 `getfsstat` mount list as fallback. Kernel struct statfs
+  open fd, 395 `getfsstat` mount list as fallback. **Raw syscalls return
+  EPERM in the app sandbox** (396/397/395 all `-1` on console) — the app
+  leaves the sandbox once at startup via GoldHEN syscall 500
+  (`platform/sandbox.cpp`: version probe, then jailbreak cmd 2, restore
+  cmd 3 at shutdown; layouts from the MIT GoldHEN Plugin SDK header).
+  A missing syscall raises SIGSYS and kills the process, so probes run
+  under a SIG_IGN guard installed through libkernel's `sigaction` with
+  the kernel's FreeBSD signal number/struct (12), not musl's (31).
+  Kernel struct statfs
   is 472 bytes; `f_bsize` @16, `f_blocks` @32, `f_bfree` @40, `f_bavail`
   @48 (all 64-bit), `f_mntonname` @384 (88 chars). Sanity-check parsed
   fields (block size power-of-two in range, `bavail <= blocks`, no

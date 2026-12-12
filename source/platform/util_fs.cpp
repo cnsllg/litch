@@ -1,5 +1,7 @@
 #include "platform/util_fs.h"
 
+#include "platform/ps4_syscall.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -115,21 +117,6 @@ constexpr long kSysStatFs = 396;
 constexpr long kSysFStatFs = 397;
 constexpr long kMntNowait = 2;
 
-// Direct FreeBSD syscall (rax = number, args in rdi/rsi/rdx, error =
-// carry set with rax = errno). Required because the toolchain libc
-// statvfs() never copies its kernel result into the output buffer
-// (verified by disassembling libc.a) and its statfs() does not work in
-// the app sandbox on console. Returns -errno on failure.
-long Ps4Syscall3(long num, long a1, long a2, long a3) {
-    long ret = 0;
-    long carry = 0;
-    __asm__ volatile("syscall\n\tsetc %b1"
-                     : "=a"(ret), "=r"(carry)
-                     : "a"(num), "D"(a1), "S"(a2), "d"(a3)
-                     : "rcx", "r11", "memory");
-    return carry ? -ret : ret;
-}
-
 bool ParseKernelStatfs(const unsigned char* b, long long* freeBytesOut) {
     uint64_t bsize = 0;
     uint64_t blocks = 0;
@@ -159,7 +146,7 @@ bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
     unsigned char* all = (unsigned char*)malloc(bufSize);
     if (!all) return false;
     memset(all, 0, bufSize);
-    long count = Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
+    long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
     bool ok = false;
     if (count > 0) {
         if (count > kMaxMounts) count = kMaxMounts;
@@ -213,13 +200,13 @@ long long FreeSpaceBytes(const std::string& dir) {
     long long freeBytes = -1;
 
     memset(buf, 0, sizeof(buf));
-    long r = Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)buf, 0);
+    long r = platform::Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)buf, 0);
     if (r >= 0 && ParseKernelStatfs(buf, &freeBytes)) return freeBytes;
 
     int fd = open(dir.c_str(), O_RDONLY);
     if (fd >= 0) {
         memset(buf, 0, sizeof(buf));
-        r = Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)buf, 0);
+        r = platform::Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)buf, 0);
         close(fd);
         if (r >= 0 && ParseKernelStatfs(buf, &freeBytes)) return freeBytes;
     }
@@ -302,7 +289,7 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
         int64_t bavail = 0;
 
         memset(kbuf, 0, sizeof(kbuf));
-        long r396 = Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)kbuf, 0);
+        long r396 = platform::Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)kbuf, 0);
         memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
         memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
         memcpy(&bavail, kbuf + kKernelStatfsBavailOff, sizeof(bavail));
@@ -315,7 +302,7 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
         int fd = open(dir.c_str(), O_RDONLY);
         if (fd >= 0) {
             memset(kbuf, 0, sizeof(kbuf));
-            long r397 = Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)kbuf, 0);
+            long r397 = platform::Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)kbuf, 0);
             close(fd);
             memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
             memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
@@ -331,7 +318,7 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
         unsigned char* all = (unsigned char*)malloc(allSize);
         if (all) {
             memset(all, 0, allSize);
-            long count = Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)allSize, kMntNowait);
+            long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)allSize, kMntNowait);
             snprintf(buf, sizeof(buf), "sys395 getfsstat rc=%ld parsedFreeBytes=%lld", count,
                      FreeSpaceViaMountList(dir, &parsedFree) ? parsedFree : -1LL);
             lines.push_back(buf);
