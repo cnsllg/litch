@@ -1,6 +1,7 @@
 #include "installer/pkg_installer.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include <atomic>
@@ -116,19 +117,31 @@ bool CopyPkgToFallbackDir(const std::string& path, std::string* destOut) {
         fclose(in);
         return false;
     }
-    unsigned char buffer[1 << 20];
+    // Heap, not stack: this runs on the install worker thread whose
+    // stack is far smaller than 1 MiB (a stack buffer here crashed
+    // with CE-34878-0 right after AppInstallPkg failed, Phase 7).
+    const size_t kChunkSize = 1u << 20;
+    unsigned char* buffer = (unsigned char*)malloc(kChunkSize);
+    if (!buffer) {
+        fclose(in);
+        fclose(outFile);
+        remove(dest.c_str());
+        return false;
+    }
+    app::GetLogger().Info("pkg install: copying fallback %s -> %s", path.c_str(), dest.c_str());
     bool ok = true;
     while (true) {
-        size_t n = fread(buffer, 1, sizeof(buffer), in);
+        size_t n = fread(buffer, 1, kChunkSize, in);
         if (n > 0 && fwrite(buffer, 1, n, outFile) != n) {
             ok = false;
             break;
         }
-        if (n < sizeof(buffer)) {
+        if (n < kChunkSize) {
             if (ferror(in)) ok = false;
             break;
         }
     }
+    free(buffer);
     if (ok && fflush(outFile) != 0) ok = false;
     fclose(in);
     if (fclose(outFile) != 0) ok = false;

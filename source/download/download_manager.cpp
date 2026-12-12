@@ -684,23 +684,39 @@ void DownloadManager::InstallLoop() {
         }
 
         installer::InstallOutcome outcome = installer::InstallPkgFile(task.path);
-        const bool ok = outcome.installRc == 0;
+        bool ok = outcome.installRc == 0;
 
         std::string status = ok ? "installed" : "install_failed";
         std::string errorText;
         if (!ok) {
             std::string dest;
             if (installer::CopyPkgToFallbackDir(task.path, &dest)) {
-                errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
-                            "). File copied to " + dest +
-                            " - install it from GoldHEN Package Installer.";
+                // Spike S2 second variable: some firmware paths only
+                // accept packages located in /data/pkg. Retry once
+                // from the fallback copy before giving up.
+                log.Info("install: retrying AppInstallPkg from fallback path %s", dest.c_str());
+                installer::InstallOutcome retry = installer::InstallPkgFile(dest);
+                if (retry.installRc == 0) {
+                    ok = true;
+                    status = "installed";
+                    errorText.clear();
+                    log.Info("install: retry from /data/pkg succeeded for %s", task.path.c_str());
+                    remove(dest.c_str());
+                } else {
+                    errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
+                                ", retry from /data/pkg " + Hex32(retry.installRc) +
+                                "). File copied to " + dest +
+                                " - install it from GoldHEN Package Installer.";
+                }
             } else {
                 errorText =
                     "Automatic install failed (" + Hex32(outcome.installRc) + ").";
             }
-            log.Warn("install failed for %s rc=%s (init %s prepare %s): %s", task.path.c_str(),
-                     Hex32(outcome.installRc).c_str(), Hex32(outcome.initializeRc).c_str(),
-                     Hex32(outcome.prepareRc).c_str(), errorText.c_str());
+            if (!ok) {
+                log.Warn("install failed for %s rc=%s (init %s prepare %s): %s", task.path.c_str(),
+                         Hex32(outcome.installRc).c_str(), Hex32(outcome.initializeRc).c_str(),
+                         Hex32(outcome.prepareRc).c_str(), errorText.c_str());
+            }
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);
