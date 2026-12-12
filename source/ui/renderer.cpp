@@ -6,6 +6,8 @@
 #include <orbis/Sysmodule.h>
 #include <orbis/libkernel.h>
 
+#include "app/logger.h"
+
 namespace litch::ui {
 namespace {
 
@@ -29,19 +31,24 @@ Renderer::~Renderer() {
 }
 
 bool Renderer::Init(const char* fontPath) {
+    auto& log = app::GetLogger();
     video_ = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
     if (video_ < 0) {
-        printf("renderer: sceVideoOutOpen failed (%d)\n", video_);
+        log.Error("renderer: sceVideoOutOpen failed (%d)", video_);
         return false;
     }
     const size_t frameSize = (size_t)kWidth * kHeight * 4;
     const size_t allocSize = AlignUp(frameSize * kNumBuffers, kAlignment);
     off_t off = 0;
     if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), allocSize,
-                                      kAlignment, 3, &off) < 0)
+                                      kAlignment, 3, &off) < 0) {
+        log.Error("renderer: sceKernelAllocateDirectMemory failed");
         return false;
-    if (sceKernelMapDirectMemory(&base_, allocSize, 0x33, 0, off, kAlignment) < 0)
+    }
+    if (sceKernelMapDirectMemory(&base_, allocSize, 0x33, 0, off, kAlignment) < 0) {
+        log.Error("renderer: sceKernelMapDirectMemory failed");
         return false;
+    }
     uintptr_t cursor = reinterpret_cast<uintptr_t>(base_);
     for (int i = 0; i < kNumBuffers; ++i) {
         buffers_[i] = reinterpret_cast<void*>(cursor);
@@ -51,8 +58,10 @@ bool Renderer::Init(const char* fontPath) {
     memset(&attr, 0, sizeof(attr));
     sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, kWidth, kHeight, kWidth);
     if (sceVideoOutRegisterBuffers(video_, 0, reinterpret_cast<void* const*>(buffers_),
-                                   kNumBuffers, &attr) < 0)
+                                   kNumBuffers, &attr) < 0) {
+        log.Error("renderer: sceVideoOutRegisterBuffers failed");
         return false;
+    }
     if (sceKernelCreateEqueue(&flipQueue_, "litch flip") == 0)
         sceVideoOutAddFlipEvent(flipQueue_, video_, 0);
     sceVideoOutSetFlipRate(video_, 0);
@@ -65,11 +74,13 @@ bool Renderer::Init(const char* fontPath) {
         frc = FT_New_Face(ftLib_, fontPath, 0, &face_);
         if (frc == 0 && face_) {
             fontOk_ = true;
-            printf("renderer: font %s ready\n", fontPath);
+            log.Info("renderer: font %s ready", fontPath);
         }
     }
     if (!fontOk_) {
-        printf("renderer: font unavailable (%s)\n", fontPath);
+        // Without the font every text draw is a no-op (shapes still render).
+        log.Warn("renderer: font unavailable (%s) mrc=0x%x frc=%d; text will not render",
+                 fontPath, mrc, frc);
     }
     return true;
 }

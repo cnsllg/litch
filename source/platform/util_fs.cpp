@@ -112,7 +112,6 @@ constexpr size_t kKernelStatfsBlocksOff = 32;
 constexpr size_t kKernelStatfsBavailOff = 48;
 constexpr size_t kKernelStatfsMntonnameOff = 384;
 constexpr size_t kKernelStatfsMntonnameLen = 88;
-constexpr int kMaxMounts = 64;
 constexpr long kSysGetFsStat = 395;
 constexpr long kSysStatFs = 396;
 constexpr long kSysFStatFs = 397;
@@ -143,18 +142,19 @@ std::string MountName(const unsigned char* entry) {
 // the longest prefix of dir; /user is tried next because /data lives on
 // the user partition even when it has no mount entry of its own.
 bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
-    // Oversized on purpose: the kernel struct stride is not yet measured
-    // on console (472 assumed), and a too-small buffer here is the prime
-    // suspect for a heap-corruption crash after getfsstat. See
-    // DebugMountListDump for the stride measurement.
-    const size_t bufSize = (size_t)kMaxMounts * 4096;
+    // Oversized on purpose: the console reports 698 mounts at the
+    // 472-byte kernel stride (~330 KB written, measured by
+    // DebugMountListDump). A 64-entry buffer truncated that list and
+    // corrupted the heap (crash after getfsstat returned rc=64).
+    const size_t bufSize = 1u << 20;
     unsigned char* all = (unsigned char*)malloc(bufSize);
     if (!all) return false;
     memset(all, 0, bufSize);
     long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
     bool ok = false;
     if (count > 0) {
-        if (count > kMaxMounts) count = kMaxMounts;
+        const long maxEntries = (long)(bufSize / kKernelStatfsSize);
+        if (count > maxEntries) count = maxEntries;
         int best = -1;
         size_t bestLen = 0;
         for (long i = 0; i < count; ++i) {

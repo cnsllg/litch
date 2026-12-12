@@ -66,10 +66,39 @@ int main() {
     }
     log.Info("registered jobs: %zu", jobDb.Jobs().size());
 
-    // Leave the app sandbox via GoldHEN before any worker threads start:
-    // sandboxed processes get EPERM for raw syscalls such as statfs, so
-    // free-space reporting needs the lifted credentials. On failure the
-    // app simply stays sandboxed (downloads still work).
+    // Copy the CA bundle into the data dir and init renderer/pad while
+    // still sandboxed: after LeaveSandbox() the /app0 bind path may no
+    // longer resolve in the system jail (the font load failed silently
+    // there in Phase 4 testing, leaving the UI without text).
+    std::string caCertPath = litch::paths::DataRoot() + "/cacert.pem";
+    {
+        std::string bundle;
+        if (litch::util::ReadFile(kCaCertPath, &bundle) &&
+            litch::util::WriteFileAtomic(caCertPath, bundle)) {
+            log.Info("ca bundle copied to %s (%zu bytes)", caCertPath.c_str(), bundle.size());
+        } else {
+            log.Warn("ca bundle copy failed, falling back to %s", kCaCertPath);
+            caCertPath = kCaCertPath;
+        }
+    }
+
+    litch::ui::Renderer renderer;
+    if (!renderer.Init(kFontPath)) {
+        log.Error("renderer init failed");
+        return -1;
+    }
+
+    litch::platform::Pad pad;
+    if (!pad.Init()) {
+        log.Warn("pad unavailable - navigation will not work");
+    } else {
+        pad.StartInputThread();
+    }
+
+    // Leave the app sandbox via GoldHEN before the engine/resolver
+    // threads start: sandboxed processes get EPERM for raw syscalls such
+    // as statfs, so free-space reporting needs the lifted credentials.
+    // On failure the app simply stays sandboxed (downloads still work).
     litch::platform::LeaveSandbox();
     log.Info("sandbox: leave returned lifted=%d", litch::platform::SandboxLifted() ? 1 : 0);
 
@@ -89,22 +118,9 @@ int main() {
     }
 
     litch::download::DownloadManager downloads;
-    bool engineOk = downloads.Start(settings, kCaCertPath, litch::paths::Aria2LogPath(), jobDb);
+    bool engineOk = downloads.Start(settings, caCertPath, litch::paths::Aria2LogPath(), jobDb);
     if (!engineOk) {
         log.Error("aria2 engine failed to start");
-    }
-
-    litch::ui::Renderer renderer;
-    if (!renderer.Init(kFontPath)) {
-        log.Error("renderer init failed");
-        downloads.Stop();
-        litch::platform::RestoreSandbox();
-        return -1;
-    }
-
-    litch::platform::Pad pad;
-    if (!pad.Init()) {
-        log.Warn("pad unavailable - navigation will not work");
     }
 
     litch::download::EngineSnapshot snap;
@@ -198,6 +214,7 @@ int main() {
     }
 
     log.Info("exit requested: shutting down engine (flush control files)");
+    pad.StopInputThread();
     downloads.Stop();
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");

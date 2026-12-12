@@ -97,11 +97,15 @@ tests/spike/aria2test Spike S1 harness (kept as reference, not shipped)
 
 Threading model (never violate):
 
-1. **UI thread** — VideoOut rendering + pad input. Never blocks on HTTP.
-2. **aria2 engine thread** — only thread allowed to call libaria2
+1. **UI thread** — VideoOut rendering + input consumption. Never blocks
+   on HTTP.
+2. **Pad input thread** — samples the DualShock every 5 ms and latches
+   button edges (`platform/pad.cpp`); the UI thread only drains them via
+   `Poll()`. Per-frame sampling loses taps shorter than a frame.
+3. **aria2 engine thread** — only thread allowed to call libaria2
    (`run(RUN_ONCE)` loop, command queue, snapshot every ~0.5s).
-3. **Telegram poller thread** (Phase 5) — long-polls, posts commands.
-4. **Resolver work** — blocking HTTP on a short-lived worker thread
+4. **Telegram poller thread** (Phase 5) — long-polls, posts commands.
+5. **Resolver work** — blocking HTTP on a short-lived worker thread
    (download_manager's resolve thread), never on UI/engine threads.
 
 UI ⇄ engine communication goes through command queues + mutex-guarded
@@ -182,7 +186,16 @@ not aria2, is the source of truth for jobs.
   fields (block size power-of-two in range, `bavail <= blocks`, no
   overflow) and fall back to unknown (-1) so the free-space precheck is
   skipped rather than blocking downloads. `fsdump:` log lines at startup
-  record all of the above for console diagnosis.
+  record all of the above for console diagnosis. The console reports
+  **698 mounts**; a 64-entry getfsstat buffer truncated the list and
+  crashed the heap — size the buffer for the full list (~330 KB written
+  at the confirmed 472-byte stride, measured via sentinel dump).
+- **Leaving the sandbox breaks `/app0`**: the jailbreak replaces
+  rootdir/prison with the system's, after which the `/app0` bind path no
+  longer resolves (Phase 4: font load failed post-jailbreak, UI rendered
+  shapes without any text — and frames got faster, which masked the
+  pad-edge-miss bug). In `main`, copy the CA bundle into `/data/Litch/`
+  and init the renderer (font load) **before** `LeaveSandbox()`.
 - Runtime data lives in `/data/Litch/` (unsandboxed pattern like
   OrbisWeb's `/data/Wisp`). Writes go through `util::WriteFileAtomic`
   (tmp + rename). Sanitise every server-supplied filename with
