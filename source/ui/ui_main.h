@@ -33,6 +33,8 @@ struct UiModel {
     bool engineFailed = false;
     bool resolving = false;
     std::string lastError;
+    std::string telegramStatus;  // "@bot" / "(not paired)" suffix / "invalid token" / ...
+    std::string pairCodeText;    // "123456 (expires in 4:12)" while unpaired, else ""
     uint64_t frame = 0;
 };
 

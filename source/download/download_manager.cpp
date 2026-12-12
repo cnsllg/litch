@@ -294,7 +294,8 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
             }
             if (db_ && db_->UpdateStatus(task.jobId, "error")) db_->Save();
         }
-        log.Warn("resolve failed for %s: %s", task.url.c_str(), r.message.c_str());
+        log.Warn("resolve failed for %s: %s", util::RedactUrlPassword(task.url).c_str(),
+                 r.message.c_str());
         return;
     }
 
@@ -364,7 +365,8 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         }
     }
 
-    log.Info("resolve ok: %s -> %s (%lld bytes)", task.url.c_str(), filename.c_str(),
+    log.Info("resolve ok: %s -> %s (%lld bytes)", util::RedactUrlPassword(task.url).c_str(),
+             filename.c_str(),
              (long long)r.size);
     engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections);
 }

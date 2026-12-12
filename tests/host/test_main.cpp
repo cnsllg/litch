@@ -12,6 +12,8 @@
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
+#include "telegram/commands.h"
+#include "telegram/telegram_client.h"
 
 namespace {
 
@@ -192,6 +194,95 @@ int main() {
     CHECK(db3.Load(dbPath));
     CHECK(db3.Jobs().empty());
     CHECK(litch::util::FileExists(dbPath + ".corrupt"));
+
+    // telegram: update parsing + envelope errors (Phase 5)
+    {
+        std::vector<litch::telegram::Update> updates;
+        const char* sample =
+            "{\"ok\":true,\"result\":["
+            "{\"update_id\":101,\"message\":{\"message_id\":9,\"chat\":{\"id\":4242},"
+            "\"text\":\"/add https://example.com/a.pkg::secret\"}},"
+            "{\"update_id\":102,\"callback_query\":{\"id\":\"cb1\","
+            "\"data\":\"pause:job-1\",\"message\":{\"message_id\":10,\"chat\":{\"id\":4242}}}},"
+            "{\"update_id\":103,\"edited_message\":{\"message_id\":11,\"chat\":{\"id\":4242}}}"
+            "]}";
+        CHECK(litch::telegram::ParseUpdatesJson(sample, &updates));
+        CHECK(updates.size() == 3);
+        CHECK(updates[0].updateId == 101 && updates[0].chatId == 4242 && !updates[0].isCallback);
+        CHECK(updates[0].text.find("::secret") != std::string::npos);  // forwarded intact
+        CHECK(updates[1].isCallback && updates[1].callbackId == "cb1");
+        CHECK(updates[1].callbackData == "pause:job-1" && updates[1].callbackMessageId == 10);
+        CHECK(updates[2].updateId == 103 && updates[2].text.empty());
+        CHECK(!litch::telegram::ParseUpdatesJson("not json", &updates));
+        CHECK(!litch::telegram::ParseUpdatesJson("{\"ok\":true}", &updates));  // no result array
+
+        litch::telegram::ApiResult env;
+        CHECK(litch::telegram::ParseApiEnvelope(
+            "{\"ok\":false,\"error_code\":429,\"description\":\"Too Many Requests\","
+            "\"parameters\":{\"retry_after\":17}}",
+            &env));
+        CHECK(!env.ok && env.errorCode == 429 && env.retryAfterSec == 17);
+        CHECK(env.description == "Too Many Requests");
+        CHECK(!litch::telegram::ParseApiEnvelope("<html>nope</html>", &env));
+    }
+
+    // telegram commands (Phase 5)
+    {
+        using namespace litch::telegram;
+        auto c1 = ParseTelegramCommand("/add https://x.com/a.pkg::pw");
+        CHECK(c1.kind == CommandKind::Add && c1.urls.size() == 1);
+        CHECK(c1.urls[0] == "https://x.com/a.pkg::pw");
+        auto c2 = ParseTelegramCommand("check https://a.com/1.pkg and https://b.com/2.pkg.");
+        CHECK(c2.kind == CommandKind::Add && c2.urls.size() == 2);
+        CHECK(c2.urls[1] == "https://b.com/2.pkg");  // trailing '.' trimmed
+        auto c3 = ParseTelegramCommand("/pause 2");
+        CHECK(c3.kind == CommandKind::Pause && c3.arg == "2");
+        auto c4 = ParseTelegramCommand("/pair 123456");
+        CHECK(c4.kind == CommandKind::Pair && c4.arg == "123456");
+        auto c5 = ParseTelegramCommand("/start@LitchBot");
+        CHECK(c5.kind == CommandKind::Start);
+        auto c6 = ParseTelegramCommand("hello there");
+        CHECK(c6.kind == CommandKind::None);
+        auto c7 = ParseTelegramCommand("/status");
+        CHECK(c7.kind == CommandKind::Status);
+
+        TelegramJobInfo job;
+        job.id = "job-100-1";
+        job.filename = "a.pkg";
+        job.statusText = "active";
+        job.done = 50;
+        job.total = 100;
+        job.speed = 2048;
+        TelegramJobInfo paused = job;
+        paused.id = "job-100-2";
+        paused.statusText = "paused";
+        std::vector<TelegramJobInfo> jobs{job, paused};
+        CHECK(SelectJobIndex("", jobs, kSelectForPause) == 0);
+        CHECK(SelectJobIndex("", jobs, kSelectForResume) == 1);
+        CHECK(SelectJobIndex("", jobs, kSelectForCancel) == 1);  // newest
+        CHECK(SelectJobIndex("2", jobs, kSelectForPause) == 1);
+        CHECK(SelectJobIndex("job-100-1", jobs, kSelectForPause) == 0);
+        CHECK(SelectJobIndex("nope", jobs, kSelectForPause) == -1);
+        CHECK(SelectJobIndex("5", jobs, kSelectForPause) == -1);
+
+        std::string kb = BuildJobKeyboardJson(job.id, "active");
+        CHECK(kb.find("\"pause:job-100-1\"") != std::string::npos);
+        CHECK(kb.find("\"cancel:job-100-1\"") != std::string::npos);
+        CHECK(BuildJobKeyboardJson(job.id, "complete").empty());
+        std::string kbPaused = BuildJobKeyboardJson(paused.id, "paused");
+        CHECK(kbPaused.find("resume:job-100-2") != std::string::npos);
+
+        CHECK(FormatJobCard(job).find("50%") != std::string::npos);
+        CHECK(FormatStatusList(jobs).find("1. a.pkg") != std::string::npos);
+        CHECK(FormatStatusList({}).find("No jobs") != std::string::npos);
+    }
+
+    // RedactUrlPassword: "::password" convention + userinfo
+    CHECK(litch::util::RedactUrlPassword("https://x.com/a.pkg::secret") ==
+          "https://x.com/a.pkg::***");
+    CHECK(litch::util::RedactUrlPassword("https://user:pw@x.com/a.pkg") ==
+          "https://user:***@x.com/a.pkg");
+    CHECK(litch::util::RedactUrlPassword("https://x.com/a.pkg") == "https://x.com/a.pkg");
 
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

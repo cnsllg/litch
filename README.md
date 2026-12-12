@@ -76,6 +76,16 @@ on disk and never re-downloaded, expired links are re-resolved up to 3
 attempts, and a free-space check runs before each add. Queue rows show
 final status with a brief reason on failure.
 
+**Phase 5 — Telegram:** set your own bot token in `config.json`
+(`telegram.bot_token`, from BotFather) and restart the app. The poller
+shows a 6-digit pairing code in Settings (valid 5 minutes): send
+`/pair <code>` from your chat to bind it as the only allowed chat. Then
+send download links (multiple per message OK), `/status`,
+`/pause|/resume|/cancel [number]`, or use the buttons on the job cards;
+progress edits and a final notification arrive in the same chat. Unknown
+chats are ignored once paired. Restarting mid-polling does not duplicate
+commands (persistent offset in `telegram_offset.txt`).
+
 ## Project structure
 
 ```

@@ -193,6 +193,11 @@ void Ui::Draw(const UiModel& model) {
             snprintf(line, sizeof(line), "Chat ID: %lld%s", s->allowed_chat_id,
                      s->allowed_chat_id == 0 ? " (not paired)" : "");
             row(line);
+            row("Telegram: " +
+                (model.telegramStatus.empty() ? std::string("(off)") : model.telegramStatus));
+            if (!model.pairCodeText.empty()) {
+                row("Pairing code: " + model.pairCodeText);
+            }
             row("Pixeldrain API key: " + app::MaskSecret(s->pixeldrain_api_key));
             snprintf(line, sizeof(line), "Max concurrent: %d", s->max_concurrent);
             row(line);

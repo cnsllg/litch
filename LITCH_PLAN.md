@@ -756,18 +756,38 @@ covered naturally once host resolvers (Phase 6) feed it short-lived URLs.
 
 **Goal:** full control from Telegram while Litch is open.
 
-- [ ] `telegram_client` based on `http_fetcher` + `cJSON`:
+- [x] `telegram_client` based on `http_fetcher` + `cJSON`:
       `getMe`, `getUpdates`, `sendMessage`, `editMessageText`, `answerCallbackQuery`.
-- [ ] `telegram_poller`: persistent offset (`telegram_offset.txt`), 401/409 backoff (§8.3).
-- [ ] `/pair <code>` pairing + an `allowed_chat_id` whitelist.
-- [ ] `commands`: `/add <url>`, bare URLs in messages, `/status`,
+      *(JSON body via `HttpFetcher::PostJson`; response parsing split into
+      `telegram_parse.cpp` for host tests; URLs/bodies are never logged.)*
+- [x] `telegram_poller`: persistent offset (`telegram_offset.txt`), 401/409 backoff (§8.3).
+      *(Offset saved atomically after each processed update; 401 stops the
+      poller and marks the UI "invalid token", 409 backs off 30 s, 429
+      honours `retry_after`, transport errors back off exponentially.)*
+- [x] `/pair <code>` pairing + an `allowed_chat_id` whitelist.
+      *(6-digit code generated on the poller, shown in Settings with a
+      5-minute expiry countdown, single-use; strangers are ignored silently
+      once paired.)*
+- [x] `commands`: `/add <url>`, bare URLs in messages, `/status`,
       `/pause|/resume|/cancel`, button callbacks on job cards.
-- [ ] Scheduled per-job progress messages (throttled) + final notification.
-- [ ] `URL::password` forwarded intact to the resolver (MediaFire), never stored in logs.
+      *(Multiple URLs per message each become a job; job refs accept the
+      `/status` number or job id; callbacks carry `pause:|resume:|cancel:|status:`.)*
+- [x] Scheduled per-job progress messages (throttled) + final notification.
+      *(Cards created when a Telegram-queued job appears; edits at most
+      every 8 s and on status/percent changes; final message on
+      complete/error/cancelled.)*
+- [x] `URL::password` forwarded intact to the resolver (MediaFire), never stored in logs.
+      *(Forwarded unchanged through the manager; `util::RedactUrlPassword`
+      masks it (and userinfo passwords) in every log line that prints a URL.)*
 
 **Deliverable:** send a link from the phone → the file downloads, progress monitored via Telegram.
 **Exit criteria:** restarting the application mid-polling does not duplicate commands;
 an unknown chat gets no response.
+
+**Phase 5 status:** code + PS4 build + host tests (112 checks) complete;
+console verification with the owner's own bot token awaits the project
+owner — the package is deployed to `/data/pkg/Litch.pkg` via FTP. The
+Settings screen shows Telegram status and the pairing code while unpaired.
 
 ### Phase 6 — Full host resolvers
 

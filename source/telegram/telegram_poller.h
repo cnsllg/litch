@@ -1,0 +1,107 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "app/settings.h"
+#include "download/http_fetcher.h"
+#include "telegram/commands.h"
+#include "telegram/telegram_client.h"
+
+namespace litch::download {
+class DownloadManager;
+}  // namespace litch::download
+
+namespace litch::telegram {
+
+// Long-polling Telegram thread (plan section 8): pairing whitelist,
+// command handling, per-job progress cards. All network and download
+// manager calls happen on this thread; the UI thread only reads
+// StatusText()/PairCodeText()/AllowedChatId().
+class TelegramPoller {
+public:
+    TelegramPoller() = default;
+    ~TelegramPoller();
+    TelegramPoller(const TelegramPoller&) = delete;
+    TelegramPoller& operator=(const TelegramPoller&) = delete;
+
+    // settings.bot_token must be non-empty. Returns false when disabled.
+    bool Start(const app::Settings& settings, const std::string& caCertPath,
+               const std::string& configPath, const std::string& offsetPath,
+               download::DownloadManager& downloads);
+    void Stop();
+
+    bool Running() const { return running_.load(); }
+    long long AllowedChatId() const { return allowedChatId_.load(); }
+    // "@botname" / "@botname (not paired)" / "connecting..." /
+    // "invalid token" / "not configured".
+    std::string StatusText() const;
+    // "" or "<code> (expires in m:ss)" for the Settings screen.
+    std::string PairCodeText() const;
+
+private:
+    enum class State { kNotConfigured, kConnecting, kReady, kInvalidToken };
+
+    struct TrackedJob {
+        long long chatId = 0;
+        long long messageId = 0;
+        std::string originUrl;
+        std::string filename;
+        std::string lastStatus;
+        int lastPercent = -1;
+        long long lastEditEpoch = 0;
+    };
+
+    struct PendingCard {
+        std::string url;
+        long long chatId = 0;
+        long long queuedEpoch = 0;
+        long long lastTryEpoch = 0;
+    };
+
+    void Loop();
+    void HandleUpdate(const Update& update);
+    void HandleMessage(const Update& update);
+    void HandleCallback(const Update& update);
+    void TryPair(long long chatId, const std::string& code);
+    void Reply(long long chatId, const std::string& text);
+    std::vector<TelegramJobInfo> CurrentJobs();
+    void TickProgress();
+    void SleepSeconds(int seconds);
+    long long LoadOffset();
+    void SaveOffset(long long offset);
+
+    // stateMutex_ must be held.
+    void EnsurePairCodeLocked(long long nowEpoch) const;
+
+    app::Settings settings_;
+    std::string configPath_;
+    std::string offsetPath_;
+    download::DownloadManager* downloads_ = nullptr;
+    std::unique_ptr<download::HttpFetcher> fetcher_;
+    std::unique_ptr<TelegramClient> client_;
+
+    std::thread thread_;
+    std::atomic<bool> running_{false};
+    std::atomic<bool> stop_{false};
+    std::atomic<long long> allowedChatId_{0};
+
+    mutable std::mutex stateMutex_;
+    State state_ = State::kNotConfigured;
+    std::string botUsername_;
+    mutable std::string pairCode_;
+    mutable long long pairExpiryEpoch_ = 0;
+
+    // Loop thread only (HandleUpdate/TickProgress run there).
+    long long offset_ = 0;
+    std::map<std::string, TrackedJob> tracked_;
+    std::deque<PendingCard> pendingCards_;
+};
+
+}  // namespace litch::telegram

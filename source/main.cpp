@@ -20,6 +20,7 @@
 #include "platform/sandbox.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
+#include "telegram/telegram_poller.h"
 #include "ui/renderer.h"
 #include "ui/ui_main.h"
 
@@ -123,6 +124,16 @@ int main() {
         log.Error("aria2 engine failed to start");
     }
 
+    // Telegram poller (Phase 5): long-polls on its own thread and drives
+    // the download manager. Disabled until the user sets bot_token.
+    litch::telegram::TelegramPoller telegram;
+    if (telegram.Start(settings, caCertPath, litch::paths::ConfigPath(),
+                       litch::paths::TelegramOffsetPath(), downloads)) {
+        log.Info("telegram: poller started");
+    } else {
+        log.Warn("telegram: poller not started (bot_token not configured)");
+    }
+
     litch::download::EngineSnapshot snap;
     long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
     for (int i = 0; i < 100; ++i) {  // wait for engine ready, max ~5s
@@ -157,7 +168,7 @@ int main() {
                 }
                 if (!settings.debug_url.empty()) {
                     if (downloads.AddUrl(settings.debug_url)) {
-                        log.Info("resolve started: %s", settings.debug_url.c_str());
+                        log.Info("resolve started: %s", litch::util::RedactUrlPassword(settings.debug_url).c_str());
                     }
                 }
             }
@@ -166,7 +177,7 @@ int main() {
             if (settings.debug_url.empty()) {
                 log.Warn("debug URL not set yet (Settings tab, press Cross)");
             } else if (downloads.AddUrl(settings.debug_url)) {
-                log.Info("resolve started: %s", settings.debug_url.c_str());
+                log.Info("resolve started: %s", litch::util::RedactUrlPassword(settings.debug_url).c_str());
             }
         }
         if (actions.toggleSelected && actions.selectedIndex >= 0 &&
@@ -208,6 +219,14 @@ int main() {
         model.engineFailed = es.failed;
         model.resolving = downloads.IsResolving();
         model.lastError = downloads.LastError();
+        model.telegramStatus = telegram.StatusText();
+        model.pairCodeText = telegram.PairCodeText();
+        if (telegram.AllowedChatId() != 0 && telegram.AllowedChatId() != settings.allowed_chat_id) {
+            // Pairing happened on the poller thread: keep the UI-side
+            // settings copy (and any later IME save) in sync with it.
+            settings.allowed_chat_id = telegram.AllowedChatId();
+            log.Info("telegram: paired chat %lld synced to settings", settings.allowed_chat_id);
+        }
         model.frame = frame;
         ui.Draw(model);
         renderer.Present(frame);
@@ -215,6 +234,7 @@ int main() {
 
     log.Info("exit requested: shutting down engine (flush control files)");
     pad.StopInputThread();
+    telegram.Stop();
     downloads.Stop();
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");

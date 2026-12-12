@@ -41,6 +41,9 @@ public:
                     int timeoutSec = 30, size_t maxBodyBytes = 8u << 20);
     FetchResult PostForm(const std::string& url, const std::string& formBody,
                          const std::vector<std::string>& headers = {}, int timeoutSec = 30);
+    // JSON body (Telegram Bot API). Body is never logged.
+    FetchResult PostJson(const std::string& url, const std::string& jsonBody,
+                         int timeoutSec = 30);
     // HEAD first; if the server rejects it (405/501/error), fall back to GET Range 0-0.
     PreflightResult Preflight(const std::string& url,
                               const std::vector<std::string>& headers = {});

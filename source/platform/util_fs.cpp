@@ -196,6 +196,30 @@ bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
 }  // namespace
 #endif  // defined(__PS4__)
 
+std::string RedactUrlPassword(const std::string& url) {
+    std::string out = url;
+    size_t scheme = out.find("://");
+    if (scheme == std::string::npos) return out;
+    size_t authority = scheme + 3;
+
+    // "url::password" convention (see resolver): mask from "::" on.
+    size_t sep = out.find("::", authority);
+    if (sep != std::string::npos) out = out.substr(0, sep + 2) + "***";
+
+    // Userinfo password: ://user:pass@host
+    scheme = out.find("://");
+    authority = scheme + 3;
+    size_t at = out.find('@', authority);
+    size_t slash = out.find('/', authority);
+    if (at != std::string::npos && (slash == std::string::npos || at < slash)) {
+        size_t colon = out.find(':', authority);
+        if (colon != std::string::npos && colon < at) {
+            out = out.substr(0, colon + 1) + "***" + out.substr(at);
+        }
+    }
+    return out;
+}
+
 long long FreeSpaceBytes(const std::string& dir) {
 #if defined(__PS4__)
     // Direct kernel syscalls, in order: statfs(396) by path, fstatfs(397)

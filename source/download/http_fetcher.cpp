@@ -6,6 +6,7 @@
 #include <curl/curl.h>
 
 #include "app/logger.h"
+#include "platform/util_fs.h"
 
 namespace litch::download {
 namespace {
@@ -137,7 +138,7 @@ void EnsureGlobalInit() {
     std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
 }
 
-enum class Method { Get, PostForm, Head, RangeGet };
+enum class Method { Get, PostForm, PostJson, Head, RangeGet };
 
 FetchResult Perform(void* share, const std::string& caCertPath, const std::string& url,
                     Method method, const std::string& postBody,
@@ -181,6 +182,11 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
         curl_easy_setopt(c, CURLOPT_POST, 1L);
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, postBody.c_str());
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)postBody.size());
+    } else if (method == Method::PostJson) {
+        curl_easy_setopt(c, CURLOPT_POST, 1L);
+        curl_easy_setopt(c, CURLOPT_POSTFIELDS, postBody.c_str());
+        curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)postBody.size());
+        hlist = curl_slist_append(hlist, "Content-Type: application/json");
     } else if (method == Method::Head) {
         curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
     } else if (method == Method::RangeGet) {
@@ -188,7 +194,9 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     }
     if (hlist) curl_easy_setopt(c, CURLOPT_HTTPHEADER, hlist);
 
-    app::GetLogger().Info("curl: perform start %s", url.c_str());
+    // Logged URL is password-redacted (bot tokens are additionally masked
+    // by the logger's secret redaction).
+    app::GetLogger().Info("curl: perform start %s", util::RedactUrlPassword(url).c_str());
     CURLcode rc = curl_easy_perform(c);
     app::GetLogger().Info("curl: perform done rc=%d", (int)rc);
     long http = 0;
@@ -237,6 +245,12 @@ FetchResult HttpFetcher::Get(const std::string& url, const std::vector<std::stri
 FetchResult HttpFetcher::PostForm(const std::string& url, const std::string& formBody,
                                   const std::vector<std::string>& headers, int timeoutSec) {
     return Perform(share_, caCertPath_, url, Method::PostForm, formBody, headers, timeoutSec,
+                   8u << 20);
+}
+
+FetchResult HttpFetcher::PostJson(const std::string& url, const std::string& jsonBody,
+                                  int timeoutSec) {
+    return Perform(share_, caCertPath_, url, Method::PostJson, jsonBody, {}, timeoutSec,
                    8u << 20);
 }
 
