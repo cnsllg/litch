@@ -1,8 +1,8 @@
-# Patch PS4 untuk aria2 1.37.0 — diadaptasi dari OrbisWeb (GPLv2, iHaiDeeZ)
-# scripts/build-aria2.sh ps4_patch(). Perubahan: nomor opsi IPPROTO FreeBSD di
-# SocketCore.cc, seed SimpleRandomizer dari OpenSSL (bukan std::random_device),
-# hook fork() dimatikan di util.cc, TIOCGWINSZ guard di ConsoleStatCalc.cc,
-# toleransi token DHT kosong, dan fallocate check via try_link di configure.
+# PS4 patch for aria2 1.37.0 — adapted from OrbisWeb (GPLv2, iHaiDeeZ)
+# scripts/build-aria2.sh ps4_patch(). Changes: FreeBSD IPPROTO option numbers in
+# SocketCore.cc, SimpleRandomizer seeded from OpenSSL (not std::random_device),
+# fork() hook disabled in util.cc, TIOCGWINSZ guard in ConsoleStatCalc.cc,
+# empty-DHT-token tolerance, and the fallocate check via try_link in configure.
 --- a/src/SocketCore.cc
 +++ b/src/SocketCore.cc
 @@ -66,6 +66,27 @@
@@ -94,7 +94,7 @@
 +if ac_fn_cxx_try_link "$LINENO"
  then :
 -  have_fallocate=yes
-+  have_fallocate=no # Litch PS4: musl fallocate memakai syscall Linux; file-allocation=none dipakai aplikasi
++  have_fallocate=no # Litch PS4: musl fallocate uses Linux syscalls; the app uses file-allocation=none
  else $as_nop
    have_fallocate=no
  fi

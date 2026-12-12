@@ -65,7 +65,7 @@ bool Renderer::Init(const char* fontPath) {
         frc = FT_New_Face(ftLib_, fontPath, 0, &face_);
         if (frc == 0 && face_) {
             fontOk_ = true;
-            printf("renderer: font %s siap\n", fontPath);
+            printf("renderer: font %s ready\n", fontPath);
         }
     }
     if (!fontOk_) {

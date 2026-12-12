@@ -118,7 +118,7 @@ $(STAGE_DIR)/sce_module/libSceFios2.prx: $(SAMPLE_DIR)/sce_module/libSceFios2.pr
 
 # CA bundle under assets/: the create-gp4 rootdir skeleton has no new
 # data/ folder (PkgTool BuildFSTree fails). The Phase 2 main app will
-# memakai /app0/data/cacert.pem lewat packaging-nya sendiri.
+# use /app0/data/cacert.pem through its own packaging.
 $(STAGE_DIR)/assets/cacert.pem: /etc/ssl/certs/ca-certificates.crt
 	mkdir -p $(STAGE_DIR)/assets
 	cp $< $@

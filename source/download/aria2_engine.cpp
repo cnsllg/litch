@@ -34,7 +34,7 @@ struct Command {
     bool deleteFiles = false;
 };
 
-constexpr uint64_t kFlushIntervalUs = 60ull * 1000000ull;  // flush control file tiap ~60 dtk
+constexpr uint64_t kFlushIntervalUs = 60ull * 1000000ull;  // flush the control file every ~60s
 
 int OnEvent(aria2::Session*, aria2::DownloadEvent event, aria2::A2Gid gid, void*) {
     const char* name = "?";
@@ -253,7 +253,7 @@ void* Aria2Engine::ThreadMain(void* arg) {
         }
 
         uint64_t now = sceKernelGetProcessTime();
-        if (lastSnap != 0 && now - lastSnap < 500000) continue;  // ~0.5 dtk
+        if (lastSnap != 0 && now - lastSnap < 500000) continue;  // ~0.5s
         lastSnap = now;
 
         std::map<std::string, JobSnapshot> snaps;

@@ -55,7 +55,7 @@ public:
 
     bool PauseJob(const std::string& jobId);
     bool ResumeJob(const std::string& jobId);
-    bool CancelJob(const std::string& jobId);  // remove + hapus file parsial
+    bool CancelJob(const std::string& jobId);  // remove + delete partial files
 
     EngineSnapshot Snapshot() const { return engine_.Snapshot(); }
 

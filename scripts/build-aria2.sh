@@ -8,10 +8,10 @@
 # 1.3.1, expat 2.7.1) are built from source for the PS4 target.
 #
 # Results (all outside the repo, default ~/litch-build):
-#   sysroot/   include/lib openssl+zlib+expat (statis), lib/pkgconfig/*.pc
+#   sysroot/   include/lib openssl+zlib+expat (static), lib/pkgconfig/*.pc
 #   aria2/     include/aria2/aria2.h, lib/libaria2.a, lib/pkgconfig/libaria2.pc
 #
-# Pemakaian:
+# Usage:
 #   bash scripts/build-aria2.sh           # all (deps + aria2)
 #   bash scripts/build-aria2.sh deps      # only zlib/expat/openssl
 #   bash scripts/build-aria2.sh aria2     # only aria2 (deps already built)
@@ -105,7 +105,7 @@ WRAPPER
 }
 
 # --- helpers -----------------------------------------------------------------
-unpack() {  # unpack <tarball> <dir>: $SRC/<dir>, unpack sekali
+unpack() {  # unpack <tarball> <dir>: $SRC/<dir>, unpack once
     [ -d "$SRC/$2" ] || {
         mkdir -p "$SRC/.tmp.$2"
         tar xf "$SRC/$1" -C "$SRC/.tmp.$2"

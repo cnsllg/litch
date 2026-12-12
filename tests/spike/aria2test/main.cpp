@@ -372,9 +372,9 @@ void* EngineMain(void*) {
         {"enable-dht", "false"},
         {"seed-time", "0"},
         // Without save-session/input-file: proven on console, the session path
-        // libaria2 tak terlihat via API (getGlobalStat/getActiveDownload
+        // is invisible via the API (getGlobalStat/getActiveDownload
         // stays 0) and finished jobs from an old session are restarted while
-        // memotong file lengkapnya. Resume mengandalkan file kontrol
+        // truncating its complete files. Resume relies on the control files
         // .aria2 + the per-slot decision below (Phase 2 lesson: job_db
         // is authoritative, not the aria2 session).
     };
@@ -405,7 +405,7 @@ void* EngineMain(void*) {
     uint64_t known[2] = {0, 0};
     const char* job_urls[2] = {SPIKE_URL1, SPIKE_URL2};
     const char* job_names[2] = {"linux-6.11.tar.xz", "linux-6.10.tar.xz"};
-    const int64_t kExpectedSize[2] = {146900704, 145142812};  // ukuran resmi kernel.org (spike)
+    const int64_t kExpectedSize[2] = {146900704, 145142812};  // official kernel.org sizes (spike)
     auto assign_slot = [&](uint64_t gid) -> int {
         if (gid == known[0]) return 0;
         if (gid == known[1]) return 1;
@@ -559,11 +559,11 @@ void* EngineMain(void*) {
         if (stop) break;
 
         uint64_t now = sceKernelGetProcessTime();
-        if (last_snap != 0 && now - last_snap < 500000) continue;  // ~0.5 dtk (µs)
+        if (last_snap != 0 && now - last_snap < 500000) continue;  // ~0.5s (µs)
         last_snap = now;
 
         // Find restored downloads whose slot is not known yet
-        // (assign_slot memetakan berdasarkan nama file: 6.11 -> 0, 6.10 -> 1).
+        // (assign_slot maps by file name: 6.11 -> 0, 6.10 -> 1).
         for (aria2::A2Gid gid : aria2::getActiveDownload(session)) {
             if (gid == known[0] || gid == known[1]) continue;
             int slot = assign_slot(gid);
@@ -620,7 +620,7 @@ void* EngineMain(void*) {
     return nullptr;
 }
 
-// ---------------------------------------------------------------- renderer (pola Phase 0)
+// ---------------------------------------------------------------- renderer (Phase 0 pattern)
 constexpr int kWidth = 1920;
 constexpr int kHeight = 1080;
 constexpr int kNumBuffers = 2;

@@ -1,5 +1,5 @@
-# OpenSSL 3.5.0 di PS4: musl OpenOrbis mendeklarasikan strerror_r versi
-# POSIX (int), bukan GNU (char *). Jangan ambil cabang _GNU_SOURCE OpenSSL.
+# OpenSSL 3.5.0 on PS4: OpenOrbis musl declares the POSIX strerror_r (int),
+# not the GNU one (char *). Do not take OpenSSL's _GNU_SOURCE branch.
 --- a/crypto/o_str.c
 +++ b/crypto/o_str.c
 @@ -360,6 +360,6 @@

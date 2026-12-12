@@ -59,8 +59,8 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     int32_t userId = -1;
     int32_t grc = sceUserServiceGetInitialUser(&userId);
     if (grc != 0 || userId < 0) {
-        // Pad::Init() sudah meng-init UserService di proses ini; init kedua
-        // bisa gagal sehingga jangan digagalkan di sini — coba ambil user lagi.
+        // Pad::Init() already initialized UserService in this process; a second
+        // init may fail, so do not bail out here — just fetch the user again.
         OrbisUserServiceInitializeParams uparam;
         uparam.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
         int32_t irc = sceUserServiceInitialize(&uparam);
@@ -68,7 +68,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
         log.Info("ime: UserServiceInit=%d GetInitialUser=%d id=%d", irc, grc, userId);
     }
     if (grc != 0 || userId < 0) {
-        log.Error("ime: tidak dapat user id (rc=%d)", grc);
+        log.Error("ime: could not get user id (rc=%d)", grc);
         return false;
     }
 
@@ -86,9 +86,9 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.inputMethod = ORBIS__DEFAULT;
     setting.maxTextLength = 511;
     setting.inputTextBuffer = wideBuffer;
-    // Panel IME beranchor di (posx,posy): CENTER di (0,0) menaruh panel
-    // di pojok kiri-atas (terbukti di konsol). Tengah-bawah: x=tengah
-    // layar (1920/2), y=bawah layar (1080) dengan alignment BOTTOM.
+    // The IME panel anchors at (posx,posy): CENTER at (0,0) puts the panel
+    // in the top-left corner (proven on console). Bottom-center instead:
+    // x=screen center (1920/2), y=screen bottom (1080) with BOTTOM alignment.
     setting.posx = 960.0f;
     setting.posy = 1080.0f;
     setting.horizontalAlignment = ORBIS_H_CENTER;
@@ -99,7 +99,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     uint32_t mod2 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_LIBIME);
     log.Info("ime: loadModule IME_DIALOG=0x%08X LIBIME=0x%08X", mod1, mod2);
 
-    // Extended param wajib struct valid (nullptr diduga crash di libSceImeDialog).
+    // The extended param must be a valid struct (nullptr was suspected to crash in libSceImeDialog).
     OrbisImeSettingsExtended extended;
     memset(&extended, 0, sizeof(extended));
     log.Info("ime: opening dialog user=%d type=%d maxLen=%u", userId, (int)setting.type,
@@ -115,7 +115,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
         ++waits;
     }
     if (waits >= 1200) {
-        log.Error("ime: dialog tidak selesai dalam 60 dtk, abort");
+        log.Error("ime: dialog did not finish within 60s, aborting");
         sceImeDialogAbort();
         sceImeDialogTerm();
         return false;
@@ -123,7 +123,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     OrbisDialogResult result;
     memset(&result, 0, sizeof(result));
     grc = sceImeDialogGetResult(&result);
-    log.Info("ime: dialog selesai GetResult=%d endstatus=%d", grc, (int)result.endstatus);
+    log.Info("ime: dialog finished GetResult=%d endstatus=%d", grc, (int)result.endstatus);
     sceImeDialogTerm();
     if (grc != 0 || result.endstatus != ORBIS_DIALOG_OK) {
         return false;

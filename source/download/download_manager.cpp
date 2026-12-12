@@ -48,9 +48,9 @@ void DownloadManager::Stop() {
     engine_.Stop();
     if (resolveThread_.joinable()) {
         if (resolving_.load()) {
-            // Worker terjebak di transfer curl (mis. tunggu jaringan):
-            // jangan hang di shutdown — proses akan segera keluar.
-            app::GetLogger().Warn("shutdown: resolve masih berjalan, thread dilepas");
+            // Worker stuck in a curl transfer (e.g. waiting on the network):
+            // do not hang on shutdown — the process is about to exit.
+            app::GetLogger().Warn("shutdown: resolve still running, thread detached");
             resolveThread_.detach();
         } else {
             resolveThread_.join();

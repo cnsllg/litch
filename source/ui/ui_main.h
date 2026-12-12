@@ -45,7 +45,7 @@ struct UiActions {
 };
 
 // Main screen with three tabs (Queue/Settings/Log).
-// Queue: daftar job + progres (Phase 3). Settings: ringkasan config +
+// Queue: job list + progress (Phase 3). Settings: config summary +
 // debug URL (full form in Phase 8). Log: app log lines.
 class Ui {
 public:

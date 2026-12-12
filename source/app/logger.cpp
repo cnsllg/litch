@@ -50,7 +50,7 @@ std::string Logger::Redact(const std::string& s) const {
             }
         }
     }
-    // Redact generik pola token bot: 8-11 digit ':' 30+ karakter token.
+    // Generic bot-token pattern redaction: 8-11 digits ':' 30+ token chars.
     std::string result;
     result.reserve(out.size());
     size_t i = 0;

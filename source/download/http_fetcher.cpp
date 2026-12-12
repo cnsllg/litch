@@ -122,9 +122,9 @@ std::string TranslateError(CURLcode code, long httpCode) {
 }
 
 int DebugCb(CURL*, curl_infotype type, char* data, size_t size, void*) {
-    // Verbose transfer resolver saja (bukan unduhan aria2): menunjukkan
-    // titik macet (DNS/connect/TLS/headers) di app.log. Hanya TEXT (0) dan
-    // HEADER_IN/OUT (1/2) yang dicatat — data biner TLS tidak.
+    // Resolver-only verbose transfer (not aria2 downloads): shows where it
+    // hangs (DNS/connect/TLS/headers) in app.log. Only TEXT (0) and
+    // HEADER_IN/OUT (1/2) are logged — no binary TLS data.
     if (type == CURLINFO_TEXT || type == CURLINFO_HEADER_IN ||
         type == CURLINFO_HEADER_OUT) {
         app::GetLogger().Info("curl[%d] %.*s", (int)type, (int)size, data);
@@ -207,9 +207,9 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
         out.error = TranslateError(rc, http);
     }
     if (hlist) curl_slist_free_all(hlist);
-    // curl_easy_cleanup terbukti bisa menggantung di PS4 (SSL shutdown
-    // koneksi cache menunggu peer): lepas di thread agar perform yang
-    // sudah selesai tidak menahan resolve. Handle dilepas, bukan dipakai lagi.
+    // curl_easy_cleanup proved able to hang on PS4 (SSL shutdown of cached
+    // connections waiting on peers): detach it on a thread so a finished
+    // perform does not block the resolve. The handle is let go, never reused.
     std::thread([c]() { curl_easy_cleanup(c); }).detach();
     app::GetLogger().Info("curl: cleanup detached");
     return out;
@@ -224,9 +224,9 @@ HttpFetcher::HttpFetcher(const std::string& caCertPath) : caCertPath_(caCertPath
 }
 
 HttpFetcher::~HttpFetcher() {
-    // Share handle sengaja tidak di-cleanup: cleanup easy-handle yang
-    // dilepas di thread lain mungkin masih mereferensikannya (cookie
-    // lock). Bocor kecil per sesi resolve, bersih saat proses keluar.
+    // The share handle is intentionally not cleaned up: detached easy-handle
+    // cleanups on other threads may still reference it (cookie lock).
+    // Small leak per resolve session, gone when the process exits.
 }
 
 FetchResult HttpFetcher::Get(const std::string& url, const std::vector<std::string>& headers,

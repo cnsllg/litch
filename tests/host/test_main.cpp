@@ -46,13 +46,13 @@ int main() {
     const std::string root = dir;
     printf("test root: %s\n", root.c_str());
 
-    // paths mengikuti env override (host test)
+    // paths follows the env override (host test)
     CHECK(litch::paths::DataRoot() == root);
     CHECK(litch::paths::ConfigPath() == root + "/config.json");
     CHECK(litch::paths::EnsureDirs(nullptr));
     CHECK(litch::util::FileExists(root + "/downloads"));
 
-    // util_fs: tulis atomik + baca balik + FileSize
+    // util_fs: atomic write + read back + FileSize
     CHECK(litch::util::WriteFileAtomic(root + "/a.txt", "hello"));
     CHECK(ReadAll(root + "/a.txt") == "hello");
     CHECK(litch::util::WriteFileAtomic(root + "/a.txt", "world!"));
@@ -100,7 +100,7 @@ int main() {
     CHECK(litch::util::SanitizeFilename("..hidden") == "hidden");
     CHECK(litch::util::SanitizeFilename("a/b/") == "download");
 
-    // pkg_verify: magic CNT + ukuran minimum
+    // pkg_verify: CNT magic + minimum size
     {
         std::string fakePkg = root + "/fake.pkg";
         std::string body(5000, '\0');
