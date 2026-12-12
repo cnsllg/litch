@@ -316,7 +316,14 @@ not aria2, is the source of truth for jobs.
 - Both Makefiles track header dependencies (`-MMD -MP`): incremental
   builds without them mixed stale objects after header layout changes
   and crashed (CE-34878-0, Phase 6). Never build incrementally across
-  a header change without them.
+  a header change without them. **Project headers must be on the
+  include path with `-I`, never `-isystem`**: `-MMD` deliberately
+  omits system headers, and `-isystem source` made every project
+  header a "system header", so the generated `.d` files listed only
+  the `.cpp` and dependent objects (e.g. `telegram_poller.o` vs a
+  `JobView` layout change) silently stayed stale — same crash class,
+  Dec 2026. After touching a header, spot-check that a dependent
+  `.d` actually names it before trusting an incremental build.
 
 ### 7.8 Installer (Phase 7 / Spike S2)
 
