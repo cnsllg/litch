@@ -881,6 +881,8 @@ physical `/user/data/...` path), which **succeeded live on console**
 returned 0x80020012). The `/data/pkg/` +
 Package Installer fallback copy works today, and startup detects a manual
 install finished that way (`AppExists` by title-id → `installed`).
+**Phase 7 complete & verified on console (Dec 12, 2026)**, including the
+Queue bar/size display for installed jobs after reinstall.
 
 **Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
 **Exit criteria:** a corrupt/HTML file never enters the install stage.
@@ -890,10 +892,13 @@ install finished that way (`AppExists` by title-id → `installed`).
 **Goal:** a layperson can set up the bot & keys with no PC.
 
 - [ ] Complete Settings form: token (masked), `getMe` test showing @username,
-      Pixeldrain API key + test button, split/concurrency, auto-install on/off.
+      split/concurrency, auto-install on/off.
+      *(Pixeldrain key items dropped: its handler was removed in the
+      direct-link-first cleanup.)*
 - [ ] Import `config.json` from USB (`/mnt/usb*/litch/config.json`) + an import-result message.
 - [ ] IME for manually typed fields; token format validation before saving.
-- [ ] The pairing screen shows the code + a clear expiry countdown.
+- [x] The pairing screen shows the code + a clear expiry countdown.
+      *(Shipped in Phase 5 Settings; Phase 8 keeps it and polishes.)*
 - [ ] Brief in-app guide: steps to create a bot via @BotFather (3–4 lines per step).
 
 **Deliverable:** setup from scratch to a connected bot using only the PS4 + phone.
