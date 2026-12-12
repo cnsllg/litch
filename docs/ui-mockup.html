@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<!--
+  Litch UI mockup (Phase 8 follow-up overhaul, approved direction:
+  minimal modern, Queue-first, comfortable density).
+
+  Design tokens (mapped from current renderer constants):
+    bg        #141B2A   panel   #0E1320   row-selected #1E2A3D
+    bar-track #3A4A5F   text    #ECF2F5   dim     #9AA6B3
+    accent    #2ECC71   warn    #E8C83A   bad     #E03B3B
+    info      #2E86DE   tab-sel #1E3A2A
+
+  Layout notes for the C++ implementation (all sizes in 1080p px):
+    - Header 92px: wordmark left, tab pills, status chips right
+      (engine / bot / free space) instead of a single text at right.
+    - Queue rows: 104px comfortable rows (max 5 visible + summary),
+      64px file-type tile, 30px filename, 24px meta line
+      (status percent, done/total, speed, ETA), 8px progress track,
+      status pill right-aligned. Selected row: raised panel + accent bar.
+    - Settings rows: 56px selectable rows with right-aligned values
+      and toggle pills; QR card fixed at right (220px + quiet zone).
+    - Footer: key hints as small pills, consistent across tabs.
+
+  Sample content mirrors real job states produced by the current app
+  (sanitized filenames, failed_verify gate, installed via BGFT).
+  The QR pattern is decorative mock data, not a real code.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Litch — UI mockup</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #0b0e13;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  #stage {
+    position: relative;
+    width: 1920px; height: 1080px;
+    background: linear-gradient(180deg, #16202f 0%, #141b2a 45%, #101623 100%);
+    color: #ecf2f5;
+    transform-origin: center center;
+    overflow: hidden;
+    flex: none;
+  }
+
+  /* ---------- header ---------- */
+  header {
+    height: 92px; padding: 0 40px;
+    background: rgba(14, 19, 32, 0.92);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex; align-items: center; gap: 36px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 40px; font-weight: 700; letter-spacing: 0.5px; }
+  .brand .mark {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: #1e3a2a; display: flex; align-items: center; justify-content: center;
+  }
+  .brand .mark svg { display: block; }
+  nav.tabs { display: flex; gap: 10px; margin-left: 24px; }
+  nav.tabs button {
+    font: inherit; font-size: 26px; color: #9aa6b3;
+    background: transparent; border: 0; border-radius: 14px;
+    padding: 12px 26px; cursor: pointer;
+  }
+  nav.tabs button.active { background: #1e3a2a; color: #ecf2f5; font-weight: 600; }
+  .header-status { margin-left: auto; display: flex; gap: 12px; }
+  .chip {
+    display: flex; align-items: center; gap: 9px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 999px; padding: 10px 18px; font-size: 22px; color: #c8d3de;
+  }
+  .chip .dot { width: 11px; height: 11px; border-radius: 50%; background: #2ecc71; }
+  .chip .dot.blue { background: #2e86de; }
+  .chip b { color: #ecf2f5; font-weight: 600; }
+
+  /* ---------- screens ---------- */
+  .screen { display: none; padding: 34px 48px 0; height: calc(1080px - 92px - 64px); }
+  .screen.active { display: block; }
+  .screen-title { font-size: 40px; font-weight: 700; }
+  .title-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 22px; }
+  .summary { font-size: 23px; color: #9aa6b3; }
+  .summary b { color: #ecf2f5; font-weight: 600; }
+
+  /* ---------- queue ---------- */
+  .job {
+    display: flex; align-items: center; gap: 22px;
+    height: 108px; padding: 0 26px; margin-bottom: 14px;
+    border-radius: 18px; background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.04);
+    cursor: pointer; position: relative;
+  }
+  .job.selected {
+    background: #1e2a3d; border-color: rgba(46,204,113,0.35);
+    box-shadow: inset 5px 0 0 #2ecc71;
+  }
+  .job .tile {
+    width: 64px; height: 64px; border-radius: 16px; flex: none;
+    background: #22334d; color: #9fc6ee;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 700;
+  }
+  .job .tile.rar { background: #3d2b1c; color: #e8c83a; }
+  .job .body { flex: 1; min-width: 0; }
+  .job .name {
+    font-size: 30px; font-weight: 600; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .job .meta { font-size: 23px; color: #9aa6b3; margin-top: 5px; }
+  .job .meta .pct { color: #ecf2f5; font-weight: 600; }
+  .job .meta .err { color: #f08a8a; }
+  .job .track { height: 8px; border-radius: 4px; background: #3a4a5f; margin-top: 12px; overflow: hidden; }
+  .job .fill { height: 100%; border-radius: 4px; background: #2ecc71; }
+  .job .fill.blue { background: #2e86de; }
+  .job .fill.grey { background: #7d8ea3; }
+  .job .fill.amber { background: #e8c83a; }
+  .job .fill.red { background: #e03b3b; }
+  .pill {
+    flex: none; font-size: 21px; font-weight: 600;
+    padding: 9px 18px; border-radius: 999px;
+    background: rgba(255,255,255,0.07); color: #c8d3de;
+  }
+  .pill.green { background: rgba(46,204,113,0.16); color: #5fe39a; }
+  .pill.blue { background: rgba(46,134,222,0.18); color: #7db8f5; }
+  .pill.amber { background: rgba(232,200,58,0.15); color: #ecd06a; }
+  .pill.red { background: rgba(224,59,59,0.16); color: #f08a8a; }
+  .queue-foot { display: flex; justify-content: space-between; font-size: 23px; color: #9aa6b3; margin-top: 20px; }
+  .queue-foot b { color: #c8d3de; font-weight: 600; }
+
+  /* ---------- settings ---------- */
+  .settings-grid { display: flex; gap: 40px; }
+  .settings-list { flex: 1; }
+  .set-row {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 58px; padding: 0 20px; border-radius: 14px; margin-bottom: 6px;
+    font-size: 26px; cursor: pointer;
+  }
+  .set-row .val { color: #9aa6b3; font-size: 24px; }
+  .set-row.selected { background: #1e2a3d; box-shadow: inset 5px 0 0 #2ecc71; }
+  .set-row.selected .val { color: #ecf2f5; }
+  .toggle {
+    width: 74px; height: 36px; border-radius: 999px; flex: none;
+    background: #3a4a5f; position: relative;
+  }
+  .toggle::after {
+    content: ""; position: absolute; top: 4px; left: 4px;
+    width: 28px; height: 28px; border-radius: 50%; background: #9aa6b3;
+    transition: left .15s, background .15s;
+  }
+  .toggle.on { background: rgba(46,204,113,0.4); }
+  .toggle.on::after { left: 42px; background: #2ecc71; }
+  .notice {
+    margin-top: 16px; padding: 14px 20px; border-radius: 12px;
+    background: rgba(46,204,113,0.13); color: #8fe6b5; font-size: 23px;
+  }
+  .qr-card { width: 340px; flex: none; text-align: center; }
+  .qr-box {
+    background: #fff; border-radius: 18px; padding: 22px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qr-box canvas { display: block; }
+  .qr-caption { margin-top: 16px; font-size: 22px; color: #c8d3de; line-height: 1.45; word-break: break-all; }
+  .qr-caption .dim { color: #9aa6b3; font-size: 20px; }
+  .guide { margin-top: 26px; font-size: 22px; color: #9aa6b3; line-height: 1.55; }
+
+  /* ---------- log ---------- */
+  .log-lines { font-family: "Cascadia Mono", Consolas, monospace; font-size: 22px; line-height: 1.75; color: #aeb9c6; }
+  .log-lines .lv-info { color: #2ecc71; }
+  .log-lines .lv-warn { color: #e8c83a; }
+  .log-lines .lv-err { color: #e03b3b; }
+
+  /* ---------- footer ---------- */
+  footer {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 64px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    background: rgba(14,19,32,0.92);
+    display: flex; align-items: center; gap: 26px; padding: 0 48px;
+    font-size: 21px; color: #9aa6b3;
+  }
+  footer .key {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; height: 34px; padding: 0 8px; margin-right: 8px;
+    border-radius: 9px; background: #22334d; color: #ecf2f5;
+    font-size: 19px; font-weight: 600;
+  }
+  footer .hint { display: flex; align-items: center; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <header>
+    <div class="brand">
+      <span class="mark">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+          <path d="M12 3v10m0 0 4.5-4.5M12 13 7.5 8.5" stroke="#2ecc71" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17" stroke="#2ecc71" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+      </span>
+      Litch
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="0" class="active">Queue</button>
+      <button data-tab="1">Settings</button>
+      <button data-tab="2">Log</button>
+    </nav>
+    <div class="header-status">
+      <span class="chip"><span class="dot"></span>Engine <b>ready</b></span>
+      <span class="chip"><span class="dot blue"></span><b>@litchps4_bot</b></span>
+      <span class="chip">Free <b>265 GB</b></span>
+    </div>
+  </header>
+
+  <!-- Queue -->
+  <section class="screen active" data-screen="0">
+    <div class="title-row">
+      <div class="screen-title">Downloads</div>
+      <div class="summary"><b>1</b> downloading &nbsp;•&nbsp; <b>1</b> paused &nbsp;•&nbsp; <b>3</b> installed</div>
+    </div>
+
+    <div class="job selected">
+      <div class="tile">PKG</div>
+      <div class="body">
+        <div class="name">_SPSX_-HoboRPG-CUSA29680-USA-GAME-v1.00-9.00_.pkg</div>
+        <div class="meta"><span class="pct">62%</span> &nbsp;•&nbsp; 2.18 GB / 3.51 GB &nbsp;•&nbsp; 148 MB/s &nbsp;•&nbsp; ~9s left</div>
+        <div class="track"><div class="fill" style="width:62%"></div></div>
+      </div>
+      <div class="pill blue">Downloading</div>
+    </div>
+
+    <div class="job">
+      <div class="tile">PKG</div>
+      <div class="body">
+        <div class="name">OrbisWeb-v01.10.pkg</div>
+        <div class="meta"><span class="pct">Paused</span> &nbsp;•&nbsp; 630 MB / 660 MB</div>
+        <div class="track"><div class="fill amber" style="width:95%"></div></div>
+      </div>
+      <div class="pill amber">Paused</div>
+    </div>
+
+    <div class="job">
+      <div class="tile">PKG</div>
+      <div class="body">
+        <div class="name">_SPSX_-House-CUSA45390-EUR-GAME-v1.00-11.00_.pkg</div>
+        <div class="meta">Installed &nbsp;•&nbsp; 128.0 MiB</div>
+        <div class="track"><div class="fill" style="width:100%"></div></div>
+      </div>
+      <div class="pill green">Installed</div>
+    </div>
+
+    <div class="job">
+      <div class="tile rar">RAR</div>
+      <div class="body">
+        <div class="name">hako-house.2.v1.00-55114.rar</div>
+        <div class="meta err">Verification failed — PKG magic header mismatch (not a PS4 PKG file)</div>
+        <div class="track"><div class="fill red" style="width:100%"></div></div>
+      </div>
+      <div class="pill red">Failed</div>
+    </div>
+
+    <div class="job">
+      <div class="tile">PKG</div>
+      <div class="body">
+        <div class="name">IV0000-APOL00004_00-APOLLO0000000PS4.pkg</div>
+        <div class="meta">Complete &nbsp;•&nbsp; 22.8 MiB</div>
+        <div class="track"><div class="fill grey" style="width:100%"></div></div>
+      </div>
+      <div class="pill">Complete</div>
+    </div>
+
+    <div class="queue-foot">
+      <span>Download dir: <b>/data/Litch/downloads</b></span>
+      <span>Free space: <b>265.24 GiB</b></span>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section class="screen" data-screen="1">
+    <div class="screen-title" style="margin-bottom:22px">Settings</div>
+    <div class="settings-grid">
+      <div class="settings-list" id="settingsList">
+        <div class="set-row selected" data-field="0"><span>Bot token</span><span class="val">*****Upvk</span></div>
+        <div class="set-row" data-field="1"><span>Test bot connection</span><span class="val">@litchps4_bot OK</span></div>
+        <div class="set-row"><span>Chat ID</span><span class="val">732796378</span></div>
+        <div class="set-row"><span>Telegram</span><span class="val">@litchps4_bot</span></div>
+        <div class="set-row"><span>Max concurrent</span><span class="val">3</span></div>
+        <div class="set-row"><span>Split (connections/file)</span><span class="val">8</span></div>
+        <div class="set-row" data-field="4"><span>Auto-install</span><span class="toggle on"></span></div>
+        <div class="set-row" data-field="5"><span>Delete pkg after install</span><span class="toggle"></span></div>
+        <div class="set-row"><span>Download dir</span><span class="val">/data/Litch/downloads</span></div>
+        <div class="set-row" data-field="6"><span>Debug URL</span><span class="val">https://github.com/bucanero/apollo…</span></div>
+        <div class="notice">Settings saved from web browser</div>
+      </div>
+      <div class="qr-card">
+        <div class="qr-box"><canvas id="qr" width="264" height="264"></canvas></div>
+        <div class="qr-caption">
+          Scan to configure<br>
+          <span class="dim">http://192.168.10.40:8080/c/<br>AbC123xYz9</span>
+        </div>
+      </div>
+    </div>
+    <div class="guide">
+      New bot: Telegram &gt; @BotFather &gt; /newbot &gt; copy the token here.<br>
+      Pairing: send any message to your bot, read the 6-digit code in Settings, reply /pair &lt;code&gt;.
+    </div>
+  </section>
+
+  <!-- Log -->
+  <section class="screen" data-screen="2">
+    <div class="screen-title" style="margin-bottom:22px">Log</div>
+    <div class="log-lines">
+      <div><span class="lv-info">[INFO]</span> telegram: connected as @litchps4_bot</div>
+      <div><span class="lv-info">[INFO]</span> resolve ok: https://www.mediafire.com/file/example -&gt; ExampleGame.pkg (660471808 bytes)</div>
+      <div><span class="lv-info">[INFO]</span> aria2 event complete gid=6b6924ac42995820</div>
+      <div><span class="lv-info">[INFO]</span> pkg install: BGFT StartTask rc=0x00000000 task=7</div>
+      <div><span class="lv-info">[INFO]</span> bgft: task 7 progress 100% transferred=660471808/660471808</div>
+      <div><span class="lv-warn">[WARN]</span> verification of hako-house.2.v1.00-55114.rar failed: PKG magic header mismatch</div>
+      <div><span class="lv-info">[INFO]</span> web: POST /c/***\/save -&gt; 200</div>
+      <div><span class="lv-info">[INFO]</span> web config: settings applied from web UI</div>
+      <div><span class="lv-info">[INFO]</span> telegram: sendMessage http=200 ok=1</div>
+    </div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+  // Fit the 1920x1080 stage into the window.
+  const stage = document.getElementById('stage');
+  function fit() {
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = 'scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit); fit();
+
+  // Tab switching (click, 1/2/3 keys, or [ ] like L1/R1).
+  const tabs = [...document.querySelectorAll('#tabs button')];
+  const screens = [...document.querySelectorAll('.screen')];
+  const footer = document.getElementById('footer');
+  const footers = [
+    '<span class="hint"><span class="key">L1</span><span class="key">R1</span> Tabs</span>' +
+    '<span class="hint"><span class="key">X</span> Pause / Resume / Install</span>' +
+    '<span class="hint"><span class="key">□</span> Cancel</span>' +
+    '<span class="hint"><span class="key">△</span> Add</span>' +
+    '<span class="hint"><span class="key">≡</span> Exit</span>',
+    '<span class="hint"><span class="key">L1</span><span class="key">R1</span> Tabs</span>' +
+    '<span class="hint"><span class="key">↑</span><span class="key">↓</span> Select</span>' +
+    '<span class="hint"><span class="key">X</span> Confirm</span>' +
+    '<span class="hint"><span class="key">←</span><span class="key">→</span> Adjust</span>' +
+    '<span class="hint"><span class="key">≡</span> Exit</span>',
+    '<span class="hint"><span class="key">L1</span><span class="key">R1</span> Tabs</span>' +
+    '<span class="hint"><span class="key">≡</span> Exit</span>'
+  ];
+  let tab = 0;
+  function showTab(i) {
+    tab = (i + 3) % 3;
+    tabs.forEach((b, j) => b.classList.toggle('active', j === tab));
+    screens.forEach((s, j) => s.classList.toggle('active', j === tab));
+    footer.innerHTML = footers[tab];
+  }
+  tabs.forEach(b => b.addEventListener('click', () => showTab(+b.dataset.tab)));
+  showTab(0);
+
+  // Queue row selection (click + arrow keys), mirroring pad navigation.
+  const jobs = [...document.querySelectorAll('.job')];
+  let sel = 0;
+  function selectJob(i) {
+    sel = Math.max(0, Math.min(jobs.length - 1, i));
+    jobs.forEach((el, j) => el.classList.toggle('selected', j === sel));
+  }
+  jobs.forEach((el, i) => el.addEventListener('click', () => selectJob(i)));
+
+  // Settings row selection (fields only).
+  const setRows = [...document.querySelectorAll('#settingsList .set-row[data-field]')];
+  let setSel = 0;
+  function selectRow(i) {
+    setSel = Math.max(0, Math.min(setRows.length - 1, i));
+    setRows.forEach((el, j) => el.classList.toggle('selected', j === setSel));
+  }
+  setRows.forEach((el, i) => el.addEventListener('click', () => selectRow(i)));
+
+  window.addEventListener('keydown', e => {
+    if (e.key === '1') showTab(0);
+    else if (e.key === '2') showTab(1);
+    else if (e.key === '3') showTab(2);
+    else if (e.key === '[') showTab(tab - 1);
+    else if (e.key === ']') showTab(tab + 1);
+    else if (e.key === 'ArrowDown') { tab === 0 ? selectJob(sel + 1) : selectRow(setSel + 1); }
+    else if (e.key === 'ArrowUp') { tab === 0 ? selectJob(sel - 1) : selectRow(setSel - 1); }
+  });
+
+  // Decorative mock QR pattern (deterministic; not a real code).
+  (function drawQr() {
+    const cv = document.getElementById('qr');
+    const ctx = cv.getContext('2d');
+    const N = 33, cell = cv.width / N;
+    let seed = 42;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) & 1; };
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#111';
+    const inFinder = (x, y) =>
+      (x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (!inFinder(x, y) && rnd()) ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+    const finder = (fx, fy) => {
+      ctx.fillStyle = '#111'; ctx.fillRect(fx * cell, fy * cell, 7 * cell, 7 * cell);
+      ctx.fillStyle = '#fff'; ctx.fillRect((fx + 1) * cell, (fy + 1) * cell, 5 * cell, 5 * cell);
+      ctx.fillStyle = '#111'; ctx.fillRect((fx + 2) * cell, (fy + 2) * cell, 3 * cell, 3 * cell);
+    };
+    finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+  })();
+</script>
+</body>
+</html>
