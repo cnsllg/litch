@@ -86,6 +86,8 @@ void DownloadManager::ResolveWorker(std::string url) {
     }
     download::HttpFetcher fetcher(caCertPath_);
     resolver::Result r = resolver::Resolve(url, fetcher);
+    log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld msg=%s",
+             (int)r.kind, r.filename.c_str(), (long long)r.size, r.message.c_str());
     if (r.kind != resolver::Kind::Direct) {
         std::lock_guard<std::mutex> lock(mutex_);
         lastError_ = r.message;

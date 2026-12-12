@@ -186,8 +186,6 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
         hlist = curl_slist_append(hlist, "Range: bytes=0-0");
     }
     if (hlist) curl_easy_setopt(c, CURLOPT_HTTPHEADER, hlist);
-    // Tanpa reuse: cleanup tidak menunggu penutupan koneksi dari cache.
-    curl_easy_setopt(c, CURLOPT_FORBID_REUSE, 1L);
 
     app::GetLogger().Info("curl: perform start %s", url.c_str());
     CURLcode rc = curl_easy_perform(c);

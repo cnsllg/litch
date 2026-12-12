@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <orbis/ImeDialog.h>
+#include <orbis/Sysmodule.h>
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
@@ -88,6 +89,10 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.horizontalAlignment = ORBIS_H_CENTER;
     setting.verticalAlignment = ORBIS_V_CENTER;
     setting.title = L"Download URL (.pkg)";
+
+    uint32_t mod1 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
+    uint32_t mod2 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_LIBIME);
+    log.Info("ime: loadModule IME_DIALOG=0x%08X LIBIME=0x%08X", mod1, mod2);
 
     // Extended param wajib struct valid (nullptr diduga crash di libSceImeDialog).
     OrbisImeSettingsExtended extended;
