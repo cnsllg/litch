@@ -77,7 +77,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     OrbisImeDialogSetting setting;
     memset(&setting, 0, sizeof(setting));
     setting.userId = (uint32_t)userId;
-    setting.type = ORBIS_TYPE_TYPE_URL;
+    setting.type = ORBIS_TYPE_BASIC_LATIN;
     setting.supportedLanguages =
         (1ULL << ORBIS_IME_KEYBOARD_TYPE_ENGLISH_US) |
         (1ULL << ORBIS_IME_KEYBOARD_TYPE_ENGLISH_GB);
@@ -89,13 +89,26 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.verticalAlignment = ORBIS_V_CENTER;
     setting.title = L"Download URL (.pkg)";
 
-    int32_t rc = sceImeDialogInit(&setting, nullptr);
+    // Extended param wajib struct valid (nullptr diduga crash di libSceImeDialog).
+    OrbisImeSettingsExtended extended;
+    memset(&extended, 0, sizeof(extended));
+    log.Info("ime: opening dialog user=%d type=%d maxLen=%u", userId, (int)setting.type,
+             setting.maxTextLength);
+    int32_t rc = sceImeDialogInit(&setting, &extended);
     log.Info("ime: sceImeDialogInit rc=%d", rc);
     if (rc != 0) {
         return false;
     }
-    while (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) {
+    int waits = 0;
+    while (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING && waits < 1200) {
         sceKernelUsleep(50000);
+        ++waits;
+    }
+    if (waits >= 1200) {
+        log.Error("ime: dialog tidak selesai dalam 60 dtk, abort");
+        sceImeDialogAbort();
+        sceImeDialogTerm();
+        return false;
     }
     OrbisDialogResult result;
     memset(&result, 0, sizeof(result));

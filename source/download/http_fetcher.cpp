@@ -4,6 +4,8 @@
 
 #include <curl/curl.h>
 
+#include "app/logger.h"
+
 namespace litch::download {
 namespace {
 
@@ -118,6 +120,13 @@ std::string TranslateError(CURLcode code, long httpCode) {
     return std::string("Error HTTP: ") + curl_easy_strerror(code);
 }
 
+int DebugCb(CURL*, curl_infotype type, char* data, size_t size, void*) {
+    // Verbose transfer resolver saja (bukan unduhan aria2): menunjukkan
+    // titik macet (DNS/connect/TLS/headers) di app.log.
+    app::GetLogger().Info("curl[%d] %.*s", (int)type, (int)size, data);
+    return 0;
+}
+
 void EnsureGlobalInit() {
     static std::once_flag once;
     std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
@@ -152,6 +161,8 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     if (!caCertPath.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath.c_str());
     curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(c, CURLOPT_VERBOSE, 1L);
+    curl_easy_setopt(c, CURLOPT_DEBUGFUNCTION, DebugCb);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, WriteCb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
     curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
@@ -219,14 +230,14 @@ FetchResult HttpFetcher::PostForm(const std::string& url, const std::string& for
 PreflightResult HttpFetcher::Preflight(const std::string& url,
                                        const std::vector<std::string>& headers) {
     PreflightResult out;
-    FetchResult head = Perform(share_, caCertPath_, url, Method::Head, "", headers, 20, 0);
+    FetchResult head = Perform(share_, caCertPath_, url, Method::Head, "", headers, 12, 0);
     std::string filename = head.headerFilename;
     long long size = head.rangeTotal >= 0 ? head.rangeTotal : head.headerLength;
     std::string finalUrl = head.finalUrl;
     std::string contentType = head.contentType;
     bool headUsable = head.ok && (!filename.empty() || size >= 0);
     if (!headUsable) {
-        FetchResult range = Perform(share_, caCertPath_, url, Method::RangeGet, "", headers, 20, 0);
+        FetchResult range = Perform(share_, caCertPath_, url, Method::RangeGet, "", headers, 12, 0);
         if (range.ok) {
             if (filename.empty()) filename = range.headerFilename;
             if (range.rangeTotal >= 0) size = range.rangeTotal;
