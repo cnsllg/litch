@@ -143,7 +143,7 @@ enum class Method { Get, PostForm, PostJson, Head, RangeGet };
 FetchResult Perform(void* share, const std::string& caCertPath, const std::string& url,
                     Method method, const std::string& postBody,
                     const std::vector<std::string>& headers, int timeoutSec,
-                    size_t maxBodyBytes) {
+                    size_t maxBodyBytes, bool verbose = true) {
     EnsureGlobalInit();
     FetchResult out;
     CURL* c = curl_easy_init();
@@ -167,8 +167,10 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     if (!caCertPath.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath.c_str());
     curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
-    curl_easy_setopt(c, CURLOPT_VERBOSE, 1L);
-    curl_easy_setopt(c, CURLOPT_DEBUGFUNCTION, DebugCb);
+    if (verbose) {
+        curl_easy_setopt(c, CURLOPT_VERBOSE, 1L);
+        curl_easy_setopt(c, CURLOPT_DEBUGFUNCTION, DebugCb);
+    }
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, WriteCb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
     curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
@@ -250,8 +252,10 @@ FetchResult HttpFetcher::PostForm(const std::string& url, const std::string& for
 
 FetchResult HttpFetcher::PostJson(const std::string& url, const std::string& jsonBody,
                                   int timeoutSec) {
+    // No curl verbose: API clients (Telegram long-poll) call this every
+    // few seconds and would flood app.log with header lines.
     return Perform(share_, caCertPath_, url, Method::PostJson, jsonBody, {}, timeoutSec,
-                   8u << 20);
+                   8u << 20, false);
 }
 
 PreflightResult HttpFetcher::Preflight(const std::string& url,

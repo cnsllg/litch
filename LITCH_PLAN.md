@@ -784,10 +784,21 @@ covered naturally once host resolvers (Phase 6) feed it short-lived URLs.
 **Exit criteria:** restarting the application mid-polling does not duplicate commands;
 an unknown chat gets no response.
 
-**Phase 5 status:** code + PS4 build + host tests (112 checks) complete;
-console verification with the owner's own bot token awaits the project
-owner — the package is deployed to `/data/pkg/Litch.pkg` via FTP. The
-Settings screen shows Telegram status and the pairing code while unpaired.
+**Phase 5 status: complete & verified on the target console (Dec 12, 2026)**
+(host tests at 112 checks). Verified live with the owner's bot
+(`@litchps4_bot`): `getMe` connected, pairing persisted
+(`allowed_chat_id` saved and synced to Settings), a link sent from
+Telegram downloaded end-to-end (OrbisWeb `.pkg`, 660 MB, status
+`complete` after PKG magic verification), pause/resume driven from the
+job-card inline buttons (multiple `answerCallbackQuery` + aria2
+pause/start cycles), progress edits and the final notification delivered,
+transient TLS/DNS failures recovered through backoff, update offset
+persisted (`telegram_offset.txt`), and zero bot-token leakage into
+`app.log`. Note: polling success logging was quieted after this test
+(PostJson without curl verbose; per-poll `getUpdates` successes not
+logged) because verbose polling flooded the log. A non-PKG file sent for
+testing downloads fully but ends as `failed_verify` at the PKG magic
+gate, by design until the install phase.
 
 ### Phase 6 — Full host resolvers
 

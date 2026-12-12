@@ -60,9 +60,17 @@ ApiResult TelegramClient::Call(const std::string& method, const std::string& jso
         out.errorCode = fr.httpCode;
         out.description = fr.error;
     }
-    app::GetLogger().Info("telegram: %s http=%ld ok=%d%s%s", method.c_str(), out.httpCode,
-                          out.ok ? 1 : 0, out.description.empty() ? "" : " err=",
-                          out.description.c_str());
+    // Successful long-polls repeat every few seconds for the whole
+    // session; logging each one floods app.log. Log successes for
+    // one-shot methods, failures always.
+    if (out.ok && method == "getUpdates") {
+        // quiet
+    } else if (out.ok) {
+        app::GetLogger().Info("telegram: %s http=%ld ok=1", method.c_str(), out.httpCode);
+    } else {
+        app::GetLogger().Warn("telegram: %s http=%ld err=%s", method.c_str(), out.httpCode,
+                              out.description.c_str());
+    }
     return out;
 }
 
