@@ -910,10 +910,13 @@ Queue bar/size display for installed jobs after reinstall.
 **Deliverable:** setup from scratch to a connected bot using only the PS4 + phone.
 **Exit criteria:** a wrong token is rejected with actionable instructions.
 
-**Phase 8 status:** implementation complete (host tests 182 checks; QR
-encoder verified with a real decoder — OpenCV decoded representative
-config URLs exactly; PS4 build verified and deployed via FTP). Console
-verification by scanning the QR code with the phone is pending.
+**Phase 8 status: complete & verified on console (Dec 12, 2026)** (host
+tests 182 checks; QR encoder verified with a real decoder — OpenCV decoded
+representative config URLs exactly; PS4 build verified and deployed via
+FTP). Verified live: phone scans the Settings QR code, opens the web form,
+bot-connection test and settings save both work (a relative-link routing
+bug found in this pass was fixed with absolute token links + masked
+per-request web logging).
 
 ### Phase 9 — Folders, multiple files, and robustness (optional but planned)
 
