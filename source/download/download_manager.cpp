@@ -78,18 +78,51 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     worker_ = std::thread([this]() { WorkerLoop(); });
 
     // Restore views from job_db; re-add unfinished jobs via re-resolve.
+    // Several records can share one origin URL (retries, older builds):
+    // select ONE per origin -- the newest unfinished record when any
+    // exists, otherwise the newest terminal one. (Keeping the first
+    // record unconditionally let an old "cancelled" record shadow a
+    // newer paused job forever: shown as cancelled on every start, and
+    // the paused job was never restored.)
     std::vector<ResolveTask> restoreTasks;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        std::unordered_set<std::string> seenOrigins;
-        for (const auto& rec : db.Jobs()) {
-            // Duplicate origin URLs (retries that created extra records)
-            // restore only once: same target file, one engine job.
-            if (!rec.origin_url.empty() && !seenOrigins.insert(rec.origin_url).second) {
-                app::GetLogger().Info("restore: duplicate job %s for %s skipped", rec.id.c_str(),
-                                      rec.filename.c_str());
+        const auto& records = db.Jobs();
+        auto isUnfinished = [](const app::JobRecord& r) {
+            return r.status == "waiting" || r.status == "active" || r.status == "paused" ||
+                   (r.status == "error" && r.attempts < kMaxAttempts);
+        };
+        std::vector<size_t> selected;
+        std::unordered_map<std::string, size_t> slotByOrigin;
+        for (size_t i = 0; i < records.size(); ++i) {
+            const std::string& origin = records[i].origin_url;
+            if (origin.empty()) {
+                selected.push_back(i);
                 continue;
             }
+            auto it = slotByOrigin.find(origin);
+            if (it == slotByOrigin.end()) {
+                slotByOrigin[origin] = selected.size();
+                selected.push_back(i);
+                continue;
+            }
+            const size_t cur = selected[it->second];
+            const bool curUnfinished = isUnfinished(records[cur]);
+            const bool newUnfinished = isUnfinished(records[i]);
+            // Newest unfinished wins (latest user intent, e.g. a paused
+            // job shadows older error duplicates); among terminal
+            // records the newest wins.
+            if (newUnfinished || !curUnfinished) {
+                selected[it->second] = i;
+            }
+        }
+        if (selected.size() < records.size()) {
+            app::GetLogger().Info("restore: %zu duplicate record(s) skipped (%zu of %zu kept)",
+                                  records.size() - selected.size(), selected.size(),
+                                  records.size());
+        }
+        for (size_t idx : selected) {
+            const auto& rec = records[idx];
             JobView v;
             v.id = rec.id;
             v.originUrl = rec.origin_url;
@@ -97,10 +130,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.statusText = rec.status;
             views_.push_back(v);
 
-            const bool unfinished = rec.status == "waiting" || rec.status == "active" ||
-                                    rec.status == "paused" ||
-                                    (rec.status == "error" && rec.attempts < kMaxAttempts);
-            if (!unfinished) continue;
+            if (!isUnfinished(rec)) continue;
 
             // Already complete on disk (finished last session but the db
             // status was never synced): magic-verified, skip re-adding.
@@ -179,10 +209,18 @@ bool DownloadManager::AddUrl(const std::string& url) {
     {
         // Same origin already present as a job: never create a duplicate
         // record. An errored job is re-resolved in place (manual retry);
-        // waiting/active/paused/complete jobs make this a no-op.
+        // a cancelled (legacy terminal) job is dropped and recreated
+        // fresh below; waiting/active/paused/complete make this a no-op.
         std::lock_guard<std::mutex> lock(mutex_);
-        for (auto& v : views_) {
-            if (v.originUrl != url) continue;
+        for (auto it = views_.begin(); it != views_.end(); ++it) {
+            if (it->originUrl != url) continue;
+            if (it->statusText == "cancelled") {
+                const std::string staleId = it->id;
+                views_.erase(it);
+                if (db_ && db_->Remove(staleId)) db_->Save();
+                break;
+            }
+            auto& v = *it;
             if (v.statusText == "error" || v.statusText == "failed_verify") {
                 if (db_) {
                     int att = db_->AttemptsOf(v.id);
@@ -451,8 +489,15 @@ bool DownloadManager::CancelJob(const std::string& jobId) {
             break;
         }
     }
-    if (db_ && db_->UpdateStatus(jobId, "cancelled")) db_->Save();
-    return haveGid;
+    // Remove the record entirely instead of marking it cancelled: a
+    // lingering terminal record shadows newer jobs for the same origin
+    // URL at restore time (restore dedups by origin).
+    bool removedRecord = false;
+    if (db_) {
+        removedRecord = db_->Remove(jobId);
+        if (removedRecord) db_->Save();
+    }
+    return haveGid || removedRecord;
 }
 
 }  // namespace litch::download

@@ -3,12 +3,13 @@
 #include <string>
 #include <vector>
 
-// Database job persisten (plan §5.3/§9.3): URL asal <-> gid aria2, status,
-// percobaan. File: /data/Litch/jobs.json (skema v1), tulis atomik.
+// Persistent job database (plan sections 5.3/9.3): origin URL <-> aria2
+// gid, status, attempts. File: /data/Litch/jobs.json (schema v1), atomic
+// writes.
 namespace litch::app {
 
 struct JobRecord {
-    std::string id;          // kunci stabil kita (mis. "job-1")
+    std::string id;          // our stable key (e.g. "job-1")
     std::string gid;         // aria2 gid hex (empty before addUri)
     std::string origin_url;  // origin URL from Telegram (re-resolve source)
     std::string filename;    // target file name in downloads/
@@ -30,6 +31,7 @@ public:
     bool UpdateGid(const std::string& id, const std::string& gid);
     bool SetAttempts(const std::string& id, int attempts);
     int AttemptsOf(const std::string& id) const;  // -1 when not found
+    bool Remove(const std::string& id);           // false when not found
 
 private:
     std::string path_;

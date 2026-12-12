@@ -172,7 +172,19 @@ int main() {
     CHECK(db2.SetAttempts("job-2", 3));
     CHECK(db2.AttemptsOf("job-2") == 3);
     CHECK(db2.AttemptsOf("nope") == -1);
+
+    // Remove: cancelled jobs delete their record instead of lingering as
+    // a terminal entry that shadows newer jobs for the same origin URL.
+    CHECK(db2.Remove("job-1"));
+    CHECK(db2.Jobs().size() == 1);
+    CHECK(db2.Jobs()[0].id == "job-2");
+    CHECK(!db2.Remove("job-1"));
+    CHECK(!db2.Remove("nope"));
     CHECK(db2.Save());
+    litch::app::JobDb db2Reloaded;
+    CHECK(db2Reloaded.Load(dbPath));
+    CHECK(db2Reloaded.Jobs().size() == 1);
+    CHECK(db2Reloaded.Jobs()[0].id == "job-2");
 
     // job_db: corrupt file -> .corrupt backup + start empty
     CHECK(litch::util::WriteFileAtomic(dbPath, "totally broken"));

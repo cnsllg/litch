@@ -117,6 +117,16 @@ int JobDb::AttemptsOf(const std::string& id) const {
     return -1;
 }
 
+bool JobDb::Remove(const std::string& id) {
+    for (auto it = jobs_.begin(); it != jobs_.end(); ++it) {
+        if (it->id == id) {
+            jobs_.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool JobDb::UpdateGid(const std::string& id, const std::string& gid) {
     for (auto& j : jobs_) {
         if (j.id == id) {
