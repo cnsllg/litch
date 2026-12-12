@@ -87,12 +87,13 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.maxTextLength = 511;
     setting.inputTextBuffer = wideBuffer;
     // The IME panel anchors at (posx,posy): CENTER at (0,0) puts the panel
-    // in the top-left corner (proven on console). Bottom-center instead:
-    // x=screen center (1920/2), y=screen bottom (1080) with BOTTOM alignment.
+    // in the top-left corner (proven on console). Center of screen instead:
+    // (960,540) with CENTER/CENTER. (BOTTOM at y=1080 was rejected by Init
+    // with 0x80BC0019 — the anchor must stay strictly inside the screen.)
     setting.posx = 960.0f;
-    setting.posy = 1080.0f;
+    setting.posy = 540.0f;
     setting.horizontalAlignment = ORBIS_H_CENTER;
-    setting.verticalAlignment = ORBIS_V_VALIGN_BOTTOM;
+    setting.verticalAlignment = ORBIS_V_CENTER;
     setting.title = L"Download URL (.pkg)";
 
     uint32_t mod1 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);

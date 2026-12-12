@@ -116,7 +116,10 @@ Settings LoadSettings(const std::string& configPath) {
     s.debug_url = GetStr(debug, "debug_url", s.debug_url);
     if (s.max_concurrent < 1) s.max_concurrent = 1;
     if (s.split < 1) s.split = 1;
-    if (s.debug_url.empty()) s.debug_url = kDefaultDebugUrl;
+    // A non-http(s) debug_url (e.g. garbage saved from a mis-aimed IME
+    // session) falls back to the hardcoded default.
+    bool debugOk = s.debug_url.rfind("http://", 0) == 0 || s.debug_url.rfind("https://", 0) == 0;
+    if (!debugOk) s.debug_url = kDefaultDebugUrl;
     cJSON_Delete(root);
     GetLogger().Info("config loaded: %s", configPath.c_str());
     return s;

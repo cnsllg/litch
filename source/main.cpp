@@ -109,7 +109,12 @@ int main() {
             strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
             buf[sizeof(buf) - 1] = '\0';
             if (litch::platform::ShowTextInput("Download URL (.pkg)", buf, sizeof(buf))) {
-                settings.debug_url = Trim(buf);
+                std::string entered = Trim(buf);
+                if (entered.rfind("http://", 0) != 0 && entered.rfind("https://", 0) != 0) {
+                    log.Warn("ime: invalid URL ignored (must start with http:// or https://)");
+                    entered = settings.debug_url;
+                }
+                settings.debug_url = entered;
                 if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
                     log.Info("debug_url saved to config");
                 }
