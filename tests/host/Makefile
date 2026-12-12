@@ -14,10 +14,7 @@ SRCS   := test_main.cpp \
           ../../source/installer/pkg_verify.cpp \
           ../../source/telegram/telegram_parse.cpp \
           ../../source/telegram/commands.cpp \
-          ../../source/resolver/pixeldrain_parse.cpp \
-          ../../source/resolver/mediafire_parse.cpp \
-          ../../source/resolver/vikingfile_parse.cpp \
-          ../../source/resolver/mocha_parse.cpp
+          ../../source/resolver/mediafire_parse.cpp
 OBJS   := $(patsubst ../../source/%.cpp,$(BUILD)/%.o,$(filter ../../source/%.cpp,$(SRCS))) \
           $(BUILD)/test_main.o
 CJSON_O := $(BUILD)/cJSON.o

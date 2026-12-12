@@ -2,9 +2,6 @@
 
 #include "resolver/mediafire.h"
 #include "resolver/mediafire_parse.h"
-#include "resolver/mocha.h"
-#include "resolver/pixeldrain.h"
-#include "resolver/vikingfile.h"
 
 namespace litch::resolver {
 namespace {
@@ -27,11 +24,20 @@ std::string HostOf(const std::string& url) {
 
 }  // namespace
 
-Result Resolve(const std::string& url, download::HttpFetcher& fetcher,
-               const std::string& pixeldrainApiKey) {
+// Dispatcher policy (owner decision, Dec 2026): direct links first.
+// Only MediaFire keeps a dedicated handler because its page scraping
+// was verified live to produce direct links automatically. Every other
+// URL goes through the generic direct resolver, which accepts anything
+// that already serves the file (GitHub releases, signed CDN links such
+// as fetchio.cc, browser-copied download links). Page links for hosts
+// without a handler fail with the generic "Not a .pkg file" guidance;
+// add a dedicated handler only when a host is proven to yield direct
+// links automatically (plan section 7.4). Removed handlers (Pixeldrain,
+// Vikingfile, Mocha) remain in git history if ever needed again.
+Result Resolve(const std::string& url, download::HttpFetcher& fetcher) {
     std::string clean = url;
     std::string password;
-    // Convention: <url>::<password> (MediaFire, Phase 6). The password is
+    // Convention: <url>::<password> (MediaFire). The password is
     // forwarded intact to the host resolver and never logged (managers
     // log util::RedactUrlPassword forms of URLs).
     size_t sep = clean.find("::");
@@ -41,21 +47,11 @@ Result Resolve(const std::string& url, download::HttpFetcher& fetcher,
     }
 
     const std::string host = HostOf(clean);
-    if (host.find("pixeldrain") != std::string::npos) {
-        return ResolvePixeldrain(clean, pixeldrainApiKey, fetcher, host);
-    }
     if (host.find("mediafire") != std::string::npos) {
         if (MediaFireIsFolderUrl(clean)) {
             return ResolveMediaFireFolder(clean, password, fetcher, host);
         }
         return ResolveMediaFire(clean, password, fetcher, host);
-    }
-    if (host.find("mocha.my") != std::string::npos) {
-        return ResolveMocha(clean, password, fetcher, host);
-    }
-    if (host.find("vikingfile") != std::string::npos ||
-        host.find("vik1ngfile") != std::string::npos) {
-        return ResolveVikingfile(clean, fetcher, host);
     }
     return ResolveDirect(clean, fetcher, host);
 }

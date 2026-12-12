@@ -12,9 +12,6 @@
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
-#include "resolver/mocha_parse.h"
-#include "resolver/pixeldrain_parse.h"
-#include "resolver/vikingfile_parse.h"
 #include "storage/paths.h"
 #include "telegram/commands.h"
 #include "telegram/telegram_client.h"
@@ -299,49 +296,6 @@ int main() {
           "https://x.y/z.pkg");
     CHECK(litch::util::Base64Decode("!!!not-base64!!!").empty());
 
-    // Pixeldrain parsing (Phase 6): fixtures + error envelope + URL forms
-    {
-        using namespace litch::resolver;
-        PixeldrainFileInfo info;
-        CHECK(PixeldrainParseFileInfo(ReadAll("fixtures/pixeldrain_file_info.json"), &info,
-                                      nullptr, nullptr));
-        CHECK(info.id == "AbC12345" && info.name == "ExampleGame.pkg");
-        CHECK(info.size == 123456789 && info.availability.empty());
-        CHECK(info.hasCanDownload && info.canDownload);
-
-        std::string title;
-        std::vector<PixeldrainListEntry> files;
-        CHECK(PixeldrainParseList(ReadAll("fixtures/pixeldrain_list.json"), &title, &files,
-                                  nullptr, nullptr));
-        CHECK(title == "Example list" && files.size() == 2);
-        CHECK(files[0].id == "FileA001" && files[0].name == "a.pkg" && files[0].size == 111);
-        CHECK(files[1].id == "FileB002" && files[1].size == 222);
-
-        std::string errValue;
-        std::string errMessage;
-        CHECK(!PixeldrainParseFileInfo(
-            "{\"success\":false,\"value\":\"not_found\",\"message\":\"gone\"}", &info,
-            &errValue, &errMessage));
-        CHECK(errValue == "not_found" && errMessage == "gone");
-        CHECK(PixeldrainParseError(
-            "{\"success\":false,\"value\":\"ip_rate_limit_reached\",\"message\":\"slow down\"}",
-            &errValue, &errMessage));
-        CHECK(errValue == "ip_rate_limit_reached");
-
-        bool isList = false;
-        std::string id;
-        CHECK(PixeldrainExtractId("https://pixeldrain.com/u/AbC12345", &isList, &id));
-        CHECK(!isList && id == "AbC12345");
-        CHECK(PixeldrainExtractId("https://pixeldrain.com/l/List1234", &isList, &id));
-        CHECK(isList && id == "List1234");
-        CHECK(PixeldrainExtractId("https://pixeldrain.com/api/file/AbC12345/info", &isList,
-                                  &id));
-        CHECK(!isList && id == "AbC12345");
-        CHECK(!PixeldrainExtractId("https://pixeldrain.com/d/AbC12345", &isList, &id));
-        CHECK(!PixeldrainExtractId("https://example.com/u/AbC12345/x/y/z", &isList, &id) ||
-              id == "AbC12345");
-    }
-
     // MediaFire parsing (Phase 6): fixtures, scrambled, password, folder API
     {
         using namespace litch::resolver;
@@ -397,53 +351,6 @@ int main() {
             "{\"response\":{\"result\":\"error\",\"errortext\":\"Invalid folder key\"}}",
             &files, &folders, nullptr, nullptr, &apiErr));
         CHECK(apiErr == "Invalid folder key");
-    }
-
-    // Vikingfile parsing (Phase 6): fixture JSON link wins; plain page -> none
-    {
-        using namespace litch::resolver;
-        std::string direct;
-        CHECK(VikingExtractDirectLink(ReadAll("fixtures/vikingfile_page.html"), &direct));
-        CHECK(direct == "https://cdn.vikingfile.com/download/token123/ExampleGame.pkg");
-        CHECK(!VikingExtractDirectLink(
-            "<html><body><div class=\"cf-turnstile\"></div>verify</body></html>", &direct));
-        CHECK(VikingExtractDirectLink(
-                  "<a class=\"btn download-link\" "
-                  "href=\"https://vikingfile.com/download/tok/f.pkg\">Download</a>",
-                  &direct));
-        CHECK(direct == "https://vikingfile.com/download/tok/f.pkg");
-    }
-
-    // Mocha parsing (Phase 6 follow-up): metadata fixture + token forms +
-    // download refused shape. Downloads are Turnstile-gated live, which
-    // the network resolver maps to NeedsBrowser (not unit-tested here).
-    {
-        using namespace litch::resolver;
-        MochaShareInfo info;
-        std::string err;
-        CHECK(MochaParseShareJson(ReadAll("fixtures/mocha_share.json"), &info, &err));
-        CHECK(info.originalName == "ExampleGame.pkg");
-        CHECK(info.fileSize == 123456789);
-        CHECK(info.status == "ready" && info.isActive);
-        CHECK(!info.passwordProtected && !info.dmcaLocked);
-        CHECK(!MochaParseShareJson("{\"error\":\"Share not found\"}", &info, &err));
-        CHECK(err == "Share not found");
-
-        std::string token;
-        CHECK(MochaExtractToken("https://mocha.my/share/AbC-123_xYz", &token));
-        CHECK(token == "AbC-123_xYz");
-        CHECK(MochaExtractToken("https://api.mocha.my/api/shares/AbC-123_xYz", &token));
-        CHECK(token == "AbC-123_xYz");
-        CHECK(!MochaExtractToken("https://example.com/share/AbC123", &token) ||
-              token == "AbC123");
-        CHECK(!MochaExtractToken("https://mocha.my/share/", &token));
-
-        std::string dl;
-        CHECK(MochaParseDownloadJson("{\"url\":\"https://edge.example/f/abc?sig=x\"}", &dl,
-                                     &err));
-        CHECK(dl == "https://edge.example/f/abc?sig=x");
-        CHECK(!MochaParseDownloadJson("{\"error\":\"Verification required\"}", &dl, &err));
-        CHECK(err == "Verification required");
     }
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

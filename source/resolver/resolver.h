@@ -31,12 +31,10 @@ struct Result {
     std::string message;  // message for the user (NeedsBrowser/Error)
 };
 
-// Per-domain dispatcher (MLTB pattern): Pixeldrain / MediaFire /
-// Vikingfile have dedicated resolvers (Phase 6), everything else uses
-// the generic direct-link resolver. pixeldrainApiKey may be empty
-// (anonymous access, rate limits apply).
-Result Resolve(const std::string& url, download::HttpFetcher& fetcher,
-               const std::string& pixeldrainApiKey);
+// Per-domain dispatcher (MLTB pattern): MediaFire has a dedicated
+// resolver (verified live); everything else uses the generic
+// direct-link resolver (direct-link-first policy, Dec 2026).
+Result Resolve(const std::string& url, download::HttpFetcher& fetcher);
 
 // Resolver direct link generik (direct_link.cpp).
 Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,

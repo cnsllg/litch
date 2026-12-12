@@ -86,18 +86,16 @@ progress edits and a final notification arrive in the same chat. Unknown
 chats are ignored once paired. Restarting mid-polling does not duplicate
 commands (persistent offset in `telegram_offset.txt`).
 
-**Phase 6 — host resolvers:** Pixeldrain file/list links (API key
-optional, key never forwarded off pixeldrain.com), MediaFire file pages
-(including scrambled links, `url::password` protected files, and
-recursive folders), and Vikingfile (best-effort page extraction, otherwise
-browser instructions; pasted direct links download single-stream with a
-Referer header) all resolve from the PS4 itself — send the page link to
-the bot and the direct file is queued. Folder/list links expand to one
-job per file, each re-resolvable on its own if its CDN link expires.
-Mocha (`mocha.my/share/...`) reads share metadata from its public API but
-downloads are Turnstile-gated, so the bot replies with browser
-instructions; signed `fetchio.cc` direct links work through the generic
-direct resolver as-is.
+**Phase 6 — host resolvers (direct-link-first):** a dedicated MediaFire
+resolver (file pages including scrambled links, `url::password` protected
+files, and recursive folders; verified live) plus the generic direct
+resolver for everything that already serves the file — GitHub releases,
+signed `fetchio.cc` links, and direct links copied from a browser after
+any host's own verification step. Pixeldrain/Vikingfile/Mocha handlers
+were removed again (captcha-gated or never live-verified; code stays in
+git history): send those hosts' direct links instead of their page links.
+MediaFire folder links expand to one job per file, each re-resolvable on
+its own if its CDN link expires.
 
 ## Project structure
 

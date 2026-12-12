@@ -278,7 +278,7 @@ void DownloadManager::WorkerLoop() {
 void DownloadManager::ProcessTask(const ResolveTask& task) {
     auto& log = app::GetLogger();
     download::HttpFetcher fetcher(caCertPath_);
-    resolver::Result r = resolver::Resolve(task.url, fetcher, settings_.pixeldrain_api_key);
+    resolver::Result r = resolver::Resolve(task.url, fetcher);
     log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld items=%zu msg=%s",
              (int)r.kind, r.filename.c_str(), (long long)r.size, r.items.size(), r.message.c_str());
 

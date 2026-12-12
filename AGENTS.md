@@ -284,9 +284,20 @@ not aria2, is the source of truth for jobs.
   host tests link it without libcurl headers; network orchestration is
   in `resolver/<host>.cpp`. Follow that split for new hosts, with a
   synthetic fixture in `tests/host/fixtures/`.
-- Pixeldrain auth is `Authorization: Basic base64(":<api-key>")` (empty
-  username). Download URLs are preflighted to the CDN; **never forward
-  the key header to a non-pixeldrain.com final URL**.
+- **Direct-link-first policy (owner decision, Dec 2026):** only hosts
+  proven live to yield direct links automatically get a dedicated
+  handler (today: MediaFire only). Everything else goes through the
+  generic direct resolver, which accepts any URL that already serves
+  the file (HEAD/range + `.pkg`/octet-stream). Pixeldrain, Vikingfile,
+  and Mocha handlers were removed (Pixeldrain never live-verified;
+  Vikingfile/Mocha are Turnstile-gated and could only reply with
+  browser instructions — verified live for Mocha: 403 "Verification
+  required"); their code remains in git history. Re-add a handler only
+  with a live proof it produces direct links, plus its fixture test.
+  Signed `*.fetchio.cc/f/<token>?sig=...` links need no handler: the
+  generic path handles them (range + Content-Disposition `.pkg` name),
+  subject to signature expiry — the stored origin is the signed URL
+  itself, so an expired link cannot be re-resolved.
 - MediaFire extraction order: `data-scrambled-url` (base64) →
   `downloadButton` href → `aria-label="Download file"` href → direct
   `download*.mediafire.com` href. A www.mediafire.com intermediate is
@@ -297,22 +308,10 @@ not aria2, is the source of truth for jobs.
   each job's DB origin is its own page URL so expiry re-resolve
   re-resolves that file only. JobView carries `createdEpoch`, which the
   Telegram poller uses to associate folder jobs with the queued link.
-- Vikingfile has no official download API (Turnstile in browser):
-  best-effort page extraction only, otherwise `NeedsBrowser`. Pasted
-  direct links use split=1 + `Referer: https://vikingfile.com/`.
-- Mocha (`mocha.my`) is the same shape: metadata is public via
-  `GET https://api.mocha.my/api/shares/<token>`, but
-  `/download?format=json` requires a Turnstile ticket (403
-  "Verification required" verified live) — never bypass it; return
-  `NeedsBrowser` with browser instructions. Shares also expire quickly
-  (~30 min in the observed case), which the metadata surfaces.
-  Signed `*.fetchio.cc/f/<token>?sig=...` links need no dedicated
-  resolver: the generic direct path handles them (range +
-  Content-Disposition `.pkg` name), subject to the signature expiry —
-  the stored origin is the signed URL itself, so an expired link
-  cannot be re-resolved. Both Makefiles track header dependencies
-  (`-MMD -MP`): incremental builds without them mixed stale objects
-  after header layout changes and crashed (CE-34878-0, Phase 6).
+- Both Makefiles track header dependencies (`-MMD -MP`): incremental
+  builds without them mixed stale objects after header layout changes
+  and crashed (CE-34878-0, Phase 6). Never build incrementally across
+  a header change without them.
 
 ## 8. Testing & verification discipline
 
