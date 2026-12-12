@@ -1,5 +1,6 @@
 #include "download/download_manager.h"
 
+#include <stdio.h>
 #include <time.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -8,6 +9,7 @@
 
 #include "app/job_db.h"
 #include "app/logger.h"
+#include "installer/pkg_installer.h"
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
 #include "resolver/resolver.h"
@@ -52,6 +54,12 @@ std::string ErrorTextForCode(int code) {
     }
 }
 
+std::string Hex32(int32_t rc) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "0x%08x", (unsigned int)rc);
+    return buf;
+}
+
 bool IsReResolvableCode(int code) {
     // Transient / expiry-shaped failures worth a fresh resolve attempt.
     return code == 3 || code == 22 || code == 6 || code == 2 || code == 29;
@@ -76,6 +84,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     }
 
     worker_ = std::thread([this]() { WorkerLoop(); });
+    installWorker_ = std::thread([this]() { InstallLoop(); });
 
     // Restore views from job_db; re-add unfinished jobs via re-resolve.
     // Several records can share one origin URL (retries, older builds):
@@ -89,7 +98,11 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
         std::lock_guard<std::mutex> lock(mutex_);
         const auto& records = db.Jobs();
         auto isUnfinished = [](const app::JobRecord& r) {
+            // "installing" counts as unfinished: if the app died
+            // mid-install, restore re-checks the file on disk and the
+            // user can re-trigger the install from the verified file.
             return r.status == "waiting" || r.status == "active" || r.status == "paused" ||
+                   r.status == "installing" ||
                    (r.status == "error" && r.attempts < kMaxAttempts);
         };
         std::vector<size_t> selected;
@@ -161,6 +174,18 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
 
 void DownloadManager::Stop() {
     engine_.Stop();
+    installStop_.store(true);
+    installCv_.notify_all();
+    if (installWorker_.joinable()) {
+        if (installBusy_.load()) {
+            // Inside AppInstallPkg (can take minutes): do not hang the
+            // shutdown — the process is about to exit.
+            app::GetLogger().Warn("shutdown: install still running, thread detached");
+            installWorker_.detach();
+        } else {
+            installWorker_.join();
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(qMutex_);
         workerStop_ = true;
@@ -535,6 +560,16 @@ std::vector<JobView> DownloadManager::Jobs() {
                 v.statusText = dbStatus;
             }
             if (db_ && db_->UpdateStatus(v.id, dbStatus)) db_->Save();
+            if (dbStatus == "complete" && settings_.auto_install) {
+                std::string instPath =
+                    !s.path.empty() ? s.path : downloadDir_ + "/" + v.filename;
+                if (EnqueueInstallLocked(v.id, instPath)) {
+                    v.statusText = "installing";
+                    v.errorText.clear();
+                    if (db_ && db_->UpdateStatus(v.id, "installing")) db_->Save();
+                    app::GetLogger().Info("install queued for %s", v.filename.c_str());
+                }
+            }
         }
     }
     return views_;
@@ -592,6 +627,97 @@ bool DownloadManager::CancelJob(const std::string& jobId) {
         if (removedRecord) db_->Save();
     }
     return haveGid || removedRecord;
+}
+
+bool DownloadManager::EnqueueInstallLocked(const std::string& jobId, const std::string& path) {
+    std::lock_guard<std::mutex> lock(installMutex_);
+    if (installStop_.load()) return false;
+    if (installQueued_.count(jobId) != 0 || installRunningId_ == jobId) return false;
+    installQueued_.insert(jobId);
+    installQueue_.push_back({jobId, path});
+    installCv_.notify_one();
+    return true;
+}
+
+bool DownloadManager::RequestInstall(const std::string& jobId) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& v : views_) {
+        if (v.id != jobId) continue;
+        if (v.statusText != "complete" && v.statusText != "installed" &&
+            v.statusText != "install_failed") {
+            return false;
+        }
+        std::string path = !v.path.empty() ? v.path : downloadDir_ + "/" + v.filename;
+        if (!EnqueueInstallLocked(jobId, path)) return false;
+        v.statusText = "installing";
+        v.errorText.clear();
+        if (db_ && db_->UpdateStatus(jobId, "installing")) db_->Save();
+        app::GetLogger().Info("install requested for %s", v.filename.c_str());
+        return true;
+    }
+    return false;
+}
+
+void DownloadManager::InstallLoop() {
+    auto& log = app::GetLogger();
+    for (;;) {
+        InstallTask task;
+        {
+            std::unique_lock<std::mutex> lock(installMutex_);
+            installCv_.wait(lock, [this]() {
+                return installStop_.load() || !installQueue_.empty();
+            });
+            if (installQueue_.empty()) return;  // stopping and drained
+            task = installQueue_.front();
+            installQueue_.pop_front();
+            installBusy_.store(true);
+            installRunningId_ = task.jobId;
+        }
+
+        installer::InstallOutcome outcome = installer::InstallPkgFile(task.path);
+        const bool ok = outcome.installRc == 0;
+
+        std::string status = ok ? "installed" : "install_failed";
+        std::string errorText;
+        if (!ok) {
+            std::string dest;
+            if (installer::CopyPkgToFallbackDir(task.path, &dest)) {
+                errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
+                            "). File copied to " + dest +
+                            " - install it from GoldHEN Package Installer.";
+            } else {
+                errorText =
+                    "Automatic install failed (" + Hex32(outcome.installRc) + ").";
+            }
+            log.Warn("install failed for %s rc=%s (init %s prepare %s): %s", task.path.c_str(),
+                     Hex32(outcome.installRc).c_str(), Hex32(outcome.initializeRc).c_str(),
+                     Hex32(outcome.prepareRc).c_str(), errorText.c_str());
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            for (auto& v : views_) {
+                if (v.id == task.jobId) {
+                    v.statusText = status;
+                    v.errorText = errorText;
+                }
+            }
+            if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();
+            if (!ok) lastError_ = errorText;
+        }
+        if (ok && settings_.delete_pkg_after_install) {
+            if (remove(task.path.c_str()) == 0) {
+                log.Info("install: deleted pkg after install: %s", task.path.c_str());
+            } else {
+                log.Warn("install: could not delete pkg after install: %s", task.path.c_str());
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(installMutex_);
+            installBusy_.store(false);
+            installRunningId_.clear();
+            installQueued_.erase(task.jobId);
+        }
+    }
 }
 
 }  // namespace litch::download

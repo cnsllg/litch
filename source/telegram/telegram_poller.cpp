@@ -492,7 +492,11 @@ void TelegramPoller::TickProgress() {
         }
         it->lastTryEpoch = now;
         const TelegramJobInfo jobCopy = *found;
-        if (IsTerminalStatus(jobCopy.statusText)) {
+        // With auto-install on, "complete" is only an intermediate state:
+        // the installing/installed transition carries the final word.
+        const bool finalState = IsTerminalStatus(jobCopy.statusText) &&
+                                !(jobCopy.statusText == "complete" && settings_.auto_install);
+        if (finalState) {
             // Fast job: the card itself is the final notification.
             client_->SendMessage(it->chatId, FormatJobCard(jobCopy), "", nullptr);
             it = pendingCards_.erase(it);
@@ -530,7 +534,8 @@ void TelegramPoller::TickProgress() {
         const TelegramJobInfo& job = *foundIt->second;
         if (!job.filename.empty()) tracked.filename = job.filename;
 
-        if (IsTerminalStatus(job.statusText)) {
+        if (IsTerminalStatus(job.statusText) &&
+            !(job.statusText == "complete" && settings_.auto_install)) {
             ApiResult raw;
             client_->EditMessageText(tracked.chatId, tracked.messageId, FormatJobCard(job), "",
                                      &raw);

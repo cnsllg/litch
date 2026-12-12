@@ -353,6 +353,51 @@ int main() {
         CHECK(apiErr == "Invalid folder key");
     }
 
+    // pkg_verify header parsing (Phase 7): synthetic header at real offsets
+    {
+        std::string header(4096, '\0');
+        header[0] = 0x7F;
+        header[1] = 'C';
+        header[2] = 'N';
+        header[3] = 'T';
+        const char* cid = "IV0000-APOL00004_00-APOLLO0000000PS4";
+        memcpy(&header[0x40], cid, strlen(cid));
+        const std::string pkgPath = root + "/synthetic.pkg";
+        CHECK(litch::util::WriteFileAtomic(pkgPath, header));
+        litch::installer::PkgInfo info;
+        std::string perr;
+        CHECK(litch::installer::ParsePkgHeader(pkgPath, &info, &perr));
+        CHECK(info.contentId == cid);
+        CHECK(info.titleId == "APOL00004");
+        CHECK(info.fileSize == 4096);
+        CHECK(litch::installer::VerifyPkgFile(pkgPath, &perr));
+        header[1] = 'X';  // bad magic
+        CHECK(litch::util::WriteFileAtomic(pkgPath, header));
+        CHECK(!litch::installer::ParsePkgHeader(pkgPath, &info, &perr));
+        CHECK(!litch::installer::VerifyPkgFile(pkgPath, &perr));
+        CHECK(litch::util::WriteFileAtomic(pkgPath, std::string(100, '\0')));  // truncated
+        CHECK(!litch::installer::ParsePkgHeader(pkgPath, &info, &perr));
+    }
+
+    // telegram install-stage formatting (Phase 7)
+    {
+        using namespace litch::telegram;
+        TelegramJobInfo inst;
+        inst.id = "job-1";
+        inst.filename = "game.pkg";
+        inst.statusText = "installed";
+        inst.total = 2048;
+        CHECK(IsTerminalStatus("installed"));
+        CHECK(IsTerminalStatus("install_failed"));
+        CHECK(!IsTerminalStatus("installing"));
+        CHECK(FormatJobCard(inst).find("Installed") != std::string::npos);
+        CHECK(FormatFinalMessage(inst).find("installed") != std::string::npos);
+        TelegramJobInfo failedInst = inst;
+        failedInst.statusText = "install_failed";
+        failedInst.errorText = "Automatic install failed (0x00000001).";
+        CHECK(FormatFinalMessage(failedInst).find("install failed") != std::string::npos);
+    }
+
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

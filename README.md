@@ -97,6 +97,15 @@ git history): send those hosts' direct links instead of their page links.
 MediaFire folder links expand to one job per file, each re-resolvable on
 its own if its CDN link expires.
 
+**Phase 7 — install after download:** a verified `.pkg` (magic + header
+content-id parsing) is installed automatically when `auto_install` is on
+(the default), or on demand by selecting a completed job in Queue and
+pressing Cross. Installation runs on its own worker thread; if the system
+install call is refused, the file is copied to `/data/pkg/` and the UI /
+Telegram tell you to finish from GoldHEN Package Installer. The
+`delete_pkg_after_install` option removes the file after a successful
+install. (Spike S2 console verdict pending first run.)
+
 ## Project structure
 
 ```

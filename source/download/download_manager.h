@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "app/settings.h"
@@ -29,7 +30,7 @@ struct JobView {
     std::string id;
     std::string originUrl;
     std::string filename;
-    std::string statusText;  // waiting|active|paused|complete|error|failed_verify|cancelled
+    std::string statusText;  // waiting|active|paused|complete|installing|installed|install_failed|error|failed_verify|cancelled
     std::string errorText;   // human-readable reason when statusText is error-ish
     uint64_t gid = 0;
     bool gidKnown = false;
@@ -66,6 +67,10 @@ public:
     bool PauseJob(const std::string& jobId);
     bool ResumeJob(const std::string& jobId);
     bool CancelJob(const std::string& jobId);  // remove + delete partial files
+    // Queue an install attempt for a verified complete job (manual
+    // trigger from UI/Telegram; auto-install enqueues from Jobs()).
+    // Runs on the install worker thread; never blocks the caller.
+    bool RequestInstall(const std::string& jobId);
 
     EngineSnapshot Snapshot() const { return engine_.Snapshot(); }
 
@@ -82,6 +87,14 @@ private:
     bool FindGid(const std::string& jobId, uint64_t* gidOut);
     std::string NewJobId();
 
+    struct InstallTask {
+        std::string jobId;
+        std::string path;
+    };
+    void InstallLoop();
+    // mutex_ must be held; dedups against queued/running installs.
+    bool EnqueueInstallLocked(const std::string& jobId, const std::string& path);
+
     app::Settings settings_;
     std::string caCertPath_;
     std::string aria2LogPath_;
@@ -96,6 +109,17 @@ private:
     bool workerStop_ = false;
     bool workerBusy_ = false;
     std::string currentTaskUrl_;
+
+    // Install worker: AppInstallPkg may block for minutes, so it never
+    // runs on the UI/engine/resolve threads.
+    std::thread installWorker_;
+    mutable std::mutex installMutex_;
+    std::condition_variable installCv_;
+    std::deque<InstallTask> installQueue_;
+    std::atomic<bool> installStop_{false};
+    std::atomic<bool> installBusy_{false};
+    std::string installRunningId_;  // guarded by installMutex_
+    std::unordered_set<std::string> installQueued_;  // guarded by installMutex_
 
     std::mutex mutex_;
     std::vector<JobView> views_;

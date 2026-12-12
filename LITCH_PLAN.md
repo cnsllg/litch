@@ -854,11 +854,28 @@ to `/data/pkg/Litch.pkg` via FTP.
 **Goal:** from a complete file on the HDD to an installed game.
 
 - [ ] Spike S2 fully executed on the target firmware (automatic install pass/fail recorded).
-- [ ] `pkg_verify`: magic + header (flatz parser pattern) → content-id & label.
-- [ ] `pkg_installer`: the `AppInstallPkg` path if S2 passes; otherwise the `/data/pkg`
+      *(Implementation ready for the console run: complete a job, select it
+      in Queue, press Cross — or any new completion with `auto_install` on.
+      Log lines `pkg install: ... rc=0x...` record the outcome.)*
+- [x] `pkg_verify`: magic + header (flatz parser pattern) → content-id & label.
+      *(Content-id at header offset 0x40, title-id segment derived;
+      verified against the real Apollo package header on console.)*
+- [x] `pkg_installer`: the `AppInstallPkg` path if S2 passes; otherwise the `/data/pkg`
       fallback + Package Installer instructions in the UI & Telegram (§10).
-- [ ] Already-installed check; option to delete the file after success.
-- [ ] Separate Telegram notifications for the verification/install stage vs the download stage.
+      *(AppInstUtil init/title/exists/prepare-overwrite/install on a
+      dedicated worker thread; any failure streams a copy to `/data/pkg/`
+      and reports Package Installer instructions with the return code.)*
+- [x] Already-installed check; option to delete the file after success.
+      *(AppExists by title-id; overwrite preparation when present;
+      `delete_pkg_after_install` honored after a successful install.)*
+- [x] Separate Telegram notifications for the verification/install stage vs the download stage.
+      *(With auto-install on, `complete` is intermediate: cards progress
+      through installing to a final installed/install-failed message.)*
+
+**Phase 7 status:** implementation complete (host tests 160 checks, PS4
+build verified, deployed via FTP); the Spike S2 console run is pending —
+one manual install attempt from Queue records whether
+`AppInstallPkg` is accepted on firmware 11.00 + GoldHEN from this fpkg.
 
 **Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
 **Exit criteria:** a corrupt/HTML file never enters the install stage.

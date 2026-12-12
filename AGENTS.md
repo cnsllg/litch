@@ -313,6 +313,29 @@ not aria2, is the source of truth for jobs.
   and crashed (CE-34878-0, Phase 6). Never build incrementally across
   a header change without them.
 
+### 7.8 Installer (Phase 7 / Spike S2)
+
+- `sceAppInstUtilAppInstallPkg(path, reserved)` exists in the toolchain
+  headers along with Initialize/GetTitleIdFromPkg/AppExists/
+  AppPrepareOverwritePkg/GetInstallProgress. Whether the kernel accepts
+  it from this fpkg on FW 11.00 + GoldHEN is **Spike S2, not yet run**:
+  implementation logs every step's return code (`pkg install: ...`).
+- Installs run **only** on the download manager's install worker
+  thread: `AppInstallPkg` can block for minutes and must never run on
+  the UI, engine, or resolve threads. Completion detection in
+  `Jobs()` (UI thread) only enqueues.
+- PKG header: content-id is 36 ASCII bytes at offset 0x40; title-id is
+  chars 7..15 (between '-' and '_'). Verified against real packages
+  (Apollo header dump). `pkg_verify` remains the gate: files failing
+  magic/header never reach the installer (`failed_verify`).
+- Fallback when the install call is refused: stream-copy to
+  `/data/pkg/<filename>` (fixed 1 MiB chunks, never whole-file in
+  memory) and surface Package Installer instructions with the rc.
+- Our app leaves the sandbox via GoldHEN at startup; if S2 fails
+  without it, retrying the spike from the lifted process first is the
+  documented variable (FPKGi notes the install service wants raised
+  auth id/caps, which the jailbreak provides).
+
 ## 8. Testing & verification discipline
 
 - Host tests (`make -C tests/host run`) must pass before every build

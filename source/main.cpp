@@ -183,7 +183,12 @@ int main() {
         if (actions.toggleSelected && actions.selectedIndex >= 0 &&
             actions.selectedIndex < (int)views.size()) {
             const auto& v = views[actions.selectedIndex];
-            if (v.statusText == "paused") {
+            if (v.statusText == "complete" || v.statusText == "installed" ||
+                v.statusText == "install_failed") {
+                if (downloads.RequestInstall(v.id)) {
+                    log.Info("install requested: %s", v.filename.c_str());
+                }
+            } else if (v.statusText == "paused") {
                 downloads.ResumeJob(v.id);
             } else {
                 downloads.PauseJob(v.id);

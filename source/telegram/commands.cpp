@@ -74,6 +74,9 @@ const char* StatusLabel(const std::string& statusText) {
     if (statusText == "waiting") return "Waiting";
     if (statusText == "paused") return "Paused";
     if (statusText == "complete") return "Complete";
+    if (statusText == "installing") return "Installing";
+    if (statusText == "installed") return "Installed";
+    if (statusText == "install_failed") return "Install failed";
     if (statusText == "cancelled") return "Cancelled";
     return "Failed";
 }
@@ -139,7 +142,8 @@ TelegramCommand ParseTelegramCommand(const std::string& text) {
 
 bool IsTerminalStatus(const std::string& statusText) {
     return statusText == "complete" || statusText == "error" ||
-           statusText == "failed_verify" || statusText == "cancelled";
+           statusText == "failed_verify" || statusText == "cancelled" ||
+           statusText == "installed" || statusText == "install_failed";
 }
 
 int JobPercent(const TelegramJobInfo& job) {
@@ -179,6 +183,16 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     if (job.statusText == "cancelled") {
         return "Cancelled\n" + name;
     }
+    if (job.statusText == "installing") {
+        return "Installing\n" + name;
+    }
+    if (job.statusText == "installed") {
+        return "Installed\n" + name + "\n" + FormatBytes(job.total);
+    }
+    if (job.statusText == "install_failed") {
+        std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
+        return "Install failed\n" + name + "\n" + reason;
+    }
     char line[256];
     snprintf(line, sizeof(line), "%s %d%% (%s / %s)", StatusLabel(job.statusText),
              JobPercent(job), FormatBytes(job.done).c_str(), FormatBytes(job.total).c_str());
@@ -196,6 +210,13 @@ std::string FormatFinalMessage(const TelegramJobInfo& job) {
     }
     if (job.statusText == "cancelled") {
         return "Download cancelled: " + name;
+    }
+    if (job.statusText == "installed") {
+        return "Download complete and installed: " + name + " (" + FormatBytes(job.total) + ")";
+    }
+    if (job.statusText == "install_failed") {
+        std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
+        return "Download complete but install failed: " + name + " — " + reason;
     }
     std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
     return "Download failed: " + name + " — " + reason;

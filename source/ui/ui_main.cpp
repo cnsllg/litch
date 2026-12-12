@@ -157,6 +157,13 @@ void Ui::Draw(const UiModel& model) {
                 std::string info;
                 if (j.statusText == "error" || j.statusText == "failed_verify") {
                     info = "error: " + (j.errorText.empty() ? j.statusText : j.errorText);
+                } else if (j.statusText == "install_failed") {
+                    info = "install failed: " +
+                           (j.errorText.empty() ? j.statusText : j.errorText);
+                } else if (j.statusText == "installed") {
+                    info = "installed " + FormatBytes(j.total);
+                } else if (j.statusText == "installing") {
+                    info = "installing...";
                 } else if (j.statusText == "complete") {
                     info = "complete " + FormatBytes(j.total);
                 } else {
@@ -230,7 +237,7 @@ void Ui::Draw(const UiModel& model) {
     // Footer per tab
     renderer_.FillRect(0, 1010, 1920, 3, kDim);
     const char* footer = "L1/R1 tab | Options exit";
-    if (tab_ == 0) footer = "L1/R1 tab | X pause/resume | Square cancel | Triangle add | Options exit";
+    if (tab_ == 0) footer = "L1/R1 tab | X pause/resume/install | Square cancel | Triangle add | Options exit";
     if (tab_ == 1) footer = "L1/R1 tab | X edit Debug URL | Options exit";
     renderer_.DrawText(40, 1026, 24, kDim, footer);
 }
