@@ -71,12 +71,14 @@ int main() {
     // free-space reporting needs the lifted credentials. On failure the
     // app simply stays sandboxed (downloads still work).
     litch::platform::LeaveSandbox();
+    log.Info("sandbox: leave returned lifted=%d", litch::platform::SandboxLifted() ? 1 : 0);
 
     // statvfs layout is untrusted on PS4 (see FreeSpaceBytes); dump the raw
     // fields once per run so the offset mismatch can be decoded from logs.
     for (const auto& line : litch::util::DebugFsDump(litch::paths::DataRoot())) {
         log.Info("fsdump: %s", line.c_str());
     }
+    log.Info("fsdump: done");
 
     if (!litch::platform::NetInit()) {
         log.Error("network init failed - downloads will not work");

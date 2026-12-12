@@ -1,5 +1,6 @@
 #include "platform/util_fs.h"
 
+#include "app/logger.h"
 #include "platform/ps4_syscall.h"
 
 #include <errno.h>
@@ -246,11 +247,16 @@ void AppendWords(std::string* out, const unsigned char* buf, int words) {
 std::vector<std::string> DebugFsDump(const std::string& dir) {
     std::vector<std::string> lines;
     char buf[256];
+    // Step markers go straight to the log (not the returned lines) so a
+    // crash mid-dump still identifies the failing step from the log tail.
+    auto& log = app::GetLogger();
 
     unsigned char vbuf[1024];
     memset(vbuf, 0, sizeof(vbuf));
     errno = 0;
+    log.Info("fsdump step: libc statvfs begin");
     int vrc = statvfs(dir.c_str(), reinterpret_cast<struct statvfs*>(vbuf));
+    log.Info("fsdump step: libc statvfs done");
     int verr = errno;
     const struct statvfs* v = reinterpret_cast<const struct statvfs*>(vbuf);
     snprintf(buf, sizeof(buf),
@@ -269,7 +275,9 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
     unsigned char sbuf[4096];
     memset(sbuf, 0, sizeof(sbuf));
     errno = 0;
+    log.Info("fsdump step: libc statfs begin");
     int src = statfs(dir.c_str(), reinterpret_cast<struct statfs*>(sbuf));
+    log.Info("fsdump step: libc statfs done");
     int serr = errno;
     snprintf(buf, sizeof(buf), "statfs rc=%d errno=%d", src, serr);
     lines.push_back(buf);
@@ -289,7 +297,9 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
         int64_t bavail = 0;
 
         memset(kbuf, 0, sizeof(kbuf));
+        log.Info("fsdump step: sys396 begin");
         long r396 = platform::Ps4Syscall3(kSysStatFs, (long)(intptr_t)dir.c_str(), (long)(intptr_t)kbuf, 0);
+        log.Info("fsdump step: sys396 done");
         memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
         memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
         memcpy(&bavail, kbuf + kKernelStatfsBavailOff, sizeof(bavail));
@@ -299,11 +309,14 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
                  (long long)bavail, ParseKernelStatfs(kbuf, &parsedFree) ? 1 : 0);
         lines.push_back(buf);
 
+        log.Info("fsdump step: sys397 open begin");
         int fd = open(dir.c_str(), O_RDONLY);
+        log.Info("fsdump step: sys397 open done fd=%d", fd);
         if (fd >= 0) {
             memset(kbuf, 0, sizeof(kbuf));
             long r397 = platform::Ps4Syscall3(kSysFStatFs, (long)fd, (long)(intptr_t)kbuf, 0);
             close(fd);
+            log.Info("fsdump step: sys397 done");
             memcpy(&bsize, kbuf + kKernelStatfsBsizeOff, sizeof(bsize));
             memcpy(&blocks, kbuf + kKernelStatfsBlocksOff, sizeof(blocks));
             memcpy(&bavail, kbuf + kKernelStatfsBavailOff, sizeof(bavail));
@@ -318,7 +331,9 @@ std::vector<std::string> DebugFsDump(const std::string& dir) {
         unsigned char* all = (unsigned char*)malloc(allSize);
         if (all) {
             memset(all, 0, allSize);
+            log.Info("fsdump step: sys395 begin");
             long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)allSize, kMntNowait);
+            log.Info("fsdump step: sys395 done rc=%ld", count);
             snprintf(buf, sizeof(buf), "sys395 getfsstat rc=%ld parsedFreeBytes=%lld", count,
                      FreeSpaceViaMountList(dir, &parsedFree) ? parsedFree : -1LL);
             lines.push_back(buf);
