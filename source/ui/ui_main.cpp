@@ -4,6 +4,7 @@
 
 #include <orbis/Pad.h>
 
+#include "app/logger.h"
 #include "platform/pad.h"
 #include "storage/paths.h"
 #include "ui/renderer.h"
@@ -68,8 +69,14 @@ Color StatusColor(const std::string& status) {
 
 UiActions Ui::HandleInput(const platform::Pad& pad) {
     UiActions a;
-    if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) tab_ = (tab_ + 2) % 3;
-    if (pad.IsPressed(ORBIS_PAD_BUTTON_R1)) tab_ = (tab_ + 1) % 3;
+    if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) {
+        tab_ = (tab_ + 2) % 3;
+        app::GetLogger().Info("ui: tab -> %d", tab_);
+    }
+    if (pad.IsPressed(ORBIS_PAD_BUTTON_R1)) {
+        tab_ = (tab_ + 1) % 3;
+        app::GetLogger().Info("ui: tab -> %d", tab_);
+    }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_OPTIONS)) a.exit = true;
     if (tab_ == 0) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_UP)) --selected_;

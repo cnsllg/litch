@@ -9,6 +9,8 @@
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
+#include "app/logger.h"
+
 namespace litch::platform {
 namespace {
 
@@ -52,11 +54,22 @@ void WideToUtf8(const wchar_t* src, char* dst, size_t cap) {
 bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     if (!buffer || bufferSize < 2) return false;
 
-    OrbisUserServiceInitializeParams uparam;
-    uparam.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
-    if (sceUserServiceInitialize(&uparam) != 0) return false;
+    auto& log = app::GetLogger();
     int32_t userId = -1;
-    if (sceUserServiceGetInitialUser(&userId) != 0) return false;
+    int32_t grc = sceUserServiceGetInitialUser(&userId);
+    if (grc != 0 || userId < 0) {
+        // Pad::Init() sudah meng-init UserService di proses ini; init kedua
+        // bisa gagal sehingga jangan digagalkan di sini — coba ambil user lagi.
+        OrbisUserServiceInitializeParams uparam;
+        uparam.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+        int32_t irc = sceUserServiceInitialize(&uparam);
+        grc = sceUserServiceGetInitialUser(&userId);
+        log.Info("ime: UserServiceInit=%d GetInitialUser=%d id=%d", irc, grc, userId);
+    }
+    if (grc != 0 || userId < 0) {
+        log.Error("ime: tidak dapat user id (rc=%d)", grc);
+        return false;
+    }
 
     static wchar_t wideBuffer[512];
     Utf8ToWide(buffer, wideBuffer, 512);
@@ -77,8 +90,8 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.title = L"Download URL (.pkg)";
 
     int32_t rc = sceImeDialogInit(&setting, nullptr);
+    log.Info("ime: sceImeDialogInit rc=%d", rc);
     if (rc != 0) {
-        printf("ime: sceImeDialogInit failed (%d)\n", rc);
         return false;
     }
     while (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) {
@@ -86,7 +99,8 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     }
     OrbisDialogResult result;
     memset(&result, 0, sizeof(result));
-    int32_t grc = sceImeDialogGetResult(&result);
+    grc = sceImeDialogGetResult(&result);
+    log.Info("ime: dialog selesai GetResult=%d endstatus=%d", grc, (int)result.endstatus);
     sceImeDialogTerm();
     if (grc != 0 || result.endstatus != ORBIS_DIALOG_OK) {
         return false;

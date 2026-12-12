@@ -199,7 +199,8 @@ b_curl() {  # Static libcurl for http_fetcher (Phase 3): HTTP(S) only, our OpenS
         -DCURL_USE_LIBSSH2=OFF -DUSE_LIBSSH2=OFF \
         -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
         -DUSE_NGHTTP2=OFF -DCURL_USE_LIBPSL=OFF \
-        -DENABLE_UNICODE=OFF -DHAVE_STROPTS_H=OFF
+        -DENABLE_UNICODE=OFF -DHAVE_STROPTS_H=OFF \
+        -DENABLE_THREADED_RESOLVER=OFF
     [ -f "$SYSROOT/lib/libcurl.a" ] || { echo "libcurl.a was not installed into the sysroot"; return 1; }
 }
 
