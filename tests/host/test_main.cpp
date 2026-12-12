@@ -166,6 +166,11 @@ int main() {
     CHECK(db2.Jobs()[0].status == "active");
     CHECK(db2.Jobs()[1].attempts == 2);
     CHECK(db2.Jobs()[1].created_at > 0);
+    CHECK(db2.AttemptsOf("job-2") == 2);
+    CHECK(db2.SetAttempts("job-2", 3));
+    CHECK(db2.AttemptsOf("job-2") == 3);
+    CHECK(db2.AttemptsOf("nope") == -1);
+    CHECK(db2.Save());
 
     // job_db: corrupt file -> .corrupt backup + start empty
     CHECK(litch::util::WriteFileAtomic(dbPath, "totally broken"));

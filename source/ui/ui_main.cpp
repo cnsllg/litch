@@ -154,11 +154,17 @@ void Ui::Draw(const UiModel& model) {
                 if (idx == selected_) renderer_.FillRect(24, y - 10, 1872, 104, kRowSel);
                 std::string name = TruncateToWidth(renderer_, j.filename, 30, 1250);
                 renderer_.DrawText(40, y, 30, kText, name);
-                char info[256];
-                snprintf(info, sizeof(info), "%s  %s  %s", j.statusText.c_str(),
-                         FormatPercent(j.done, j.total).c_str(),
-                         FormatSpeed(j.speed).c_str());
-                renderer_.DrawText(1450, y + 2, 26, kDim, info);
+                std::string info;
+                if (j.statusText == "error" || j.statusText == "failed_verify") {
+                    info = "error: " + (j.errorText.empty() ? j.statusText : j.errorText);
+                } else if (j.statusText == "complete") {
+                    info = "complete " + FormatBytes(j.total);
+                } else {
+                    info = j.statusText + "  " + FormatPercent(j.done, j.total) + "  " +
+                           FormatSpeed(j.speed);
+                }
+                renderer_.DrawText(1450, y + 2, 26, kDim,
+                                   TruncateToWidth(renderer_, info, 26, 430));
                 double frac = j.total > 0 ? (double)j.done / (double)j.total : 0;
                 if (frac < 0) frac = 0;
                 if (frac > 1) frac = 1;

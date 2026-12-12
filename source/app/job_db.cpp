@@ -100,6 +100,23 @@ bool JobDb::UpdateStatus(const std::string& id, const std::string& status) {
     return false;
 }
 
+bool JobDb::SetAttempts(const std::string& id, int attempts) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.attempts = attempts;
+            return true;
+        }
+    }
+    return false;
+}
+
+int JobDb::AttemptsOf(const std::string& id) const {
+    for (const auto& j : jobs_) {
+        if (j.id == id) return j.attempts;
+    }
+    return -1;
+}
+
 bool JobDb::UpdateGid(const std::string& id, const std::string& gid) {
     for (auto& j : jobs_) {
         if (j.id == id) {

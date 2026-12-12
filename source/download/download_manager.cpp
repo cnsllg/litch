@@ -15,6 +15,8 @@
 namespace litch::download {
 namespace {
 
+constexpr int kMaxAttempts = 3;
+
 std::string StatusTextFor(int status) {
     switch (status) {
         case aria2::DOWNLOAD_ACTIVE: return "active";
@@ -25,6 +27,33 @@ std::string StatusTextFor(int status) {
         case aria2::DOWNLOAD_REMOVED: return "removed";
     }
     return "waiting";
+}
+
+// Human-readable text for aria2 download error codes.
+std::string ErrorTextForCode(int code) {
+    switch (code) {
+        case 2: return "timed out";
+        case 3: return "not found on the server";
+        case 5: return "too slow";
+        case 6: return "network problem";
+        case 7: return "unfinished when the app stopped";
+        case 8: return "the server cannot resume";
+        case 9: return "not enough space";
+        case 13: return "the file exists already";
+        case 16: case 17: case 18: return "could not write the file";
+        case 19: return "DNS lookup failed";
+        case 22: return "the server refused the download";
+        case 23: return "too many redirections";
+        case 24: return "the server asked for a password";
+        case 29: return "the server is busy";
+        case 32: return "checksum mismatch";
+        default: return "download error";
+    }
+}
+
+bool IsReResolvableCode(int code) {
+    // Transient / expiry-shaped failures worth a fresh resolve attempt.
+    return code == 3 || code == 22 || code == 6 || code == 2 || code == 29;
 }
 
 }  // namespace
@@ -38,22 +67,78 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     aria2LogPath_ = aria2LogPath;
     db_ = &db;
     jobSeq_ = (int)db.Jobs().size();
-    const std::string dir =
-        settings.download_dir.empty() ? paths::DownloadsDir() : settings.download_dir;
-    return engine_.Start(dir, caCertPath, aria2LogPath, settings.max_concurrent,
-                         settings.split);
+    downloadDir_ = settings.download_dir.empty() ? paths::DownloadsDir()
+                                                 : settings.download_dir;
+    if (!engine_.Start(downloadDir_, caCertPath, aria2LogPath, settings.max_concurrent,
+                       settings.split)) {
+        return false;
+    }
+
+    worker_ = std::thread([this]() { WorkerLoop(); });
+
+    // Restore views from job_db; re-add unfinished jobs via re-resolve.
+    std::vector<ResolveTask> restoreTasks;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& rec : db.Jobs()) {
+            JobView v;
+            v.id = rec.id;
+            v.originUrl = rec.origin_url;
+            v.filename = rec.filename;
+            v.statusText = rec.status;
+            views_.push_back(v);
+
+            const bool unfinished = rec.status == "waiting" || rec.status == "active" ||
+                                    rec.status == "paused" ||
+                                    (rec.status == "error" && rec.attempts < kMaxAttempts);
+            if (!unfinished) continue;
+
+            // Already complete on disk (finished last session but the db
+            // status was never synced): magic-verified, skip re-adding.
+            const std::string path = downloadDir_ + "/" + rec.filename;
+            std::string verr;
+            if (!util::FileExists(path + ".aria2") && util::FileSize(path) > 0 &&
+                installer::VerifyPkgFile(path, &verr)) {
+                views_.back().statusText = "complete";
+                views_.back().status = aria2::DOWNLOAD_COMPLETE;
+                views_.back().total = util::FileSize(path);
+                views_.back().done = views_.back().total;
+                if (db_->UpdateStatus(rec.id, "complete")) db_->Save();
+                app::GetLogger().Info("restore: %s already complete on disk, skipping",
+                                      rec.filename.c_str());
+                continue;
+            }
+            restoreTasks.push_back({rec.id, rec.origin_url, rec.filename});
+        }
+    }
+    for (auto& t : restoreTasks) Enqueue(t);
+    if (!restoreTasks.empty()) {
+        app::GetLogger().Info("restore: %zu unfinished job(s) re-queued from job_db",
+                              restoreTasks.size());
+    }
+    return true;
 }
 
 void DownloadManager::Stop() {
     engine_.Stop();
-    if (resolveThread_.joinable()) {
-        if (resolving_.load()) {
+    {
+        std::lock_guard<std::mutex> lock(qMutex_);
+        workerStop_ = true;
+    }
+    qCv_.notify_all();
+    if (worker_.joinable()) {
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lock(qMutex_);
+            busy = workerBusy_ || !queue_.empty();
+        }
+        if (busy) {
             // Worker stuck in a curl transfer (e.g. waiting on the network):
             // do not hang on shutdown — the process is about to exit.
             app::GetLogger().Warn("shutdown: resolve still running, thread detached");
-            resolveThread_.detach();
+            worker_.detach();
         } else {
-            resolveThread_.join();
+            worker_.join();
         }
     }
 }
@@ -65,12 +150,30 @@ std::string DownloadManager::NewJobId() {
     return buf;
 }
 
+void DownloadManager::Enqueue(ResolveTask task) {
+    {
+        std::lock_guard<std::mutex> lock(qMutex_);
+        queue_.push_back(task);
+    }
+    qCv_.notify_one();
+}
+
 bool DownloadManager::AddUrl(const std::string& url) {
-    if (resolving_.load()) return false;
-    if (resolveThread_.joinable()) resolveThread_.join();
-    resolving_ = true;
-    resolveThread_ = std::thread([this, url]() { ResolveWorker(url); });
+    {
+        std::lock_guard<std::mutex> lock(qMutex_);
+        if (workerStop_) return false;
+        if (workerBusy_ && currentTaskUrl_ == url) return false;
+        for (const auto& t : queue_) {
+            if (t.url == url && t.jobId.empty()) return false;
+        }
+    }
+    Enqueue({"", url, ""});
     return true;
+}
+
+bool DownloadManager::IsResolving() const {
+    std::lock_guard<std::mutex> lock(qMutex_);
+    return workerBusy_ || !queue_.empty();
 }
 
 std::string DownloadManager::LastError() {
@@ -78,36 +181,67 @@ std::string DownloadManager::LastError() {
     return lastError_;
 }
 
-void DownloadManager::ResolveWorker(std::string url) {
-    auto& log = app::GetLogger();
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        lastError_.clear();
+void DownloadManager::WorkerLoop() {
+    for (;;) {
+        ResolveTask task;
+        {
+            std::unique_lock<std::mutex> lock(qMutex_);
+            qCv_.wait(lock, [this]() { return workerStop_ || !queue_.empty(); });
+            if (queue_.empty()) return;  // stopping and drained
+            task = queue_.front();
+            queue_.pop_front();
+            workerBusy_ = true;
+            currentTaskUrl_ = task.url;
+        }
+        ProcessTask(task);
+        {
+            std::lock_guard<std::mutex> lock(qMutex_);
+            workerBusy_ = false;
+            currentTaskUrl_.clear();
+        }
     }
+}
+
+void DownloadManager::ProcessTask(const ResolveTask& task) {
+    auto& log = app::GetLogger();
     download::HttpFetcher fetcher(caCertPath_);
-    resolver::Result r = resolver::Resolve(url, fetcher);
-    log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld msg=%s",
-             (int)r.kind, r.filename.c_str(), (long long)r.size, r.message.c_str());
+    resolver::Result r = resolver::Resolve(task.url, fetcher);
+    log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld msg=%s", (int)r.kind,
+             r.filename.c_str(), (long long)r.size, r.message.c_str());
+
     if (r.kind != resolver::Kind::Direct) {
         std::lock_guard<std::mutex> lock(mutex_);
         lastError_ = r.message;
-        log.Warn("resolve failed for %s: %s", url.c_str(), r.message.c_str());
-        resolving_ = false;
+        if (!task.jobId.empty()) {
+            for (auto& v : views_) {
+                if (v.id == task.jobId) {
+                    v.statusText = "error";
+                    v.errorText = r.message;
+                    v.pendingReResolve = false;
+                }
+            }
+            if (db_ && db_->UpdateStatus(task.jobId, "error")) db_->Save();
+        }
+        log.Warn("resolve failed for %s: %s", task.url.c_str(), r.message.c_str());
         return;
     }
 
-    app::JobRecord rec;
-    rec.id = NewJobId();
-    rec.origin_url = url;
-    rec.filename = r.filename;
-    rec.status = "waiting";
-    rec.attempts = 1;
+    const std::string filename = task.filename.empty() ? r.filename : task.filename;
+    std::string jobId = task.jobId;
 
-    {
+    if (jobId.empty()) {
+        app::JobRecord rec;
+        rec.id = NewJobId();
+        rec.origin_url = task.url;
+        rec.filename = filename;
+        rec.status = "waiting";
+        rec.attempts = 1;
+        jobId = rec.id;
         std::lock_guard<std::mutex> lock(mutex_);
         JobView v;
         v.id = rec.id;
-        v.filename = r.filename;
+        v.originUrl = task.url;
+        v.filename = filename;
         v.statusText = "waiting";
         v.total = r.size;
         views_.push_back(v);
@@ -115,11 +249,52 @@ void DownloadManager::ResolveWorker(std::string url) {
             db_->Add(rec);
             db_->Save();
         }
+    } else {
+        // Restore / re-resolve of an existing job: count the attempt and
+        // skip adding if the job was cancelled while resolving.
+        std::lock_guard<std::mutex> lock(mutex_);
+        bool exists = false;
+        for (auto& v : views_) {
+            if (v.id == jobId) {
+                exists = true;
+                v.pendingReResolve = false;
+                v.statusText = "waiting";
+                v.errorText.clear();
+            }
+        }
+        if (!exists) {
+            log.Info("resolve: job %s cancelled while resolving, skip add", jobId.c_str());
+            return;
+        }
+        if (db_) {
+            int att = db_->AttemptsOf(jobId);
+            if (att >= 0 && db_->SetAttempts(jobId, att + 1)) db_->Save();
+        }
     }
-    log.Info("resolve ok: %s -> %s (%lld bytes)", url.c_str(), r.filename.c_str(),
+
+    // Free-space precheck when the size is known (plan §12): fail friendly
+    // here instead of mid-download.
+    if (r.size > 0) {
+        long long freeBytes = util::FreeSpaceBytes(downloadDir_);
+        if (freeBytes >= 0 && freeBytes < r.size) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            lastError_ = "not enough free space for " + filename;
+            for (auto& v : views_) {
+                if (v.id == jobId) {
+                    v.statusText = "error";
+                    v.errorText = "not enough free space";
+                }
+            }
+            if (db_ && db_->UpdateStatus(jobId, "error")) db_->Save();
+            log.Warn("not enough free space for %s (need %lld, free %lld)", filename.c_str(),
+                     (long long)r.size, freeBytes);
+            return;
+        }
+    }
+
+    log.Info("resolve ok: %s -> %s (%lld bytes)", task.url.c_str(), filename.c_str(),
              (long long)r.size);
-    engine_.AddJob(rec.id, r.url, r.filename, r.headers, r.maxConnections);
-    resolving_ = false;
+    engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections);
 }
 
 std::vector<JobView> DownloadManager::Jobs() {
@@ -150,19 +325,45 @@ std::vector<JobView> DownloadManager::Jobs() {
         if (s.status != prevStatus) {
             std::string dbStatus = StatusTextFor(s.status);
             if (s.status == aria2::DOWNLOAD_COMPLETE) {
-                std::string path = !s.path.empty()
-                                       ? s.path
-                                       : paths::DownloadsDir() + "/" + v.filename;
+                std::string path =
+                    !s.path.empty() ? s.path : downloadDir_ + "/" + v.filename;
                 std::string verr;
                 if (installer::VerifyPkgFile(path, &verr)) {
                     dbStatus = "complete";
                     v.statusText = "complete";
+                    v.errorText.clear();
                 } else {
                     dbStatus = "failed_verify";
                     v.statusText = "failed_verify";
+                    v.errorText = verr;
                     lastError_ = verr + " (" + v.filename + ")";
                     app::GetLogger().Warn("verification of %s failed: %s", v.filename.c_str(),
                                           verr.c_str());
+                }
+            } else if (s.status == aria2::DOWNLOAD_ERROR) {
+                v.errorText = ErrorTextForCode(s.error);
+                int attempts = db_ ? db_->AttemptsOf(v.id) : -1;
+                bool hadProgress = s.done > 0;
+                bool eligible = attempts >= 0 && attempts < kMaxAttempts &&
+                                IsReResolvableCode(s.error) &&
+                                (hadProgress || s.error == 3 || s.error == 22);
+                if (eligible && !v.pendingReResolve) {
+                    // Link may have expired: drop the engine job (keep files
+                    // + .aria2 control), then re-resolve from the origin URL.
+                    v.pendingReResolve = true;
+                    v.statusText = "waiting";
+                    v.gid = 0;
+                    v.gidKnown = false;
+                    v.status = -1;
+                    engine_.RemoveJob(s.gid, false);
+                    dbStatus = "waiting";
+                    app::GetLogger().Info(
+                        "re-resolve scheduled for %s (error %d attempt %d/%d)", v.filename.c_str(),
+                        s.error, attempts, kMaxAttempts);
+                    Enqueue({v.id, v.originUrl, v.filename});
+                } else {
+                    v.statusText = "error";
+                    lastError_ = v.errorText + " (" + v.filename + ")";
                 }
             } else {
                 v.statusText = dbStatus;
@@ -202,6 +403,13 @@ bool DownloadManager::CancelJob(const std::string& jobId) {
     uint64_t gid = 0;
     bool haveGid = FindGid(jobId, &gid);
     if (haveGid) engine_.RemoveJob(gid, true);
+    {
+        std::lock_guard<std::mutex> lock(qMutex_);
+        for (auto it = queue_.begin(); it != queue_.end();) {
+            if (it->jobId == jobId) it = queue_.erase(it);
+            else ++it;
+        }
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto it = views_.begin(); it != views_.end(); ++it) {
         if (it->id == jobId) {

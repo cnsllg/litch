@@ -156,6 +156,7 @@ int main() {
             uj.id = v.id;
             uj.filename = v.filename;
             uj.statusText = v.statusText;
+            uj.errorText = v.errorText;
             uj.done = v.done;
             uj.total = v.total;
             uj.speed = v.speed;

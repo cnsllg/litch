@@ -723,14 +723,26 @@ in Spike S1; a dedicated pause/resume pass in the main app is part of Phase 4.
 
 **Goal:** trustworthy download-manager behavior across restarts.
 
-- [ ] Full `download_manager`: concurrency from config, Pause/Resume/Cancel from the UI.
-- [ ] `job_db` stores the original URL + gid; at start, sync with the aria2 session.
-- [ ] aria2 retry policy; a network failure does not kill other queued jobs.
-- [ ] Re-resolve when a link expires (§9.3) + an attempt limit.
-- [ ] The Queue UI shows a job's final complete/failed status with a brief reason.
+- [x] Full `download_manager`: concurrency from config, Pause/Resume/Cancel from the UI.
+- [x] `job_db` stores the original URL + gid; at start, sync with the aria2 session.
+      *(Sync is job_db-driven instead of aria2 `input-file` — the session path
+      proved unreliable in Spike S1; unfinished jobs are re-resolved from their
+      origin URL and re-added with `continue=true`, completed-on-disk jobs are
+      recognised per slot and not re-downloaded. See AGENTS.md §7.4.)*
+- [x] aria2 retry policy; a network failure does not kill other queued jobs.
+- [x] Re-resolve when a link expires (§9.3) + an attempt limit.
+      *(Expiry-shaped errors after progress: remove (keep files) → re-resolve
+      origin URL → re-add, max 3 attempts recorded in job_db.)*
+- [x] The Queue UI shows a job's final complete/failed status with a brief reason.
+      *(Error codes mapped to human text; free-space precheck before add.)*
 
 **Deliverable:** a queue of 3 varied jobs (success, long pause, dropped network).
 **Exit criteria:** the forced-pause + artificial-expiry scenarios pass per §9.3.
+
+**Phase 4 status:** code + PS4 build + host tests (63 checks) complete;
+console verification of the restart/re-resolve scenarios awaits the project
+owner — the package is deployed to `/data/pkg/Litch.pkg` via FTP and the
+test state on the console was reset.
 
 ### Phase 5 — Telegram: client, pairing, commands, status
 

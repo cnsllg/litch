@@ -18,6 +18,7 @@ struct UiJob {
     std::string id;
     std::string filename;
     std::string statusText;
+    std::string errorText;
     int64_t done = 0;
     int64_t total = 0;
     int speed = 0;

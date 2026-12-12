@@ -69,6 +69,13 @@ keyboard for the Debug URL (pre-filled with a hardcoded test URL; or set
 in Queue, **Cross** = pause/resume the selected job, **Square** = cancel.
 On completion the `.pkg` magic is verified before status `complete`.
 
+**Phase 4 — queue, persistence & re-resolve:** unfinished jobs in
+`jobs.json` are restored on startup (re-resolved from their origin URLs
+and resumed via `.aria2` control files), completed jobs are recognised
+on disk and never re-downloaded, expired links are re-resolved up to 3
+attempts, and a free-space check runs before each add. Queue rows show
+final status with a brief reason on failure.
+
 ## Project structure
 
 ```

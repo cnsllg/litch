@@ -28,6 +28,8 @@ public:
     void Add(JobRecord job);
     bool UpdateStatus(const std::string& id, const std::string& status);
     bool UpdateGid(const std::string& id, const std::string& gid);
+    bool SetAttempts(const std::string& id, int attempts);
+    int AttemptsOf(const std::string& id) const;  // -1 when not found
 
 private:
     std::string path_;

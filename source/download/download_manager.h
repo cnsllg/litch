@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -15,16 +17,20 @@ class JobDb;
 }
 
 // Queue policy on top of Aria2Engine (plan §5.3).
-// Phase 3: resolve on a worker thread (the UI never blocks on HTTP),
-// jobs are recorded in JobDb, engine snapshots sync to the view,
-// PKG magic verification on complete. Re-resolving expired links
-// and the full multi-job queue arrives in Phase 4.
+// Resolve runs on a worker thread (the UI never blocks on HTTP); jobs
+// are recorded in JobDb, which is the authoritative resume state across
+// restarts (re-addUri with continue=true + .aria2 control files — the
+// aria2 session path is deliberately not used, see AGENTS.md §7.4).
+// Link-expiry re-resolve: an errored job that had progressed is
+// re-resolved from its origin URL and re-added, up to 3 attempts.
 namespace litch::download {
 
 struct JobView {
     std::string id;
+    std::string originUrl;
     std::string filename;
-    std::string statusText;  // waiting|active|paused|complete|error|failed_verify|...
+    std::string statusText;  // waiting|active|paused|complete|error|failed_verify|cancelled
+    std::string errorText;   // human-readable reason when statusText is error-ish
     uint64_t gid = 0;
     bool gidKnown = false;
     int status = -1;  // aria2::DownloadStatus when from the engine
@@ -33,6 +39,7 @@ struct JobView {
     int speed = 0;
     int error = 0;
     std::string path;
+    bool pendingReResolve = false;
 };
 
 class DownloadManager {
@@ -43,14 +50,14 @@ public:
                const std::string& aria2LogPath, app::JobDb& db);
     void Stop();
 
-    // Non-blocking: resolve runs on a worker thread. False while a resolve is
-    // still running.
+    // Non-blocking: queues a resolve task for the worker thread.
+    // Returns false only when the same URL is already queued/running.
     bool AddUrl(const std::string& url);
-    bool IsResolving() const { return resolving_.load(); }
+    bool IsResolving() const;
     std::string LastError();
 
-    // Sync engine snapshots into the view + job_db (status transitions).
-    // Call from the UI thread every frame; cheap (copies the engine snapshot).
+    // Sync engine snapshots into the view + job_db (status transitions,
+    // re-resolve scheduling). Call from the UI thread every frame.
     std::vector<JobView> Jobs();
 
     bool PauseJob(const std::string& jobId);
@@ -60,18 +67,33 @@ public:
     EngineSnapshot Snapshot() const { return engine_.Snapshot(); }
 
 private:
+    struct ResolveTask {
+        std::string jobId;     // empty = new job from URL; set = restore/re-resolve
+        std::string url;       // origin URL to resolve
+        std::string filename;  // known filename for restore tasks (keep target)
+    };
+
+    void WorkerLoop();
+    void ProcessTask(const ResolveTask& task);
+    void Enqueue(ResolveTask task);
     bool FindGid(const std::string& jobId, uint64_t* gidOut);
-    void ResolveWorker(std::string url);
     std::string NewJobId();
 
     app::Settings settings_;
     std::string caCertPath_;
     std::string aria2LogPath_;
+    std::string downloadDir_;
     app::JobDb* db_ = nullptr;
     Aria2Engine engine_;
 
-    std::thread resolveThread_;
-    std::atomic<bool> resolving_{false};
+    std::thread worker_;
+    mutable std::mutex qMutex_;
+    std::condition_variable qCv_;
+    std::deque<ResolveTask> queue_;
+    bool workerStop_ = false;
+    bool workerBusy_ = false;
+    std::string currentTaskUrl_;
+
     std::mutex mutex_;
     std::vector<JobView> views_;
     std::string lastError_;
