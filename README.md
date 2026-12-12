@@ -21,6 +21,8 @@ files are only stored on the internal HDD and installed locally.
 Phase 0 is complete end-to-end (build + install + launch verified on the
 target console, Dec 11 2026): `.gitignore` + git, placeholder title-ID
 `PKGD00001` / content-ID `IV0000-PKGD00001_00-LITCH00000000000`
+(superseded Dec 2026 by the owner-chosen `LTCH00001` /
+`IV0000-LTCH00001_00-LITCH00000000000`)
 (`toolchain/env.mk` as the canonical source, mirrored in
 `resources/sce_sys/param.sjson`), placeholder art, and a hello-world fpkg
 proven to build with `make`. Phase 0 toolchain = **stock OpenOrbis** on
@@ -54,7 +56,7 @@ produces `build/Litch-aria2-spike.pkg` for the console download/resume
 test (full steps in `docs/spike-checklist.md` §S1).
 
 **Phase 2 — application skeleton:** root `make` builds the main app
-(`build/Litch.pkg`, title-ID `PKGD00001`): three UI tabs (Queue/Settings/
+(`build/Litch.pkg`, title-ID `LTCH00001`): three UI tabs (Queue/Settings/
 Log) with FreeType text, masked `config.json` in Settings (default created
 automatically at `/data/Litch/config.json` — editable via FTP), `jobs.json`
 v1, redacted log at `/data/Litch/logs/app.log`, aria2 engine on its own

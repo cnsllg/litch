@@ -4,8 +4,8 @@
 # ~/litch-build/{sysroot,aria2}. Then:  make clean && make
 # Result: build/Litch-aria2-spike.pkg
 #
-# Title-ID deliberately differs from the main app (PKGD00001) so the spike
-# can be installed side by side with the Phase 0 Litch on the console.
+# Title-ID deliberately differs from the main app (LTCH00001) so the spike
+# can be installed side by side with Litch on the console.
 
 include ../../../toolchain/env.mk
 

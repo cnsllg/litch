@@ -15,11 +15,13 @@ OO_PS4_TOOLCHAIN := $(HOME)/Code/ps4-toolchain
 endif
 endif
 
-# Placeholder package identity (decision D4: final ID before Phase 10)
+# Package identity (owner-chosen, Dec 2026; replaces the PKGD00001
+# placeholder. A title-id change installs as a new app alongside the
+# old placeholder build.)
 TITLE       := Litch
 VERSION     := 1.00
-TITLE_ID    := PKGD00001
-CONTENT_ID  := IV0000-PKGD00001_00-LITCH00000000000
+TITLE_ID    := LTCH00001
+CONTENT_ID  := IV0000-LTCH00001_00-LITCH00000000000
 
 # Libraries linked into the ELF
 LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService
