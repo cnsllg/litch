@@ -308,6 +308,11 @@ not aria2, is the source of truth for jobs.
   each job's DB origin is its own page URL so expiry re-resolve
   re-resolves that file only. JobView carries `createdEpoch`, which the
   Telegram poller uses to associate folder jobs with the queued link.
+  Folder jobs download into a shared `subdir` (job_db field, optional
+  for schema compatibility) sanitized per path segment, with duplicate
+  names suffixed ` (2)`, ` (3)`…; multipart names (`.001`, `.partN`)
+  are detected by `download/multipart.*` and sorted as one ordered set
+  (joining parts is backlog, not implemented).
 - Both Makefiles track header dependencies (`-MMD -MP`): incremental
   builds without them mixed stale objects after header layout changes
   and crashed (CE-34878-0, Phase 6). Never build incrementally across

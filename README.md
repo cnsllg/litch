@@ -116,6 +116,13 @@ carries a per-launch config token that only ever appears on the TV
 screen; edits apply immediately (Telegram reconnects if the token
 changed).
 
+**Phase 9 — folders & multipart:** MediaFire folder links expand into
+one job per file inside a shared subfolder (`downloads/<folder>/...`),
+with sanitized collision-free names, multipart parts (`.001`, `.partN`)
+kept grouped in order, and a folder summary (count + total size) sent to
+Telegram when the download starts. Joining multipart archives into a
+single file is not implemented yet.
+
 ## Project structure
 
 ```

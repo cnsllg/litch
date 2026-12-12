@@ -43,6 +43,7 @@ struct TelegramJobInfo {
     int64_t total = 0;
     int speed = 0;
     long long createdEpoch = 0;
+    std::string subdir;  // shared folder for folder jobs (Phase 9)
 };
 
 bool IsTerminalStatus(const std::string& statusText);

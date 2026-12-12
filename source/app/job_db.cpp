@@ -46,6 +46,7 @@ bool JobDb::Load(const std::string& path) {
             j.gid = GetStr(item, "gid");
             j.origin_url = GetStr(item, "origin_url");
             j.filename = GetStr(item, "filename");
+            j.subdir = GetStr(item, "subdir");
             j.status = GetStr(item, "status");
             if (j.status.empty()) j.status = "waiting";
             j.attempts = (int)GetInt(item, "attempts", 0);
@@ -69,6 +70,7 @@ bool JobDb::Save() const {
         cJSON_AddStringToObject(o, "gid", j.gid.c_str());
         cJSON_AddStringToObject(o, "origin_url", j.origin_url.c_str());
         cJSON_AddStringToObject(o, "filename", j.filename.c_str());
+        if (!j.subdir.empty()) cJSON_AddStringToObject(o, "subdir", j.subdir.c_str());
         cJSON_AddStringToObject(o, "status", j.status.c_str());
         cJSON_AddNumberToObject(o, "attempts", j.attempts);
         cJSON_AddNumberToObject(o, "created_at", (double)j.created_at);

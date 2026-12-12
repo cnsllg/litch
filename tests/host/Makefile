@@ -12,6 +12,7 @@ SRCS   := test_main.cpp \
           ../../source/storage/paths.cpp \
           ../../source/platform/util_fs.cpp \
           ../../source/platform/qr_code.cpp \
+          ../../source/download/multipart.cpp \
           ../../source/installer/pkg_verify.cpp \
           ../../source/telegram/telegram_parse.cpp \
           ../../source/telegram/commands.cpp \

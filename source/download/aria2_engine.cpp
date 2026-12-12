@@ -28,6 +28,7 @@ struct Command {
     std::string jobId;
     std::string uri;
     std::string filename;
+    std::string subdir;
     std::vector<std::string> headers;
     int splitOverride = 0;
     uint64_t gid = 0;
@@ -90,13 +91,15 @@ void Aria2Engine::Stop() {
 
 bool Aria2Engine::AddJob(const std::string& jobId, const std::string& uri,
                          const std::string& filename,
-                         const std::vector<std::string>& headers, int splitOverride) {
+                         const std::vector<std::string>& headers, int splitOverride,
+                         const std::string& subdir) {
     if (!impl_->started) return false;
     Command cmd;
     cmd.kind = Command::Add;
     cmd.jobId = jobId;
     cmd.uri = uri;
     cmd.filename = filename;
+    cmd.subdir = subdir;
     cmd.headers = headers;
     cmd.splitOverride = splitOverride;
     std::lock_guard<std::mutex> lock(impl_->cmdMutex);
@@ -222,6 +225,9 @@ void* Aria2Engine::ThreadMain(void* arg) {
                 case Command::Add: {
                     aria2::KeyVals per;
                     if (!cmd.filename.empty()) per.emplace_back("out", cmd.filename);
+                    if (!cmd.subdir.empty()) {
+                        per.emplace_back("dir", impl->params.downloadDir + "/" + cmd.subdir);
+                    }
                     for (const auto& h : cmd.headers) per.emplace_back("header", h);
                     if (cmd.splitOverride > 0) {
                         per.emplace_back("split", std::to_string(cmd.splitOverride));

@@ -12,7 +12,8 @@ struct JobRecord {
     std::string id;          // our stable key (e.g. "job-1")
     std::string gid;         // aria2 gid hex (empty before addUri)
     std::string origin_url;  // origin URL from Telegram (re-resolve source)
-    std::string filename;    // target file name in downloads/
+    std::string filename;    // target file name in downloads/ (base name only)
+    std::string subdir;      // optional shared folder under downloads/ (Phase 9)
     std::string status;      // waiting|active|paused|complete|error|installed|failed_verify
     int attempts = 0;
     long long created_at = 0;  // unix seconds

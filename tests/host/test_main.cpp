@@ -10,6 +10,7 @@
 #include "app/logger.h"
 #include "app/settings.h"
 #include "installer/pkg_verify.h"
+#include "download/multipart.h"
 #include "platform/qr_code.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
@@ -159,6 +160,7 @@ int main() {
     j2.gid = "0123abcd";
     j2.origin_url = "https://pixeldrain.com/api/file/xyz";
     j2.filename = "b.pkg";
+    j2.subdir = "MyFolder/Sub";
     j2.status = "paused";
     j2.attempts = 2;
     db.Add(j2);
@@ -171,6 +173,7 @@ int main() {
     CHECK(db2.Jobs().size() == 2);
     CHECK(db2.Jobs()[0].status == "active");
     CHECK(db2.Jobs()[1].attempts == 2);
+    CHECK(db2.Jobs()[1].subdir == "MyFolder/Sub");
     CHECK(db2.Jobs()[1].created_at > 0);
     CHECK(db2.AttemptsOf("job-2") == 2);
     CHECK(db2.SetAttempts("job-2", 3));
@@ -436,6 +439,31 @@ int main() {
         CHECK(qr2.version >= 2 && qr2.version <= 6);
         litch::platform::QrCode qr3;
         CHECK(!litch::platform::EncodeQr(std::string(200, 'A'), &qr3));
+    }
+
+    // Multipart detection (Phase 9): .partN and .NNN schemes + sort keys
+    {
+        litch::download::MultipartInfo mi;
+        CHECK(litch::download::ParseMultipartName("game.part1.rar", &mi));
+        CHECK(mi.isPart && mi.groupKey == "game.rar" && mi.partIndex == 1);
+        CHECK(litch::download::ParseMultipartName("game.part01.rar", &mi));
+        CHECK(mi.partIndex == 1 && mi.groupKey == "game.rar");
+        CHECK(litch::download::ParseMultipartName("movie.PART12.mkv", &mi));
+        CHECK(mi.partIndex == 12 && mi.groupKey == "movie.mkv");
+        CHECK(litch::download::ParseMultipartName("archive.001", &mi));
+        CHECK(mi.groupKey == "archive" && mi.partIndex == 1);
+        CHECK(litch::download::ParseMultipartName("archive.7z.002", &mi));
+        CHECK(mi.groupKey == "archive.7z" && mi.partIndex == 2);
+        CHECK(!litch::download::ParseMultipartName("game.pkg", &mi));
+        CHECK(!litch::download::ParseMultipartName("game.part.rar", &mi));
+        CHECK(!litch::download::ParseMultipartName("game.01", &mi));
+        CHECK(!litch::download::ParseMultipartName("game.0001", &mi));
+        CHECK(litch::download::MultipartSortKey("game.part2.rar") <
+              litch::download::MultipartSortKey("game.part10.rar"));
+        CHECK(litch::download::MultipartSortKey("game.part1.rar") <
+              litch::download::MultipartSortKey("other.pkg") ||
+              litch::download::MultipartSortKey("game.part1.rar") >
+                  litch::download::MultipartSortKey("other.pkg"));  // deterministic either way
     }
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

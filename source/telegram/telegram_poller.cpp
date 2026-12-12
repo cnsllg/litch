@@ -44,6 +44,21 @@ std::string Trimmed(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
+std::string FormatBytesLL(long long bytes) {
+    if (bytes < 0) bytes = 0;
+    char buf[64];
+    if (bytes >= (1LL << 30)) {
+        snprintf(buf, sizeof(buf), "%.2f GiB", bytes / 1073741824.0);
+    } else if (bytes >= (1LL << 20)) {
+        snprintf(buf, sizeof(buf), "%.1f MiB", bytes / 1048576.0);
+    } else if (bytes >= (1LL << 10)) {
+        snprintf(buf, sizeof(buf), "%.1f KiB", bytes / 1024.0);
+    } else {
+        snprintf(buf, sizeof(buf), "%lld B", bytes);
+    }
+    return buf;
+}
+
 std::vector<TelegramJobInfo> ToInfos(const std::vector<download::JobView>& views) {
     std::vector<TelegramJobInfo> out;
     out.reserve(views.size());
@@ -58,6 +73,7 @@ std::vector<TelegramJobInfo> ToInfos(const std::vector<download::JobView>& views
         info.total = v.total;
         info.speed = v.speed;
         info.createdEpoch = v.createdEpoch;
+        info.subdir = v.subdir;
         out.push_back(info);
     }
     return out;
@@ -553,6 +569,27 @@ void TelegramPoller::TickProgress() {
             it = pendingCards_.erase(it);
             continue;
         }
+        // Folder batch summary: sibling jobs created for the same queued
+        // link (folder expansion creates them all in one resolve pass).
+        std::string folderSummary;
+        {
+            int siblingCount = 0;
+            long long totalSize = 0;
+            std::string folderName;
+            for (const auto& j : jobs) {
+                if (j.createdEpoch >= it->queuedEpoch - 2) {
+                    ++siblingCount;
+                    if (j.total > 0) totalSize += j.total;
+                    if (folderName.empty() && !j.subdir.empty()) folderName = j.subdir;
+                }
+            }
+            if (siblingCount >= 2) {
+                folderSummary = "Folder download: " + std::to_string(siblingCount) + " files";
+                if (totalSize > 0) folderSummary += " (" + FormatBytesLL(totalSize) + " total)";
+                if (!folderName.empty()) folderSummary += "\nSaving to downloads/" + folderName;
+                folderSummary += "\nFirst file card follows; /status lists all.";
+            }
+        }
         long long messageId = 0;
         if (client_->SendMessage(it->chatId, FormatJobCard(jobCopy),
                                  BuildJobKeyboardJson(jobCopy.id, jobCopy.statusText),
@@ -566,6 +603,7 @@ void TelegramPoller::TickProgress() {
             tracked.lastPercent = JobPercent(jobCopy);
             tracked.lastEditEpoch = now;
             tracked_[jobCopy.id] = tracked;
+            if (!folderSummary.empty()) Reply(it->chatId, folderSummary);
             it = pendingCards_.erase(it);
         } else {
             ++it;  // retry on a later tick (rate-limit friendly)

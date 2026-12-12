@@ -42,6 +42,7 @@ struct JobView {
     std::string path;
     bool pendingReResolve = false;
     long long createdEpoch = 0;  // job_db created_at (0 when unknown)
+    std::string subdir;          // shared folder under downloads/ (folder jobs)
 };
 
 class DownloadManager {
@@ -82,6 +83,7 @@ private:
         std::string jobId;     // empty = new job from URL; set = restore/re-resolve
         std::string url;       // origin URL to resolve
         std::string filename;  // known filename for restore tasks (keep target)
+        std::string subdir;    // shared folder for folder jobs (Phase 9)
     };
 
     void WorkerLoop();

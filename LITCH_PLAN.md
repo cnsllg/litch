@@ -922,14 +922,31 @@ per-request web logging).
 
 **Goal:** folder links become tidy multi-file downloads.
 
-- [ ] `Folder` results are split into child jobs with a shared target folder.
-- [ ] Basic detection of multipart files (`.001`, `.partN`) — download all parts;
+- [x] `Folder` results are split into child jobs with a shared target folder.
+      *(Per-job `subdir` in job_db (schema-compatible optional field);
+      engine downloads via per-job `dir` option into
+      `downloads/<folder>/<subpath>/`; restore/re-resolve/install paths
+      all resolve through the same subdir.)*
+- [x] Basic detection of multipart files (`.001`, `.partN`) — download all parts;
       automatic joining is **not** included yet (recorded in the backlog).
-- [ ] Expanded folder/file names are sanitized & do not collide between jobs.
-- [ ] A folder summary on Telegram (file count, total size) before downloading.
+      *(Pure parser in `download/multipart.*`: `.partN.<ext>` and trailing
+      `.NNN` schemes, host-tested; folder items are stable-sorted so parts
+      stay grouped in part order.)*
+- [x] Expanded folder/file names are sanitized & do not collide between jobs.
+      *(Per-segment sanitization; in-folder duplicates get ` (2)`, ` (3)`…;
+      re-submitted folders skip items already queued/downloading.)*
+- [x] A folder summary on Telegram (file count, total size) before downloading.
+      *(Sent when the first folder card is created: file count, total
+      size, target subfolder.)*
 
-**Deliverable:** Pixeldrain/MediaFire folders downloaded as one set.
+**Deliverable:** MediaFire folders downloaded as one set. (Pixeldrain
+folders dropped with its handler in the direct-link-first cleanup;
+pasted direct links from any folder host still download individually.)
 **Exit criteria:** a 10+-file folder completes from Telegram with no UI intervention.
+
+**Phase 9 status:** implementation complete (host tests 199 checks; PS4
+build verified and deployed via FTP). Console verification with a real
+10+-file MediaFire folder from Telegram is pending.
 
 ### Phase 10 — Packaging, thorough QA, release
 

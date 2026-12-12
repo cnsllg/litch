@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <time.h>
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -9,6 +10,7 @@
 
 #include "app/job_db.h"
 #include "app/logger.h"
+#include "download/multipart.h"
 #include "installer/pkg_installer.h"
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
@@ -142,11 +144,14 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.filename = rec.filename;
             v.statusText = rec.status;
             v.createdEpoch = rec.created_at;
+            v.subdir = rec.subdir;
+            const std::string recDir =
+                rec.subdir.empty() ? downloadDir_ : downloadDir_ + "/" + rec.subdir;
             if (rec.status == "complete" || rec.status == "installed" ||
                 rec.status == "install_failed" || rec.status == "failed_verify") {
                 // Terminal views are not re-added to the engine, so fill
                 // size from disk or the Queue row reads "complete 0B".
-                long long onDisk = util::FileSize(downloadDir_ + "/" + rec.filename);
+                long long onDisk = util::FileSize(recDir + "/" + rec.filename);
                 if (onDisk > 0) {
                     v.total = onDisk;
                     v.done = onDisk;
@@ -159,7 +164,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                 // Package Installer since last run: detect it once.
                 installer::PkgInfo info;
                 std::string perr;
-                std::string fpath = downloadDir_ + "/" + rec.filename;
+                std::string fpath = recDir + "/" + rec.filename;
                 if (installer::ParsePkgHeader(fpath, &info, &perr) &&
                     installer::AppExistsByTitleId(info.titleId)) {
                     views_.back().statusText = "installed";
@@ -175,7 +180,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
 
             // Already complete on disk (finished last session but the db
             // status was never synced): magic-verified, skip re-adding.
-            const std::string path = downloadDir_ + "/" + rec.filename;
+            const std::string path = recDir + "/" + rec.filename;
             std::string verr;
             if (!util::FileExists(path + ".aria2") && util::FileSize(path) > 0 &&
                 installer::VerifyPkgFile(path, &verr)) {
@@ -188,7 +193,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                                       rec.filename.c_str());
                 continue;
             }
-            restoreTasks.push_back({rec.id, rec.origin_url, rec.filename});
+            restoreTasks.push_back({rec.id, rec.origin_url, rec.filename, rec.subdir});
         }
     }
     for (auto& t : restoreTasks) Enqueue(t);
@@ -286,13 +291,13 @@ bool DownloadManager::AddUrl(const std::string& url) {
                 v.gidKnown = false;
                 v.status = -1;
                 if (db_ && db_->UpdateStatus(v.id, "waiting")) db_->Save();
-                Enqueue({v.id, v.originUrl, v.filename});
+                Enqueue({v.id, v.originUrl, v.filename, v.subdir});
                 return true;
             }
             return false;
         }
     }
-    Enqueue({"", url, ""});
+    Enqueue({"", url, "", ""});
     return true;
 }
 
@@ -335,21 +340,78 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
              (int)r.kind, r.filename.c_str(), (long long)r.size, r.items.size(), r.message.c_str());
 
     if (r.kind == resolver::Kind::Folder) {
-        // One job per item. Each item keeps its own origin page URL in
-        // job_db, so expiry re-resolve restores that single file.
-        int added = 0;
-        for (size_t i = 0; i < r.items.size(); ++i) {
-            const resolver::Result& item = r.items[i];
-            if (item.kind != resolver::Kind::Direct) continue;
-            std::string filename = item.filename;
-            if (!item.relativePath.empty()) {
-                std::string flat = item.relativePath;
-                for (char& c : flat) {
-                    if (c == '/' || c == '\\') c = '_';
+        // One job per item into a shared target folder (Phase 9). Each
+        // item keeps its own origin page URL in job_db, so expiry
+        // re-resolve restores that single file into the same subdir.
+        // Multipart parts are ordered together (stable sort by the
+        // multipart group key); duplicate names get " (2)", " (3)", ...
+        std::vector<resolver::Result> items = r.items;
+        std::stable_sort(items.begin(), items.end(),
+                         [](const resolver::Result& a, const resolver::Result& b) {
+                             return MultipartSortKey(a.filename) < MultipartSortKey(b.filename);
+                         });
+        std::string rootName = util::SanitizeFilename(r.message);
+        if (rootName.empty() || rootName == "download") rootName = "mediafire-folder";
+        auto sanitizeRel = [](const std::string& rel) {
+            std::string out;
+            size_t start = 0;
+            while (start <= rel.size()) {
+                size_t slash = rel.find('/', start);
+                std::string seg = rel.substr(start, slash == std::string::npos
+                                                        ? std::string::npos
+                                                        : slash - start);
+                if (!seg.empty()) {
+                    if (!out.empty()) out += '/';
+                    out += util::SanitizeFilename(seg);
                 }
-                filename = util::SanitizeFilename(flat) + "_" + filename;
+                if (slash == std::string::npos) break;
+                start = slash + 1;
+            }
+            return out;
+        };
+        std::unordered_set<std::string> usedNames;
+        int added = 0;
+        for (size_t i = 0; i < items.size(); ++i) {
+            const resolver::Result& item = items[i];
+            if (item.kind != resolver::Kind::Direct) continue;
+            const std::string subdir = sanitizeRel(item.relativePath.empty()
+                                                       ? rootName
+                                                       : rootName + "/" + item.relativePath);
+            std::string filename = item.filename;
+            {
+                std::string key = subdir + "|" + filename;
+                int counter = 2;
+                while (usedNames.count(key) != 0) {
+                    std::string stem = filename;
+                    std::string ext;
+                    size_t dot = filename.rfind('.');
+                    if (dot != std::string::npos && dot > 0) {
+                        stem = filename.substr(0, dot);
+                        ext = filename.substr(dot);
+                    }
+                    filename = stem + " (" + std::to_string(counter++) + ")" + ext;
+                    key = subdir + "|" + filename;
+                }
+                usedNames.insert(key);
             }
             const std::string origin = !item.sourceUrl.empty() ? item.sourceUrl : item.url;
+            {
+                // Same file already queued/downloading from an earlier
+                // submission of this folder: skip the duplicate item.
+                bool alreadyQueued = false;
+                std::lock_guard<std::mutex> lock(mutex_);
+                for (const auto& existing : views_) {
+                    if (existing.subdir == subdir && existing.filename == filename) {
+                        alreadyQueued = true;
+                        break;
+                    }
+                }
+                if (alreadyQueued) {
+                    log.Info("resolve folder: skipping duplicate item %s/%s", subdir.c_str(),
+                             filename.c_str());
+                    continue;
+                }
+            }
             std::string jobId;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -366,6 +428,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                             v.statusText = "waiting";
                             v.errorText.clear();
                             v.filename = filename;
+                            v.subdir = subdir;
                         }
                     }
                     if (!exists) continue;
@@ -378,6 +441,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     rec.id = NewJobId();
                     rec.origin_url = origin;
                     rec.filename = filename;
+                    rec.subdir = subdir;
                     rec.status = "waiting";
                     rec.attempts = 1;
                     jobId = rec.id;
@@ -385,6 +449,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     v.id = rec.id;
                     v.originUrl = origin;
                     v.filename = filename;
+                    v.subdir = subdir;
                     v.statusText = "waiting";
                     v.total = item.size;
                     v.createdEpoch = (long long)time(nullptr);
@@ -416,7 +481,8 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 !item.headers.empty() ? item.headers : r.headers;
             const int itemConnections =
                 item.maxConnections != 0 ? item.maxConnections : r.maxConnections;
-            engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections);
+            util::EnsureDir(downloadDir_ + "/" + subdir);
+            engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections, subdir);
             ++added;
         }
         log.Info("resolve folder: %s -> %d job(s) queued",
@@ -450,6 +516,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         rec.id = NewJobId();
         rec.origin_url = task.url;
         rec.filename = filename;
+        rec.subdir = task.subdir;
         rec.status = "waiting";
         rec.attempts = 1;
         jobId = rec.id;
@@ -458,6 +525,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         v.id = rec.id;
         v.originUrl = task.url;
         v.filename = filename;
+        v.subdir = task.subdir;
         v.statusText = "waiting";
         v.total = r.size;
         v.createdEpoch = (long long)time(nullptr);
@@ -512,7 +580,8 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     log.Info("resolve ok: %s -> %s (%lld bytes)", util::RedactUrlPassword(task.url).c_str(),
              filename.c_str(),
              (long long)r.size);
-    engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections);
+    if (!task.subdir.empty()) util::EnsureDir(downloadDir_ + "/" + task.subdir);
+    engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections, task.subdir);
 }
 
 std::vector<JobView> DownloadManager::Jobs() {
@@ -578,7 +647,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     app::GetLogger().Info(
                         "re-resolve scheduled for %s (error %d attempt %d/%d)", v.filename.c_str(),
                         s.error, attempts, kMaxAttempts);
-                    Enqueue({v.id, v.originUrl, v.filename});
+                    Enqueue({v.id, v.originUrl, v.filename, v.subdir});
                 } else {
                     v.statusText = "error";
                     lastError_ = v.errorText + " (" + v.filename + ")";
@@ -680,7 +749,10 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
             v.statusText != "install_failed") {
             return false;
         }
-        std::string path = !v.path.empty() ? v.path : downloadDir_ + "/" + v.filename;
+        std::string path =
+            !v.path.empty() ? v.path
+                            : downloadDir_ + (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
+                                  v.filename;
         if (!EnqueueInstallLocked(jobId, path)) return false;
         v.statusText = "installing";
         v.errorText.clear();
