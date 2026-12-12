@@ -380,6 +380,7 @@ void TelegramPoller::HandleMessage(const Update& update) {
                 pending.url = url;
                 pending.chatId = chatId;
                 pending.queuedEpoch = NowEpoch();
+                pending.errorSnapshot = downloads_->LastError();
                 pendingCards_.push_back(pending);
                 reply += added ? "Queued: " + HostLabel(url) + "\n"
                                : "Already queued or downloading: " + HostLabel(url) + "\n";
@@ -444,8 +445,19 @@ void TelegramPoller::TickProgress() {
     // Associate queued links (from /add) with their jobs and open cards.
     for (auto it = pendingCards_.begin(); it != pendingCards_.end();) {
         if (now - it->queuedEpoch > 180) {
-            Reply(it->chatId, "Could not resolve the link from " + HostLabel(it->url) +
-                                  ". Check the link and try again.");
+            // Surface the resolver's own message (e.g. NeedsBrowser
+            // instructions) when the manager's last error changed since
+            // this link was queued; otherwise the generic text.
+            std::string lastError = downloads_ ? downloads_->LastError() : "";
+            std::string text;
+            if (!lastError.empty() && lastError != it->errorSnapshot) {
+                text = lastError;
+            } else {
+                text = "Could not resolve the link from " + HostLabel(it->url) +
+                       ". Check the link and try again.";
+            }
+            if (text.size() > 900) text.resize(900);
+            Reply(it->chatId, text);
             app::GetLogger().Warn("telegram: queued link from %s did not become a job",
                                   HostLabel(it->url).c_str());
             it = pendingCards_.erase(it);

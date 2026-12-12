@@ -94,6 +94,10 @@ browser instructions; pasted direct links download single-stream with a
 Referer header) all resolve from the PS4 itself — send the page link to
 the bot and the direct file is queued. Folder/list links expand to one
 job per file, each re-resolvable on its own if its CDN link expires.
+Mocha (`mocha.my/share/...`) reads share metadata from its public API but
+downloads are Turnstile-gated, so the bot replies with browser
+instructions; signed `fetchio.cc` direct links work through the generic
+direct resolver as-is.
 
 ## Project structure
 

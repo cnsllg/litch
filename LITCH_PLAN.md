@@ -833,12 +833,21 @@ gate, by design until the install phase.
 **Deliverable:** one successful example per host from Telegram (Vikingfile = the pasted-direct-link path).
 **Exit criteria:** no host crashes the application; every failure takes the form of a reasonable message.
 
-**Phase 6 status:** code + PS4 build + host tests (168 checks) complete;
-live verification against real Pixeldrain/MediaFire/Vikingfile links from
-Telegram awaits the project owner — the package is deployed to
-`/data/pkg/Litch.pkg` via FTP. Pixeldrain API key is optional
-(`pixeldrain_api_key` in `config.json`); anonymous links work until rate
-limits/captchas apply, which surface as plain-language errors.
+**Phase 6 status:** code + PS4 build + host tests (185 checks). MediaFire
+verified live on console (Dec 12, 2026): page → CDN link resolved, file
+downloaded completely via Telegram (the test file was a `.rar`, so it ends
+as `failed_verify` at the PKG magic gate, by design). Follow-up hosts
+added the same day: **Mocha** (`mocha.my/share/<token>` metadata via
+`api.mocha.my/api/shares/<token>`; downloads are Turnstile-gated — verified
+live that the endpoint returns 403 "Verification required" without a
+ticket — so it follows the Vikingfile `NeedsBrowser` path and never
+attempts a captcha bypass) and **fetchio.cc** signed links, which are
+already handled by the generic direct resolver (HEAD/range +
+Content-Disposition `.pkg` filename verified). Pixeldrain/Vikingfile live
+checks from Telegram still await suitable real links from the owner; the
+package is deployed to `/data/pkg/Litch.pkg` via FTP. Pixeldrain API key
+is optional (`pixeldrain_api_key` in `config.json`); anonymous links work
+until rate limits/captchas apply, which surface as plain-language errors.
 
 ### Phase 7 — PKG installer & verification
 

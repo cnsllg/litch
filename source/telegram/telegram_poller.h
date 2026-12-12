@@ -63,6 +63,7 @@ private:
         long long chatId = 0;
         long long queuedEpoch = 0;
         long long lastTryEpoch = 0;
+        std::string errorSnapshot;  // manager LastError when queued (staleness check)
     };
 
     void Loop();

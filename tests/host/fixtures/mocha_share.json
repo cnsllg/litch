@@ -1,0 +1,21 @@
+{
+	"share": {
+		"token": "ExampleToken1234567890AB",
+		"originalName": "ExampleGame.pkg",
+		"fileSize": 123456789,
+		"mimeType": "application/octet-stream",
+		"createdAt": "2026-01-01T00:00:00Z",
+		"expiresAt": "2026-01-01T00:30:00Z",
+		"downloadCount": 0,
+		"maxDownloads": null,
+		"isActive": true,
+		"isImage": false,
+		"isVideo": false,
+		"isAudio": false,
+		"isPDF": false,
+		"isArchive": false,
+		"passwordProtected": false,
+		"dmcaLocked": false,
+		"status": "ready"
+	}
+}

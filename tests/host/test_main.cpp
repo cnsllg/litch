@@ -12,6 +12,7 @@
 #include "installer/pkg_verify.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
+#include "resolver/mocha_parse.h"
 #include "resolver/pixeldrain_parse.h"
 #include "resolver/vikingfile_parse.h"
 #include "storage/paths.h"
@@ -411,6 +412,38 @@ int main() {
                   "href=\"https://vikingfile.com/download/tok/f.pkg\">Download</a>",
                   &direct));
         CHECK(direct == "https://vikingfile.com/download/tok/f.pkg");
+    }
+
+    // Mocha parsing (Phase 6 follow-up): metadata fixture + token forms +
+    // download refused shape. Downloads are Turnstile-gated live, which
+    // the network resolver maps to NeedsBrowser (not unit-tested here).
+    {
+        using namespace litch::resolver;
+        MochaShareInfo info;
+        std::string err;
+        CHECK(MochaParseShareJson(ReadAll("fixtures/mocha_share.json"), &info, &err));
+        CHECK(info.originalName == "ExampleGame.pkg");
+        CHECK(info.fileSize == 123456789);
+        CHECK(info.status == "ready" && info.isActive);
+        CHECK(!info.passwordProtected && !info.dmcaLocked);
+        CHECK(!MochaParseShareJson("{\"error\":\"Share not found\"}", &info, &err));
+        CHECK(err == "Share not found");
+
+        std::string token;
+        CHECK(MochaExtractToken("https://mocha.my/share/AbC-123_xYz", &token));
+        CHECK(token == "AbC-123_xYz");
+        CHECK(MochaExtractToken("https://api.mocha.my/api/shares/AbC-123_xYz", &token));
+        CHECK(token == "AbC-123_xYz");
+        CHECK(!MochaExtractToken("https://example.com/share/AbC123", &token) ||
+              token == "AbC123");
+        CHECK(!MochaExtractToken("https://mocha.my/share/", &token));
+
+        std::string dl;
+        CHECK(MochaParseDownloadJson("{\"url\":\"https://edge.example/f/abc?sig=x\"}", &dl,
+                                     &err));
+        CHECK(dl == "https://edge.example/f/abc?sig=x");
+        CHECK(!MochaParseDownloadJson("{\"error\":\"Verification required\"}", &dl, &err));
+        CHECK(err == "Verification required");
     }
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -2,6 +2,7 @@
 
 #include "resolver/mediafire.h"
 #include "resolver/mediafire_parse.h"
+#include "resolver/mocha.h"
 #include "resolver/pixeldrain.h"
 #include "resolver/vikingfile.h"
 
@@ -48,6 +49,9 @@ Result Resolve(const std::string& url, download::HttpFetcher& fetcher,
             return ResolveMediaFireFolder(clean, password, fetcher, host);
         }
         return ResolveMediaFire(clean, password, fetcher, host);
+    }
+    if (host.find("mocha.my") != std::string::npos) {
+        return ResolveMocha(clean, password, fetcher, host);
     }
     if (host.find("vikingfile") != std::string::npos ||
         host.find("vik1ngfile") != std::string::npos) {

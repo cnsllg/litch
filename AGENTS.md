@@ -300,6 +300,19 @@ not aria2, is the source of truth for jobs.
 - Vikingfile has no official download API (Turnstile in browser):
   best-effort page extraction only, otherwise `NeedsBrowser`. Pasted
   direct links use split=1 + `Referer: https://vikingfile.com/`.
+- Mocha (`mocha.my`) is the same shape: metadata is public via
+  `GET https://api.mocha.my/api/shares/<token>`, but
+  `/download?format=json` requires a Turnstile ticket (403
+  "Verification required" verified live) — never bypass it; return
+  `NeedsBrowser` with browser instructions. Shares also expire quickly
+  (~30 min in the observed case), which the metadata surfaces.
+  Signed `*.fetchio.cc/f/<token>?sig=...` links need no dedicated
+  resolver: the generic direct path handles them (range +
+  Content-Disposition `.pkg` name), subject to the signature expiry —
+  the stored origin is the signed URL itself, so an expired link
+  cannot be re-resolved. Both Makefiles track header dependencies
+  (`-MMD -MP`): incremental builds without them mixed stale objects
+  after header layout changes and crashed (CE-34878-0, Phase 6).
 
 ## 8. Testing & verification discipline
 
