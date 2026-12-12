@@ -86,8 +86,13 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.inputMethod = ORBIS__DEFAULT;
     setting.maxTextLength = 511;
     setting.inputTextBuffer = wideBuffer;
+    // Panel IME beranchor di (posx,posy): CENTER di (0,0) menaruh panel
+    // di pojok kiri-atas (terbukti di konsol). Tengah-bawah: x=tengah
+    // layar (1920/2), y=bawah layar (1080) dengan alignment BOTTOM.
+    setting.posx = 960.0f;
+    setting.posy = 1080.0f;
     setting.horizontalAlignment = ORBIS_H_CENTER;
-    setting.verticalAlignment = ORBIS_V_CENTER;
+    setting.verticalAlignment = ORBIS_V_VALIGN_BOTTOM;
     setting.title = L"Download URL (.pkg)";
 
     uint32_t mod1 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);

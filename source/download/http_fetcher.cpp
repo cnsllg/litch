@@ -1,6 +1,7 @@
 #include "download/http_fetcher.h"
 
 #include <mutex>
+#include <thread>
 
 #include <curl/curl.h>
 
@@ -206,8 +207,11 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
         out.error = TranslateError(rc, http);
     }
     if (hlist) curl_slist_free_all(hlist);
-    curl_easy_cleanup(c);
-    app::GetLogger().Info("curl: cleanup done");
+    // curl_easy_cleanup terbukti bisa menggantung di PS4 (SSL shutdown
+    // koneksi cache menunggu peer): lepas di thread agar perform yang
+    // sudah selesai tidak menahan resolve. Handle dilepas, bukan dipakai lagi.
+    std::thread([c]() { curl_easy_cleanup(c); }).detach();
+    app::GetLogger().Info("curl: cleanup detached");
     return out;
 }
 
@@ -220,7 +224,9 @@ HttpFetcher::HttpFetcher(const std::string& caCertPath) : caCertPath_(caCertPath
 }
 
 HttpFetcher::~HttpFetcher() {
-    if (share_) curl_share_cleanup(static_cast<CURLSH*>(share_));
+    // Share handle sengaja tidak di-cleanup: cleanup easy-handle yang
+    // dilepas di thread lain mungkin masih mereferensikannya (cookie
+    // lock). Bocor kecil per sesi resolve, bersih saat proses keluar.
 }
 
 FetchResult HttpFetcher::Get(const std::string& url, const std::vector<std::string>& headers,
