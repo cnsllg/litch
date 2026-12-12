@@ -77,7 +77,9 @@ bool ExtractPngFromFile(const std::string& path, std::string* pngOut) {
         return false;
     }
 
-    if (fseeko(f, (off_t)chosenOffset, SEEK_SET) != 0) {
+    // Seek past the signature: it is placed into `png` manually below,
+    // and the chunk walk must start at the first chunk header.
+    if (fseeko(f, (off_t)chosenOffset + 8, SEEK_SET) != 0) {
         fclose(f);
         return false;
     }
