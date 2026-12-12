@@ -43,6 +43,8 @@ struct JobView {
     bool pendingReResolve = false;
     long long createdEpoch = 0;  // job_db created_at (0 when unknown)
     std::string subdir;          // shared folder under downloads/ (folder jobs)
+    std::string contentId;       // parsed PKG header (complete/installed jobs)
+    std::string titleId;         // parsed PKG header title segment
 };
 
 class DownloadManager {

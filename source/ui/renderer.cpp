@@ -1,6 +1,7 @@
 #include "ui/renderer.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 
 #include <orbis/Sysmodule.h>
@@ -113,6 +114,27 @@ void Renderer::FillRect(int x, int y, int w, int h, Color c) {
     for (int row = y0; row < y1; ++row) {
         uint32_t* line = fb + row * kWidth;
         for (int col = x0; col < x1; ++col) line[col] = v;
+    }
+}
+
+void Renderer::FillRoundedRect(int x, int y, int w, int h, int radius, Color c) {
+    if (w <= 0 || h <= 0) return;
+    if (radius <= 0) {
+        FillRect(x, y, w, h, c);
+        return;
+    }
+    if (radius > w / 2) radius = w / 2;
+    if (radius > h / 2) radius = h / 2;
+    for (int row = 0; row < h; ++row) {
+        int edge = row < radius ? row : (h - 1 - row < radius ? h - 1 - row : radius);
+        int inset = 0;
+        if (edge < radius) {
+            double t = (double)edge;
+            double r = (double)radius;
+            int dx = (int)sqrt(2.0 * r * t - t * t);
+            inset = radius - dx;
+        }
+        FillRect(x + inset, y + row, w - 2 * inset, 1, c);
     }
 }
 

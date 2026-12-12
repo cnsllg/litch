@@ -22,6 +22,11 @@ struct UiJob {
     int64_t done = 0;
     int64_t total = 0;
     int speed = 0;
+    std::string originUrl;
+    std::string path;
+    std::string subdir;
+    std::string contentId;
+    std::string titleId;
 };
 
 struct UiModel {

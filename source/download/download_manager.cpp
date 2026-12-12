@@ -156,6 +156,11 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                     v.total = onDisk;
                     v.done = onDisk;
                 }
+                installer::PkgInfo pkgInfo;
+                if (installer::ParsePkgHeader(recDir + "/" + rec.filename, &pkgInfo, nullptr)) {
+                    v.contentId = pkgInfo.contentId;
+                    v.titleId = pkgInfo.titleId;
+                }
             }
             views_.push_back(v);
 
@@ -619,6 +624,11 @@ std::vector<JobView> DownloadManager::Jobs() {
                     dbStatus = "complete";
                     v.statusText = "complete";
                     v.errorText.clear();
+                    installer::PkgInfo pkgInfo;
+                    if (installer::ParsePkgHeader(path, &pkgInfo, nullptr)) {
+                        v.contentId = pkgInfo.contentId;
+                        v.titleId = pkgInfo.titleId;
+                    }
                 } else {
                     dbStatus = "failed_verify";
                     v.statusText = "failed_verify";

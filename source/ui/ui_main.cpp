@@ -23,6 +23,18 @@ const Color kWarn{0xE8, 0xC8, 0x3A};
 const Color kBad{0xE0, 0x3B, 0x3B};
 const Color kInfo{0x2E, 0x86, 0xDE};
 const Color kTabSel{0x1E, 0x3A, 0x2A};
+// UI overhaul (mockup v2): panel/tile tones distinct from the base bg.
+const Color kPanelBg{0x1A, 0x24, 0x34};
+const Color kTileBg{0x21, 0x2E, 0x44};
+const Color kTileSel{0x26, 0x38, 0x5C};
+const Color kSetRowBg{0x1D, 0x2A, 0x3E};
+const Color kSetRowSel{0x26, 0x38, 0x5C};
+const Color kTileText{0x9F, 0xC6, 0xEE};
+const Color kTileRarBg{0x3D, 0x2B, 0x1C};
+const Color kTileRarText{0xE8, 0xC8, 0x3A};
+const Color kWhite{0xFF, 0xFF, 0xFF};
+const Color kBlack{0x00, 0x00, 0x00};
+const Color kDivider{0x2A, 0x38, 0x4C};
 
 std::string FormatBytes(long long bytes) {
     if (bytes < 0) return "unknown";
@@ -57,11 +69,85 @@ std::string TruncateToWidth(Renderer& r, const std::string& text, int pixelSize,
     return out + "...";
 }
 
+std::string HostLabel(const std::string& url) {
+    size_t p = url.find("://");
+    if (p == std::string::npos) return "";
+    std::string rest = url.substr(p + 3);
+    size_t sep = rest.find("::");
+    if (sep != std::string::npos) rest = rest.substr(0, sep);
+    size_t end = rest.find_first_of("/?#");
+    std::string host = end == std::string::npos ? rest : rest.substr(0, end);
+    size_t at = host.rfind('@');
+    if (at != std::string::npos) host = host.substr(at + 1);
+    size_t colon = host.rfind(':');
+    if (colon != std::string::npos) host = host.substr(0, colon);
+    return host;
+}
+
+std::string FormatEta(int64_t done, int64_t total, int speed) {
+    if (speed <= 0 || total <= done) return "";
+    long long secs = (total - done) / speed;
+    char buf[32];
+    if (secs < 60) {
+        snprintf(buf, sizeof(buf), "~%llds", secs);
+    } else if (secs < 3600) {
+        snprintf(buf, sizeof(buf), "~%lldm %02llds", secs / 60, secs % 60);
+    } else {
+        snprintf(buf, sizeof(buf), "~%lldh %02lldm", secs / 3600, (secs % 3600) / 60);
+    }
+    return buf;
+}
+
+// Greedy character wrap into at most maxLines lines fitting maxWidth;
+// the last line is ellipsized when the text overflows.
+std::vector<std::string> WrapLines(Renderer& r, const std::string& text, int pixelSize,
+                                   int maxWidth, int maxLines) {
+    std::vector<std::string> lines;
+    size_t i = 0;
+    while (i < text.size() && (int)lines.size() < maxLines - 1) {
+        size_t take = 0;
+        while (i + take < text.size() &&
+               r.TextWidth(text.substr(i, take + 1), pixelSize) <= maxWidth) {
+            ++take;
+        }
+        if (take == 0) take = 1;
+        lines.push_back(text.substr(i, take));
+        i += take;
+    }
+    if (i < text.size()) {
+        lines.push_back(TruncateToWidth(r, text.substr(i), pixelSize, maxWidth));
+    }
+    return lines;
+}
+
+// Tile background for a successfully downloaded package, chosen
+// deterministically from its title-id (mockup gradient approximations).
+Color PkgIconColor(const std::string& titleId, const std::string& contentId) {
+    static const Color kPalette[] = {
+        {0x2E, 0x86, 0xDE}, {0x7B, 0x5E, 0xA7}, {0x1F, 0x9D, 0x8F},
+        {0xD9, 0x7B, 0x2F}, {0x5B, 0x8C, 0x5A}, {0x8A, 0x4B, 0x7A},
+    };
+    const std::string& key = !titleId.empty() ? titleId : contentId;
+    unsigned int hash = 0;
+    for (unsigned char c : key) hash = hash * 31u + c;
+    return kPalette[hash % (sizeof(kPalette) / sizeof(kPalette[0]))];
+}
+
+std::string FileExtensionUpper(const std::string& filename) {
+    size_t dot = filename.rfind('.');
+    if (dot == std::string::npos || dot + 1 >= filename.size()) return "FILE";
+    std::string ext = filename.substr(dot + 1);
+    for (char& c : ext) {
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    }
+    return ext.size() > 4 ? ext.substr(0, 4) : ext;
+}
+
 Color StatusColor(const std::string& status) {
-    if (status == "complete") return kAccent;
-    if (status == "error" || status == "failed_verify") return kBad;
+    if (status == "complete" || status == "installed") return kAccent;
+    if (status == "error" || status == "failed_verify" || status == "install_failed") return kBad;
     if (status == "paused") return kWarn;
-    if (status == "waiting") return kInfo;
+    if (status == "waiting" || status == "installing") return kInfo;
     return kAccent;  // active
 }
 
@@ -79,8 +165,12 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
     }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_OPTIONS)) a.exit = true;
     if (tab_ == 0) {
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP)) --selected_;
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN)) ++selected_;
+        // Grid navigation (3 columns): Left/Right move within the row
+        // flow, Up/Down jump a row. Draw() clamps to the job count.
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP)) selected_ -= 3;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN)) selected_ += 3;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_LEFT)) --selected_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_RIGHT)) ++selected_;
         if (selected_ < 0) selected_ = 0;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
             a.toggleSelected = true;
@@ -106,92 +196,254 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
 void Ui::Draw(const UiModel& model) {
     renderer_.Clear(kBg);
 
-    // Header
+    // Header (mockup v2): wordmark, text tabs with accent underline,
+    // one plain status line at right (no chips/badges).
     renderer_.FillRect(0, 0, 1920, 92, kPanel);
-    renderer_.DrawText(40, 20, 48, kText, "Litch");
+    renderer_.DrawText(48, 20, 48, kText, "Litch");
     const char* tabs[3] = {"Queue", "Settings", "Log"};
-    int tx = 420;
+    int tx = 330;
     for (int i = 0; i < 3; ++i) {
         int w = renderer_.TextWidth(tabs[i], 32);
-        if (i == tab_) renderer_.FillRect(tx - 14, 18, w + 28, 56, kTabSel);
         renderer_.DrawText(tx, 28, 32, i == tab_ ? kText : kDim, tabs[i]);
-        tx += w + 64;
+        if (i == tab_) renderer_.FillRect(tx, 78, w, 4, kAccent);
+        tx += w + 56;
     }
-    if (model.engineFailed) {
-        renderer_.DrawText(1520, 30, 28, kBad, "Engine: FAILED");
-    } else if (model.engineReady) {
-        renderer_.DrawText(1520, 30, 28, kAccent, "Engine: ready");
-    } else {
-        renderer_.DrawText(1520, 30, 28, kWarn, "Engine: starting");
+    {
+        std::string engineText = model.engineFailed   ? "Engine FAILED"
+                                 : model.engineReady  ? "Engine ready"
+                                                      : "Engine starting";
+        std::string right = engineText + "  |  " +
+                            (model.telegramStatus.empty() ? std::string("Telegram off")
+                                                          : model.telegramStatus) +
+                            "  |  " + FormatBytes(model.freeBytes) + " free";
+        int rw = renderer_.TextWidth(right, 24);
+        renderer_.DrawText(1920 - 48 - rw, 34, 24, model.engineFailed ? kBad : kDim, right);
     }
 
     const app::Settings* s = model.settings;
 
     if (tab_ == 0) {
-        renderer_.DrawText(40, 130, 36, kText, "Downloads");
-        int contentY = 190;
-        if (model.resolving) {
-            renderer_.DrawText(40, contentY, 28, kWarn, "Resolving URL...");
-            int w = (int)((model.frame * 12) % 1200);
-            renderer_.FillRect(40, contentY + 40, 1200, 14, kBarBg);
-            renderer_.FillRect(40, contentY + 40, w, 14, kWarn);
-            contentY += 90;
+        // Split layout (mockup v2): queue icon grid (left) + selected
+        // job overview with full metadata (right). No badges anywhere:
+        // status is plain colored text.
+        const std::string dir = s && !s->download_dir.empty() ? s->download_dir
+                                                              : paths::DownloadsDir();
+        renderer_.DrawText(48, 124, 38, kText, "Downloads");
+        {
+            int downloading = 0;
+            int paused = 0;
+            int installed = 0;
+            for (const auto& j : model.jobs) {
+                if (j.statusText == "active" || j.statusText == "waiting") ++downloading;
+                else if (j.statusText == "paused") ++paused;
+                else if (j.statusText == "installed") ++installed;
+            }
+            char summary[128];
+            snprintf(summary, sizeof(summary), "%d downloading  |  %d paused  |  %d installed",
+                     downloading, paused, installed);
+            int sw = renderer_.TextWidth(summary, 23);
+            renderer_.DrawText(1920 - 48 - sw, 138, 23, kDim, summary);
         }
+
+        const int panelY = model.lastError.empty() ? 190 : 226;
+        const int panelH = 980 - panelY;
+        const int leftX = 48, leftW = 1020, rightX = 1092, rightW = 780;
         if (!model.lastError.empty()) {
-            renderer_.DrawText(40, contentY, 26, kBad,
-                               TruncateToWidth(renderer_, model.lastError, 26, 1800));
-            contentY += 44;
+            renderer_.DrawText(48, 168, 22, kBad,
+                               TruncateToWidth(renderer_, model.lastError, 22, 1800));
         }
+        renderer_.FillRoundedRect(leftX, panelY, leftW, panelH, 20, kPanelBg);
+        renderer_.FillRoundedRect(rightX, panelY, rightW, panelH, 20, kPanelBg);
+        renderer_.DrawText(leftX + 24, panelY + 22, 20, kDim, "QUEUE");
+        renderer_.DrawText(rightX + 24, panelY + 22, 20, kDim, "OVERVIEW");
+        if (model.resolving) {
+            const char* resolving = "Resolving URL...";
+            int rw = renderer_.TextWidth(resolving, 20);
+            renderer_.DrawText(leftX + leftW - 24 - rw, panelY + 22, 20, kWarn, resolving);
+        }
+
+        auto statusWord = [](const UiJob& j) -> std::string {
+            if (j.statusText == "active") return "Downloading";
+            if (j.statusText == "waiting") return "Waiting";
+            if (j.statusText == "paused") return "Paused";
+            if (j.statusText == "complete") return "Complete";
+            if (j.statusText == "installing") return "Installing";
+            if (j.statusText == "installed") return "Installed";
+            if (j.statusText == "install_failed") return "Install failed";
+            if (j.statusText == "error" || j.statusText == "failed_verify") return "Failed";
+            return j.statusText;
+        };
+        auto statusTextColor = [&](const UiJob& j) -> Color {
+            if (j.statusText == "active") return kInfo;
+            if (j.statusText == "paused") return kWarn;
+            if (j.statusText == "installed") return kAccent;
+            if (j.statusText == "installing") return kInfo;
+            if (j.statusText == "install_failed" || j.statusText == "error" ||
+                j.statusText == "failed_verify") return kBad;
+            return kDim;  // waiting / complete / others
+        };
+        auto isPkgIcon = [](const UiJob& j) {
+            return j.statusText == "complete" || j.statusText == "installed" ||
+                   j.statusText == "install_failed";
+        };
+        auto drawIconTile = [&](int ix, int iy, int sz, const UiJob& j) {
+            const bool pkg = isPkgIcon(j);
+            const std::string ext = FileExtensionUpper(j.filename);
+            const bool isRar = ext == "RAR";
+            Color bg = pkg ? PkgIconColor(j.titleId, j.contentId)
+                           : (isRar ? kTileRarBg : Color{0x22, 0x33, 0x4D});
+            Color fg = pkg ? kWhite : (isRar ? kTileRarText : kTileText);
+            renderer_.FillRoundedRect(ix, iy, sz, sz, sz / 5, bg);
+            std::string label = pkg && !j.titleId.empty() ? j.titleId : ext;
+            int labelSize = pkg ? (sz >= 100 ? 20 : 15) : (sz >= 100 ? 30 : 22);
+            int tw = renderer_.TextWidth(label, labelSize);
+            renderer_.DrawText(ix + (sz - tw) / 2, iy + sz / 2 - labelSize / 2, labelSize, fg,
+                               label);
+        };
+
         if (model.jobs.empty()) {
-            renderer_.DrawText(40, contentY, 30, kText, "No downloads yet.");
-            renderer_.DrawText(40, contentY + 50, 26, kDim,
+            renderer_.DrawText(leftX + 24, panelY + 80, 28, kText, "No downloads yet.");
+            renderer_.DrawText(leftX + 24, panelY + 122, 24, kDim,
                                "Triangle: add from Debug URL (set in Settings)");
-            contentY += 130;
+            renderer_.DrawText(rightX + 24, panelY + 80, 24, kDim,
+                               "Select a download to see its details.");
         } else {
             if (selected_ >= (int)model.jobs.size()) selected_ = (int)model.jobs.size() - 1;
             if (selected_ < 0) selected_ = 0;
-            const int kMaxRows = 7;
-            int start = selected_ > 3 ? selected_ - 3 : 0;
-            if (start + kMaxRows > (int)model.jobs.size())
-                start = (int)model.jobs.size() > kMaxRows ? (int)model.jobs.size() - kMaxRows : 0;
-            int y = contentY;
-            for (int idx = start; idx < (int)model.jobs.size() && idx < start + kMaxRows; ++idx) {
+
+            const int cols = 3;
+            const int visibleRows = 2;
+            const int gap = 16;
+            const int gridX = leftX + 24;
+            const int gridY = panelY + 64;
+            const int tileW = (leftW - 48 - 2 * gap) / cols;
+            const int tileH = 212;
+            const int totalRows = ((int)model.jobs.size() + cols - 1) / cols;
+            int startRow = selected_ / cols >= visibleRows ? selected_ / cols - (visibleRows - 1)
+                                                           : 0;
+            if (totalRows > visibleRows && startRow > totalRows - visibleRows) {
+                startRow = totalRows - visibleRows;
+            }
+            if (startRow < 0) startRow = 0;
+            int startIdx = startRow * cols;
+            for (int idx = startIdx;
+                 idx < (int)model.jobs.size() && idx < startIdx + cols * visibleRows; ++idx) {
                 const UiJob& j = model.jobs[idx];
-                if (idx == selected_) renderer_.FillRect(24, y - 10, 1872, 104, kRowSel);
-                std::string name = TruncateToWidth(renderer_, j.filename, 30, 1250);
-                renderer_.DrawText(40, y, 30, kText, name);
-                std::string info;
-                if (j.statusText == "error" || j.statusText == "failed_verify") {
-                    info = "error: " + (j.errorText.empty() ? j.statusText : j.errorText);
-                } else if (j.statusText == "install_failed") {
-                    info = "install failed: " +
-                           (j.errorText.empty() ? j.statusText : j.errorText);
-                } else if (j.statusText == "installed") {
-                    info = "installed " + FormatBytes(j.total);
-                } else if (j.statusText == "installing") {
-                    info = "installing...";
-                } else if (j.statusText == "complete") {
-                    info = "complete " + FormatBytes(j.total);
-                } else {
-                    info = j.statusText + "  " + FormatPercent(j.done, j.total) + "  " +
-                           FormatSpeed(j.speed);
+                const int pos = idx - startIdx;
+                const int tx = gridX + (pos % cols) * (tileW + gap);
+                const int ty = gridY + (pos / cols) * (tileH + gap);
+                const bool selected = idx == selected_;
+                renderer_.FillRoundedRect(tx, ty, tileW, tileH, 18, selected ? kTileSel : kTileBg);
+                if (selected) renderer_.FillRect(tx, ty + 14, 5, tileH - 28, kAccent);
+                drawIconTile(tx + (tileW - 88) / 2, ty + 18, 88, j);
+                std::vector<std::string> nameLines =
+                    WrapLines(renderer_, j.filename, 22, tileW - 36, 2);
+                int ny = ty + 118;
+                for (const auto& line : nameLines) {
+                    int lw = renderer_.TextWidth(line, 22);
+                    renderer_.DrawText(tx + (tileW - lw) / 2, ny, 22, kText, line);
+                    ny += 27;
                 }
-                renderer_.DrawText(1450, y + 2, 26, kDim,
-                                   TruncateToWidth(renderer_, info, 26, 430));
+                std::string statusLine;
+                if (j.statusText == "active") {
+                    statusLine = FormatPercent(j.done, j.total);
+                    if (j.speed > 0) statusLine += "  |  " + FormatSpeed(j.speed);
+                } else if (j.statusText == "paused") {
+                    statusLine = "Paused  |  " + FormatPercent(j.done, j.total);
+                } else {
+                    statusLine = statusWord(j);
+                }
+                int sw2 = renderer_.TextWidth(statusLine, 20);
+                renderer_.DrawText(tx + (tileW - sw2) / 2, ty + 174, 20, statusTextColor(j),
+                                   statusLine);
                 double frac = j.total > 0 ? (double)j.done / (double)j.total : 0;
                 if (frac < 0) frac = 0;
                 if (frac > 1) frac = 1;
-                renderer_.FillRect(40, y + 52, 1840, 16, kBarBg);
-                renderer_.FillRect(40, y + 52, (int)(1840 * frac), 16, StatusColor(j.statusText));
-                y += 110;
+                renderer_.FillRoundedRect(tx + 18, ty + tileH - 16, tileW - 36, 7, 3, kBarBg);
+                if (frac > 0) {
+                    renderer_.FillRoundedRect(tx + 18, ty + tileH - 16,
+                                              (int)((tileW - 36) * frac), 7, 3,
+                                              StatusColor(j.statusText));
+                }
             }
-            contentY = y + 10;
+
+            // Detail overview for the selected job.
+            const UiJob& j = model.jobs[(size_t)selected_];
+            const int dx = rightX + 24;
+            const int dw = rightW - 48;
+            drawIconTile(dx, panelY + 64, 112, j);
+            {
+                std::vector<std::string> nameLines =
+                    WrapLines(renderer_, j.filename, 28, dw - 136, 3);
+                int ny = panelY + 64;
+                for (const auto& line : nameLines) {
+                    renderer_.DrawText(dx + 136, ny, 28, kText, line);
+                    ny += 36;
+                }
+                int statusY = ny > panelY + 64 + 82 ? ny : panelY + 64 + 82;
+                renderer_.DrawText(dx + 136, statusY, 25, statusTextColor(j), statusWord(j));
+            }
+            double frac = j.total > 0 ? (double)j.done / (double)j.total : 0;
+            if (frac < 0) frac = 0;
+            if (frac > 1) frac = 1;
+            const int trackY = panelY + 64 + 128;
+            renderer_.FillRoundedRect(dx, trackY, dw, 10, 5, kBarBg);
+            if (frac > 0) {
+                renderer_.FillRoundedRect(dx, trackY, (int)(dw * frac), 10, 5,
+                                          StatusColor(j.statusText));
+            }
+            struct MetaRow {
+                std::string label;
+                std::string value;
+                bool dim;
+            };
+            std::vector<MetaRow> meta;
+            meta.push_back({"Downloaded", FormatBytes(j.done), false});
+            meta.push_back({"Total size", j.total > 0 ? FormatBytes(j.total) : std::string("unknown"),
+                            j.total <= 0});
+            meta.push_back({"Progress", FormatPercent(j.done, j.total), false});
+            meta.push_back({"Speed", j.speed > 0 ? FormatSpeed(j.speed) : std::string("-"), j.speed <= 0});
+            std::string eta = FormatEta(j.done, j.total, j.speed);
+            meta.push_back({"Time remaining", eta.empty() ? std::string("-") : eta, eta.empty()});
+            std::string host = HostLabel(j.originUrl);
+            meta.push_back({"Source", host.empty() ? std::string("-") : host, host.empty()});
+            if (!j.contentId.empty()) meta.push_back({"Content ID", j.contentId, true});
+            if (!j.titleId.empty()) meta.push_back({"Title ID", j.titleId, true});
+            {
+                std::string filePath = !j.path.empty()
+                                           ? j.path
+                                           : dir + "/" + (j.subdir.empty() ? "" : j.subdir + "/") +
+                                                 j.filename;
+                meta.push_back({"File", filePath, true});
+            }
+            int my = trackY + 38;
+            for (size_t mi = 0; mi < meta.size(); ++mi) {
+                if (mi > 0) renderer_.FillRect(dx, my - 12, dw, 1, kDivider);
+                renderer_.DrawText(dx, my, 24, kDim, meta[mi].label);
+                std::string value =
+                    TruncateToWidth(renderer_, meta[mi].value, 24, (int)dw - 220);
+                int vw = renderer_.TextWidth(value, 24);
+                renderer_.DrawText(dx + dw - vw, my, 24, meta[mi].dim ? kDim : kText, value);
+                my += 48;
+            }
+            if (!j.errorText.empty()) {
+                std::vector<std::string> errLines =
+                    WrapLines(renderer_, j.errorText, 23, dw, 3);
+                int ey = my + 14;
+                for (const auto& line : errLines) {
+                    renderer_.DrawText(dx, ey, 23, kBad, line);
+                    ey += 32;
+                }
+            }
         }
-        std::string dir = s && !s->download_dir.empty() ? s->download_dir
-                                                       : paths::DownloadsDir();
-        renderer_.DrawText(40, contentY, 28, kText, "Download dir: " + dir);
-        renderer_.DrawText(40, contentY + 50, 28, kText,
-                           "Free space: " + FormatBytes(model.freeBytes));
+
+        {
+            std::string dirText = TruncateToWidth(renderer_, "Download dir: " + dir, 22, 620);
+            renderer_.DrawText(leftX + 24, panelY + panelH - 46, 22, kDim, dirText);
+            std::string freeText = "Free space: " + FormatBytes(model.freeBytes);
+            int fw = renderer_.TextWidth(freeText, 22);
+            renderer_.DrawText(leftX + leftW - 24 - fw, panelY + panelH - 46, 22, kDim, freeText);
+        }
     } else if (tab_ == 1) {
         renderer_.DrawText(40, 130, 36, kText, "Settings");
         if (s) {
@@ -237,11 +489,15 @@ void Ui::Draw(const UiModel& model) {
 
             int y = 205;
             for (const auto& row : rows) {
-                if (row.field == settingsField_) {
-                    renderer_.FillRect(24, y - 8, 1390, 44, kRowSel);
-                }
+                // Distinct panel background per option (mockup v2) so each
+                // option and its value reads as its own card; the selected
+                // row gets the stronger tone plus the accent edge.
+                const bool selected = row.field >= 0 && row.field == settingsField_;
+                renderer_.FillRoundedRect(24, y - 8, 1390, 44, 12,
+                                          selected ? kSetRowSel : kSetRowBg);
+                if (selected) renderer_.FillRect(24, y - 2, 5, 32, kAccent);
                 renderer_.DrawText(40, y, 30, kText, row.text);
-                y += 48;
+                y += 52;
             }
 
             if (!model.noticeText.empty()) {
@@ -259,7 +515,7 @@ void Ui::Draw(const UiModel& model) {
                 const int qrX = 1470;
                 const int qrY = 205;
                 const int qrPx = (n + quiet * 2) * scale;
-                renderer_.FillRect(qrX, qrY, qrPx, qrPx, Color{255, 255, 255});
+                renderer_.FillRoundedRect(qrX, qrY, qrPx, qrPx, 18, kWhite);
                 for (int r = 0; r < n; ++r) {
                     const std::string& rowStr = model.qrRows[(size_t)r];
                     for (int c = 0; c < (int)rowStr.size() && c < n; ++c) {

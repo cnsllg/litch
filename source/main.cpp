@@ -342,6 +342,11 @@ int main() {
             uj.done = v.done;
             uj.total = v.total;
             uj.speed = v.speed;
+            uj.originUrl = v.originUrl;
+            uj.path = v.path;
+            uj.subdir = v.subdir;
+            uj.contentId = v.contentId;
+            uj.titleId = v.titleId;
             model.jobs.push_back(uj);
         }
         model.logLines = log.LastLines(22);
