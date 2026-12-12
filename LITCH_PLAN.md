@@ -853,10 +853,9 @@ to `/data/pkg/Litch.pkg` via FTP.
 
 **Goal:** from a complete file on the HDD to an installed game.
 
-- [ ] Spike S2 fully executed on the target firmware (automatic install pass/fail recorded).
-      *(Implementation ready for the console run: complete a job, select it
-      in Queue, press Cross — or any new completion with `auto_install` on.
-      Log lines `pkg install: ... rc=0x...` record the outcome.)*
+- [x] Spike S2 fully executed on the target firmware (automatic install pass/fail recorded).
+      *(AppInstallPkg refused with 0x80020012 from both paths; BGFT storage
+      install succeeded — full record in `docs/spike-checklist.md` S2.)*
 - [x] `pkg_verify`: magic + header (flatz parser pattern) → content-id & label.
       *(Content-id at header offset 0x40, title-id segment derived;
       verified against the real Apollo package header on console.)*
@@ -876,9 +875,10 @@ to `/data/pkg/Litch.pkg` via FTP.
 build verified, deployed via FTP). Spike S2 executed on console
 (Dec 12, 2026): `AppInstallPkg` is refused with `0x80020012` from both the
 downloads path and a `/data/pkg/` copy, so the automatic-install primary
-path is now the **BGFT storage task** (register/start/poll from the
-physical `/user/data/...` path, implemented behind the AppInstUtil
-attempts; console verdict pending the next run). The `/data/pkg/` +
+path is the **BGFT storage task** (register/start/poll from the
+physical `/user/data/...` path), which **succeeded live on console**
+(Dec 12, 2026: House pkg `installed` after both AppInstallPkg attempts
+returned 0x80020012). The `/data/pkg/` +
 Package Installer fallback copy works today, and startup detects a manual
 install finished that way (`AppExists` by title-id → `installed`).
 

@@ -98,9 +98,11 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
 - [x] Fallback verified end-to-end (Dec 12, 2026): the app stream-copies
       the package to `/data/pkg/` and the job lands in `install_failed`
       with both return codes + Package Installer instructions.
-- [ ] BGFT storage-task path (`RegisterTaskByStorageEx` on the physical
-      `/user/data/...` path, start + progress poll): implemented behind
-      the AppInstUtil attempts; console verdict pending the next run.
+- [x] BGFT storage-task path (`RegisterTaskByStorageEx` on the physical
+      `/user/data/...` path, start + progress poll): **succeeded on
+      console** (Dec 12, 2026) — House pkg installed via BGFT after both
+      AppInstallPkg attempts returned 0x80020012; job status `installed`.
+      This is the automatic-install path going forward.
 
 ## S3 — MediaFire resolver from the PS4
 - [ ] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):

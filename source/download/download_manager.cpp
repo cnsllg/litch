@@ -142,7 +142,8 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.filename = rec.filename;
             v.statusText = rec.status;
             v.createdEpoch = rec.created_at;
-            if (rec.status == "complete" || rec.status == "installed") {
+            if (rec.status == "complete" || rec.status == "installed" ||
+                rec.status == "install_failed" || rec.status == "failed_verify") {
                 // Terminal views are not re-added to the engine, so fill
                 // size from disk or the Queue row reads "complete 0B".
                 long long onDisk = util::FileSize(downloadDir_ + "/" + rec.filename);
@@ -756,11 +757,19 @@ void DownloadManager::InstallLoop() {
             }
         }
         {
+            // Fill sizes from the file itself (before any post-install
+            // delete below): a job restored as install_failed may have
+            // total==0, which would render as "installed 0B" + empty bar.
+            long long installedSize = util::FileSize(task.path);
             std::lock_guard<std::mutex> lock(mutex_);
             for (auto& v : views_) {
                 if (v.id == task.jobId) {
                     v.statusText = status;
                     v.errorText = errorText;
+                    if (installedSize > 0) {
+                        v.total = installedSize;
+                        v.done = installedSize;
+                    }
                 }
             }
             if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();
