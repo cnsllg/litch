@@ -44,6 +44,15 @@ struct TelegramJobInfo {
     int speed = 0;
     long long createdEpoch = 0;
     std::string subdir;  // shared folder for folder jobs (Phase 9)
+
+    // Progress-card context (filled by the poller; -1/empty = unknown,
+    // the corresponding card line is then omitted).
+    std::string senderLabel;          // who queued it ("Pengguna" line)
+    long long nowEpoch = 0;
+    long long freeDiskBytes = -1;     // Status System: Disk bebas
+    long long totalDownloadedBytes = -1;
+    long long aggregateSpeed = -1;    // bytes/s summed over all jobs
+    long long uptimeSeconds = -1;
 };
 
 bool IsTerminalStatus(const std::string& statusText);

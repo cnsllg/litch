@@ -216,15 +216,19 @@ int main() {
         const char* sample =
             "{\"ok\":true,\"result\":["
             "{\"update_id\":101,\"message\":{\"message_id\":9,\"chat\":{\"id\":4242},"
+            "\"from\":{\"id\":4242,\"username\":\"dicky\",\"first_name\":\"Dicky\"},"
             "\"text\":\"/add https://example.com/a.pkg::secret\"}},"
             "{\"update_id\":102,\"callback_query\":{\"id\":\"cb1\","
-            "\"data\":\"pause:job-1\",\"message\":{\"message_id\":10,\"chat\":{\"id\":4242}}}},"
+            "\"data\":\"pause:job-1\",\"from\":{\"id\":4242,\"first_name\":\"Dicky\"},"
+            "\"message\":{\"message_id\":10,\"chat\":{\"id\":4242}}}},"
             "{\"update_id\":103,\"edited_message\":{\"message_id\":11,\"chat\":{\"id\":4242}}}"
             "]}";
         CHECK(litch::telegram::ParseUpdatesJson(sample, &updates));
         CHECK(updates.size() == 3);
         CHECK(updates[0].updateId == 101 && updates[0].chatId == 4242 && !updates[0].isCallback);
         CHECK(updates[0].text.find("::secret") != std::string::npos);  // forwarded intact
+        CHECK(updates[0].senderUsername == "dicky");
+        CHECK(updates[1].senderUsername == "Dicky");  // first_name fallback
         CHECK(updates[1].isCallback && updates[1].callbackId == "cb1");
         CHECK(updates[1].callbackData == "pause:job-1" && updates[1].callbackMessageId == 10);
         CHECK(updates[2].updateId == 103 && updates[2].text.empty());
@@ -287,7 +291,37 @@ int main() {
         std::string kbPaused = BuildJobKeyboardJson(paused.id, "paused");
         CHECK(kbPaused.find("resume:job-100-2") != std::string::npos);
 
-        CHECK(FormatJobCard(job).find("50%") != std::string::npos);
+        CHECK(FormatJobCard(job).find("50.00%") != std::string::npos);
+
+        // Progress card template (owner layout, adapted): key lines and
+        // the system block appear only with real context values.
+        TelegramJobInfo card = job;
+        card.originUrl = "https://www.mediafire.com/file/abc/a.pkg";
+        card.senderLabel = "dicky";
+        card.createdEpoch = 1000;
+        card.nowEpoch = 1433;  // 7m 13s elapsed
+        card.speed = 50;       // 50 B/s -> ETA (100-50)/50 = 1s
+        card.freeDiskBytes = 266870000000LL;
+        card.aggregateSpeed = card.speed;
+        card.uptimeSeconds = 90061;  // 1 hari 1m 1s
+        card.totalDownloadedBytes = 98260000000LL;
+        std::string cardText = FormatJobCard(card);
+        CHECK(cardText.find("a.pkg") == 0);
+        CHECK(cardText.find("@dicky") != std::string::npos);
+        CHECK(cardText.find("Download.. (50.00%)") != std::string::npos);
+        CHECK(cardText.find("7m 13s / 1s") != std::string::npos);
+        CHECK(cardText.find("50B / 100B") != std::string::npos);
+        CHECK(cardText.find("mediafire.com") != std::string::npos);
+        CHECK(cardText.find("#MediaFire") != std::string::npos);
+        CHECK(cardText.find("aria2 1.37.0") != std::string::npos);
+        CHECK(cardText.find("Status System") != std::string::npos);
+        CHECK(cardText.find("266.87GB") != std::string::npos);
+        CHECK(cardText.find("1 hari 1 jam 1m 1s") != std::string::npos);
+        CHECK(cardText.find("98.26GB") != std::string::npos);
+        // No context -> system block omitted, bar still present.
+        std::string bare = FormatJobCard(job);
+        CHECK(bare.find("Status System") == std::string::npos);
+        CHECK(bare.find("Proses") != std::string::npos);
         CHECK(FormatStatusList(jobs).find("1. a.pkg") != std::string::npos);
         CHECK(FormatStatusList({}).find("No jobs") != std::string::npos);
     }

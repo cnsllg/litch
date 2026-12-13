@@ -27,6 +27,10 @@ while open. Full plan: `LITCH_PLAN.md`. Research trail:
   comments. No exceptions for new text.
 - The only exception is the human conversation with the maintainer,
   which may be in another language. That never leaks into the repo.
+- One owner-requested exception (Dec 2026): the Telegram *progress
+  card* labels follow the maintainer's template in Indonesian
+  (`Pengguna`, `Waktu / ETA`, `Disk bebas`, ...). Everything else —
+  including other Telegram replies — stays English.
 - Use `Phase` (not `Fase`) in comments and docs.
 
 ## 3. Build, test, deploy — canonical commands

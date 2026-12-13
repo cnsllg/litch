@@ -57,6 +57,7 @@ private:
         long long messageId = 0;
         std::string originUrl;
         std::string filename;
+        std::string senderUsername;  // who queued it, for the card Pengguna line
         std::string lastStatus;
         int lastPercent = -1;
         long long lastEditEpoch = 0;
@@ -64,6 +65,7 @@ private:
 
     struct PendingCard {
         std::string url;
+        std::string senderUsername;
         long long chatId = 0;
         long long queuedEpoch = 0;
         long long lastTryEpoch = 0;
@@ -110,6 +112,7 @@ private:
 
     // Loop thread only (HandleUpdate/TickProgress run there).
     long long offset_ = 0;
+    long long startedEpoch_ = 0;  // poller start, for the card Uptime line
     std::map<std::string, TrackedJob> tracked_;
     std::deque<PendingCard> pendingCards_;
 };

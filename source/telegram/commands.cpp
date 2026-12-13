@@ -69,6 +69,89 @@ std::string FormatBytes(int64_t bytes) {
     return buf;
 }
 
+// Compact decimal sizes for the progress card ("3.65GB", "55.18MB/s").
+std::string FormatCompactBytes(long long bytes) {
+    if (bytes < 0) bytes = 0;
+    char buf[64];
+    if (bytes >= 1000000000LL) {
+        snprintf(buf, sizeof(buf), "%.2fGB", (double)bytes / 1e9);
+    } else if (bytes >= 1000000LL) {
+        snprintf(buf, sizeof(buf), "%.2fMB", (double)bytes / 1e6);
+    } else if (bytes >= 1000LL) {
+        snprintf(buf, sizeof(buf), "%.2fKB", (double)bytes / 1e3);
+    } else {
+        snprintf(buf, sizeof(buf), "%lldB", bytes);
+    }
+    return buf;
+}
+
+// "6s" / "7m 13s" / "1 hari 4m 57s" (owner card template wording).
+std::string FormatCardDuration(long long secs) {
+    if (secs < 0) secs = 0;
+    char buf[64];
+    long long d = secs / 86400;
+    long long h = (secs % 86400) / 3600;
+    long long m = (secs % 3600) / 60;
+    long long s = secs % 60;
+    if (d > 0 && h > 0) {
+        snprintf(buf, sizeof(buf), "%lld hari %lld jam %lldm %llds", d, h, m, s);
+    } else if (d > 0) {
+        snprintf(buf, sizeof(buf), "%lld hari %lldm %llds", d, m, s);
+    } else if (h > 0) {
+        snprintf(buf, sizeof(buf), "%lld jam %lldm %llds", h, m, s);
+    } else if (m > 0) {
+        snprintf(buf, sizeof(buf), "%lldm %llds", m, s);
+    } else {
+        snprintf(buf, sizeof(buf), "%llds", s);
+    }
+    return buf;
+}
+
+std::string HostFromUrl(const std::string& url) {
+    size_t p = url.find("://");
+    if (p == std::string::npos) return "";
+    std::string rest = url.substr(p + 3);
+    size_t sep = rest.find("::");
+    if (sep != std::string::npos) rest = rest.substr(0, sep);
+    size_t end = rest.find_first_of("/?#");
+    std::string host = end == std::string::npos ? rest : rest.substr(0, end);
+    size_t at = host.rfind('@');
+    if (at != std::string::npos) host = host.substr(at + 1);
+    size_t colon = host.rfind(':');
+    if (colon != std::string::npos) host = host.substr(0, colon);
+    return host;
+}
+
+// "#MediaFire"-style tag from a host name (special cases, else
+// capitalized first domain label); "" when nothing usable remains.
+std::string HostTag(const std::string& host) {
+    std::string h = host;
+    if (h.rfind("www.", 0) == 0) h = h.substr(4);
+    std::string base = h.substr(0, h.find('.'));
+    std::string clean;
+    for (char c : base) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            clean += (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        }
+    }
+    if (clean.empty()) return "";
+    if (clean == "mediafire") return "MediaFire";
+    if (clean == "github") return "GitHub";
+    clean[0] = (char)(clean[0] - 'a' + 'A');
+    return clean;
+}
+
+std::string ProgressBar12(double frac) {
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    int filled = (int)(frac * 12.0 + 0.5);
+    std::string out = "[";
+    for (int i = 0; i < filled; ++i) out += "\xE2\x96\x88";       // U+2588 full block
+    for (int i = filled; i < 12; ++i) out += "\xE2\x96\xA1";      // U+25A1 white square
+    out += "]";
+    return out;
+}
+
 const char* StatusLabel(const std::string& statusText) {
     if (statusText == "active") return "Downloading";
     if (statusText == "waiting") return "Waiting";
@@ -193,13 +276,83 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
         std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
         return "Install failed\n" + name + "\n" + reason;
     }
-    char line[256];
-    snprintf(line, sizeof(line), "%s %d%% (%s / %s)", StatusLabel(job.statusText),
-             JobPercent(job), FormatBytes(job.done).c_str(), FormatBytes(job.total).c_str());
-    std::string out = name + "\n" + line;
-    if (job.statusText == "active" && job.speed > 0) {
-        out += "\n" + FormatBytes(job.speed) + "/s";
+    // Progress card: owner template (Dec 2026) adapted to the data
+    // Litch actually has. Fields that cannot be measured on PS4
+    // (CPU/RAM load, upload totals, web monitor) are omitted rather
+    // than faked; the Status System block only shows known values.
+    const char* verb = "Download";
+    if (job.statusText == "waiting") verb = "Antre";
+    if (job.statusText == "paused") verb = "Jeda";
+    if (job.statusText == "installing") verb = "Memasang";
+
+    const double pct =
+        job.total > 0 ? (double)job.done * 100.0 / (double)job.total : 0.0;
+    const double frac = job.total > 0 ? (double)job.done / (double)job.total : 0.0;
+
+    std::string out = name + "\n";
+    auto addLine = [&out](const std::string& line) { out += line + "\n"; };
+
+    out += "🙂 Pengguna  ";
+    if (!job.senderLabel.empty()) {
+        if (job.senderLabel[0] != '@' &&
+            job.senderLabel.find(' ') == std::string::npos) {
+            out += "@";
+        }
+        out += job.senderLabel + " ";
     }
+    out += "⏳Litch PS4\n";
+
+    char line[512];
+    if (job.total > 0) {
+        snprintf(line, sizeof(line), "💡 Status  %s.. (%.2f%%)", verb, pct);
+    } else {
+        snprintf(line, sizeof(line), "💡 Status  %s..", verb);
+    }
+    addLine(line);
+    addLine("⚡️ Proses  " + ProgressBar12(frac));
+
+    long long elapsed = 0;
+    if (job.nowEpoch > 0 && job.createdEpoch > 0 && job.nowEpoch >= job.createdEpoch) {
+        elapsed = job.nowEpoch - job.createdEpoch;
+    }
+    std::string etaText = "-";
+    if (job.speed > 0 && job.total > job.done) {
+        etaText = FormatCardDuration((job.total - job.done) / job.speed);
+    } else if (job.total > 0 && job.done >= job.total) {
+        etaText = FormatCardDuration(0);
+    }
+    addLine("☀️ Waktu / ETA  " + FormatCardDuration(elapsed) + " / " + etaText);
+    addLine("🌱 Progres  " + FormatCompactBytes(job.done) + " / " +
+            (job.total > 0 ? FormatCompactBytes(job.total) : std::string("--")));
+
+    const std::string host = HostFromUrl(job.originUrl);
+    if (!host.empty()) addLine("⬇️ Download dari  " + host);
+    addLine("⚡️ Kecepatan  " +
+            (job.speed > 0 ? FormatCompactBytes(job.speed) + "/s" : std::string("-")));
+    addLine("🪐 Engine  aria2 1.37.0");
+    std::string mode = "🎀 Mode  #Download";
+    std::string tag = HostTag(host);
+    if (!tag.empty()) mode += " #" + tag;
+    addLine(mode);
+
+    const bool hasSystem = job.freeDiskBytes >= 0 || job.aggregateSpeed >= 0 ||
+                           job.uptimeSeconds >= 0 || job.totalDownloadedBytes >= 0;
+    if (hasSystem) {
+        out += "\n🏠 Status System\n";
+        if (job.freeDiskBytes >= 0) {
+            addLine("🎀 Disk bebas  " + FormatCompactBytes(job.freeDiskBytes));
+        }
+        if (job.aggregateSpeed >= 0) {
+            addLine("⬇️ Download  " + FormatCompactBytes(job.aggregateSpeed) + "/s");
+        }
+        if (job.uptimeSeconds >= 0) {
+            addLine("☀️ Uptime  " + FormatCardDuration(job.uptimeSeconds));
+        }
+        if (job.totalDownloadedBytes >= 0) {
+            addLine("⬇️ Total download  " + FormatCompactBytes(job.totalDownloadedBytes));
+        }
+    }
+    if (!out.empty() && out.back() == '\n') out.pop_back();
     return out;
 }
 

@@ -24,6 +24,12 @@ bool ParseMessageFields(const cJSON* message, Update* update) {
     update->messageId = JsonNumber(message, "message_id");
     const cJSON* chat = cJSON_GetObjectItemCaseSensitive(message, "chat");
     if (chat && cJSON_IsObject(chat)) update->chatId = JsonNumber(chat, "id");
+    const cJSON* from = cJSON_GetObjectItemCaseSensitive(message, "from");
+    if (from && cJSON_IsObject(from)) {
+        std::string username = JsonString(from, "username");
+        update->senderUsername =
+            !username.empty() ? username : JsonString(from, "first_name");
+    }
     return true;
 }
 
@@ -77,6 +83,12 @@ bool ParseUpdatesJson(const std::string& json, std::vector<Update>* out) {
         const cJSON* callback = cJSON_GetObjectItemCaseSensitive(item, "callback_query");
         if (callback && cJSON_IsObject(callback)) {
             update.isCallback = true;
+            const cJSON* from = cJSON_GetObjectItemCaseSensitive(callback, "from");
+            if (from && cJSON_IsObject(from) && update.senderUsername.empty()) {
+                std::string username = JsonString(from, "username");
+                update.senderUsername =
+                    !username.empty() ? username : JsonString(from, "first_name");
+            }
             update.callbackId = JsonString(callback, "id");
             update.callbackData = JsonString(callback, "data");
             const cJSON* cbMessage = cJSON_GetObjectItemCaseSensitive(callback, "message");

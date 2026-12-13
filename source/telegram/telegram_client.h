@@ -19,6 +19,7 @@ struct Update {
     long long messageId = 0;
     std::string text;            // message text (empty for callbacks)
     bool isCallback = false;
+    std::string senderUsername;  // message/callback sender (@username or first name)
     std::string callbackId;      // callback_query id (answer target)
     std::string callbackData;    // e.g. "pause:<jobId>"
     long long callbackMessageId = 0;

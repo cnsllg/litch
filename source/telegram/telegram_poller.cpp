@@ -12,6 +12,7 @@
 #include "download/download_manager.h"
 #include "download/http_fetcher.h"
 #include "platform/util_fs.h"
+#include "storage/paths.h"
 #include "telegram/commands.h"
 #include "telegram/telegram_client.h"
 
@@ -102,6 +103,7 @@ bool TelegramPoller::Start(const app::Settings& settings, const std::string& caC
         if (allowedChatId_.load() == 0) EnsurePairCodeLocked(NowEpoch());
     }
     offset_ = LoadOffset();
+    startedEpoch_ = NowEpoch();
     stop_.store(false);
     running_.store(true);
     thread_ = std::thread([this]() { Loop(); });
@@ -243,7 +245,24 @@ void TelegramPoller::Reply(long long chatId, const std::string& text) {
 
 std::vector<TelegramJobInfo> TelegramPoller::CurrentJobs() {
     if (!downloads_) return {};
-    return ToInfos(downloads_->Jobs());
+    std::vector<TelegramJobInfo> jobs = ToInfos(downloads_->Jobs());
+    // Progress-card system context, identical for every job snapshot.
+    const long long now = NowEpoch();
+    long long totalDownloaded = 0;
+    long long aggregateSpeed = 0;
+    for (const auto& j : jobs) {
+        if (j.done > 0) totalDownloaded += j.done;
+        if (j.speed > 0) aggregateSpeed += j.speed;
+    }
+    const long long freeBytes = util::FreeSpaceBytes(paths::DataRoot());
+    for (auto& j : jobs) {
+        j.nowEpoch = now;
+        j.freeDiskBytes = freeBytes;
+        j.totalDownloadedBytes = totalDownloaded;
+        j.aggregateSpeed = aggregateSpeed;
+        j.uptimeSeconds = startedEpoch_ > 0 ? now - startedEpoch_ : -1;
+    }
+    return jobs;
 }
 
 void TelegramPoller::Loop() {
@@ -445,6 +464,7 @@ void TelegramPoller::HandleMessage(const Update& update) {
                 bool added = downloads_->AddUrl(url);
                 PendingCard pending;
                 pending.url = url;
+                pending.senderUsername = update.senderUsername;
                 pending.chatId = chatId;
                 pending.queuedEpoch = NowEpoch();
                 pending.errorSnapshot = downloads_->LastError();
@@ -558,7 +578,8 @@ void TelegramPoller::TickProgress() {
             continue;
         }
         it->lastTryEpoch = now;
-        const TelegramJobInfo jobCopy = *found;
+        TelegramJobInfo jobCopy = *found;
+        jobCopy.senderLabel = it->senderUsername;
         // With auto-install on, "complete" is only an intermediate state:
         // the installing/installed transition carries the final word.
         const bool finalState = IsTerminalStatus(jobCopy.statusText) &&
@@ -599,6 +620,7 @@ void TelegramPoller::TickProgress() {
             tracked.messageId = messageId;
             tracked.originUrl = jobCopy.originUrl;
             tracked.filename = jobCopy.filename;
+            tracked.senderUsername = it->senderUsername;
             tracked.lastStatus = jobCopy.statusText;
             tracked.lastPercent = JobPercent(jobCopy);
             tracked.lastEditEpoch = now;
@@ -622,12 +644,14 @@ void TelegramPoller::TickProgress() {
         }
         const TelegramJobInfo& job = *foundIt->second;
         if (!job.filename.empty()) tracked.filename = job.filename;
+        TelegramJobInfo cardJob = job;
+        cardJob.senderLabel = tracked.senderUsername;
 
         if (IsTerminalStatus(job.statusText) &&
             !(job.statusText == "complete" && settings_.auto_install)) {
             ApiResult raw;
-            client_->EditMessageText(tracked.chatId, tracked.messageId, FormatJobCard(job), "",
-                                     &raw);
+            client_->EditMessageText(tracked.chatId, tracked.messageId, FormatJobCard(cardJob),
+                                     "", &raw);
             Reply(tracked.chatId, FormatFinalMessage(job));
             it = tracked_.erase(it);
             continue;
@@ -641,7 +665,7 @@ void TelegramPoller::TickProgress() {
         if (statusChanged || (due && (pctChanged || stale))) {
             ApiResult raw;
             bool ok = client_->EditMessageText(
-                tracked.chatId, tracked.messageId, FormatJobCard(job),
+                tracked.chatId, tracked.messageId, FormatJobCard(cardJob),
                 BuildJobKeyboardJson(job.id, job.statusText), &raw);
             if (ok || raw.errorCode == 429) {
                 tracked.lastEditEpoch = now;
