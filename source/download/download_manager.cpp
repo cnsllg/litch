@@ -146,7 +146,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             // mid-install, restore re-checks the file on disk and the
             // user can re-trigger the install from the verified file.
             return r.status == "waiting" || r.status == "active" || r.status == "paused" ||
-                   r.status == "installing" ||
+                   r.status == "installing" || r.status == "waiting_install" ||
                    (r.status == "error" && r.attempts < kMaxAttempts);
         };
         std::vector<size_t> selected;
@@ -218,6 +218,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                     ResolveIconSource(v.titleId, recDir + "/" + rec.filename, rec.filename);
             }
             views_.push_back(v);
+            AddJobEventLocked(rec.id, "restored from previous session (" + rec.status + ")");
 
             if (rec.status == "install_failed") {
                 // The user may have finished the install manually from
@@ -313,6 +314,29 @@ void DownloadManager::Stop() {
             worker_.join();
         }
     }
+}
+
+void DownloadManager::AddJobEventLocked(const std::string& jobId, const std::string& text) {
+    char stamp[32];
+    time_t now = time(nullptr);
+    struct tm tmv;
+    stamp[0] = '\0';
+    if (localtime_r(&now, &tmv)) {
+        strftime(stamp, sizeof(stamp), "%H:%M:%S", &tmv);
+    }
+    std::string line = std::string(stamp) + "  " +
+                       (text.size() > 110 ? text.substr(0, 110) : text);
+    for (auto& v : views_) {
+        if (v.id != jobId) continue;
+        v.logLines.push_back(line);
+        while (v.logLines.size() > 16) v.logLines.erase(v.logLines.begin());
+        return;
+    }
+}
+
+void DownloadManager::AddJobEvent(const std::string& jobId, const std::string& text) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    AddJobEventLocked(jobId, text);
 }
 
 std::string DownloadManager::NewJobId() {
@@ -529,6 +553,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     v.total = item.size;
                     v.createdEpoch = (long long)time(nullptr);
                     views_.push_back(v);
+                    AddJobEventLocked(jobId, "queued");
                     if (db_) {
                         db_->Add(rec);
                         db_->Save();
@@ -540,6 +565,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 if (freeBytes >= 0 && freeBytes < item.size) {
                     std::lock_guard<std::mutex> lock(mutex_);
                     lastError_ = "not enough free space for " + filename;
+                    AddJobEventLocked(jobId, "not enough free space");
                     for (auto& v : views_) {
                         if (v.id == jobId) {
                             v.statusText = "error";
@@ -558,6 +584,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 item.maxConnections != 0 ? item.maxConnections : r.maxConnections;
             util::EnsureDir(downloadDir_ + "/" + subdir);
             engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections, subdir);
+            AddJobEvent(jobId, "download queued");
             ++added;
         }
         log.Info("resolve folder: %s -> %d job(s) queued",
@@ -569,6 +596,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         std::lock_guard<std::mutex> lock(mutex_);
         lastError_ = r.message;
         if (!task.jobId.empty()) {
+            AddJobEventLocked(task.jobId, "resolve failed: " + r.message);
             for (auto& v : views_) {
                 if (v.id == task.jobId) {
                     v.statusText = "error";
@@ -605,6 +633,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         v.total = r.size;
         v.createdEpoch = (long long)time(nullptr);
         views_.push_back(v);
+        AddJobEventLocked(jobId, "queued");
         if (db_) {
             db_->Add(rec);
             db_->Save();
@@ -639,6 +668,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         if (freeBytes >= 0 && freeBytes < r.size) {
             std::lock_guard<std::mutex> lock(mutex_);
             lastError_ = "not enough free space for " + filename;
+            AddJobEventLocked(jobId, "not enough free space");
             for (auto& v : views_) {
                 if (v.id == jobId) {
                     v.statusText = "error";
@@ -657,6 +687,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
              (long long)r.size);
     if (!task.subdir.empty()) util::EnsureDir(downloadDir_ + "/" + task.subdir);
     engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections, task.subdir);
+    AddJobEvent(jobId, "download queued");
 }
 
 std::vector<JobView> DownloadManager::Jobs() {
@@ -694,6 +725,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     dbStatus = "complete";
                     v.statusText = "complete";
                     v.errorText.clear();
+                    AddJobEventLocked(v.id, "download complete, verified");
                     installer::PkgInfo pkgInfo;
                     if (installer::ParsePkgHeader(path, &pkgInfo, nullptr)) {
                         v.contentId = pkgInfo.contentId;
@@ -707,6 +739,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     dbStatus = "failed_verify";
                     v.statusText = "failed_verify";
                     v.errorText = verr;
+                    AddJobEventLocked(v.id, "verification failed: " + verr);
                     lastError_ = verr + " (" + v.filename + ")";
                     app::GetLogger().Warn("verification of %s failed: %s", v.filename.c_str(),
                                           verr.c_str());
@@ -732,9 +765,11 @@ std::vector<JobView> DownloadManager::Jobs() {
                         "re-resolve scheduled for %s (error %d attempt %d/%d)", v.filename.c_str(),
                         s.error, attempts, kMaxAttempts);
                     Enqueue({v.id, v.originUrl, v.filename, v.subdir});
+                    AddJobEventLocked(v.id, "download failed, re-resolving: " + v.errorText);
                 } else {
                     v.statusText = "error";
                     lastError_ = v.errorText + " (" + v.filename + ")";
+                    AddJobEventLocked(v.id, "download failed: " + v.errorText);
                 }
             } else {
                 v.statusText = dbStatus;
@@ -744,9 +779,12 @@ std::vector<JobView> DownloadManager::Jobs() {
                 std::string instPath =
                     !s.path.empty() ? s.path : downloadDir_ + "/" + v.filename;
                 if (EnqueueInstallLocked(v.id, instPath)) {
-                    v.statusText = "installing";
+                    // Queued, not yet running: "installing" is set by
+                    // the install worker when it picks the task up.
+                    v.statusText = "waiting_install";
                     v.errorText.clear();
-                    if (db_ && db_->UpdateStatus(v.id, "installing")) db_->Save();
+                    if (db_ && db_->UpdateStatus(v.id, "waiting_install")) db_->Save();
+                    AddJobEventLocked(v.id, "install queued");
                     app::GetLogger().Info("install queued for %s", v.filename.c_str());
                 }
             }
@@ -770,6 +808,7 @@ bool DownloadManager::PauseJob(const std::string& jobId) {
     uint64_t gid = 0;
     if (!FindGid(jobId, &gid)) return false;
     engine_.PauseJob(gid);
+    AddJobEvent(jobId, "paused");
     return true;
 }
 
@@ -777,6 +816,7 @@ bool DownloadManager::ResumeJob(const std::string& jobId) {
     uint64_t gid = 0;
     if (!FindGid(jobId, &gid)) return false;
     engine_.ResumeJob(gid);
+    AddJobEvent(jobId, "resumed");
     return true;
 }
 
@@ -838,9 +878,10 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
                             : downloadDir_ + (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
                                   v.filename;
         if (!EnqueueInstallLocked(jobId, path)) return false;
-        v.statusText = "installing";
+        v.statusText = "waiting_install";
         v.errorText.clear();
-        if (db_ && db_->UpdateStatus(jobId, "installing")) db_->Save();
+        if (db_ && db_->UpdateStatus(jobId, "waiting_install")) db_->Save();
+        AddJobEventLocked(jobId, "install queued");
         app::GetLogger().Info("install requested for %s", v.filename.c_str());
         return true;
     }
@@ -861,6 +902,16 @@ void DownloadManager::InstallLoop() {
             installQueue_.pop_front();
             installBusy_.store(true);
             installRunningId_ = task.jobId;
+        }
+        {
+            // The install genuinely starts now (single worker thread):
+            // flip waiting_install -> installing for this job only.
+            std::lock_guard<std::mutex> lock(mutex_);
+            for (auto& v : views_) {
+                if (v.id == task.jobId) v.statusText = "installing";
+            }
+            if (db_ && db_->UpdateStatus(task.jobId, "installing")) db_->Save();
+            AddJobEventLocked(task.jobId, "install started");
         }
 
         installer::InstallOutcome outcome = installer::InstallPkgFile(task.path);
@@ -948,14 +999,19 @@ void DownloadManager::InstallLoop() {
                     }
                 }
             }
+            AddJobEventLocked(task.jobId,
+                              ok ? "installed"
+                                 : "install failed rc=" + Hex32(outcome.installRc));
             if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();
             if (!ok) lastError_ = errorText;
         }
         if (ok && settings_.delete_pkg_after_install) {
             if (remove(task.path.c_str()) == 0) {
                 log.Info("install: deleted pkg after install: %s", task.path.c_str());
+                AddJobEvent(task.jobId, "pkg deleted after install");
             } else {
                 log.Warn("install: could not delete pkg after install: %s", task.path.c_str());
+                AddJobEvent(task.jobId, "could not delete pkg after install");
             }
         }
         {

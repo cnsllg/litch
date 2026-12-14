@@ -30,7 +30,7 @@ struct JobView {
     std::string id;
     std::string originUrl;
     std::string filename;
-    std::string statusText;  // waiting|active|paused|complete|installing|installed|install_failed|error|failed_verify|cancelled
+    std::string statusText;  // waiting|active|paused|complete|waiting_install|installing|installed|install_failed|error|failed_verify|cancelled
     std::string errorText;   // human-readable reason when statusText is error-ish
     uint64_t gid = 0;
     bool gidKnown = false;
@@ -46,6 +46,9 @@ struct JobView {
     std::string contentId;       // parsed PKG header (complete/installed jobs)
     std::string titleId;         // parsed PKG header title segment
     std::string iconSourcePath;  // file to extract the pkg icon from (png or pkg)
+    // Per-job event log for the Queue detail panel: newest last,
+    // "HH:MM:SS  text", capped (oldest dropped). Session-only.
+    std::vector<std::string> logLines;
 };
 
 class DownloadManager {
@@ -91,6 +94,10 @@ private:
 
     void WorkerLoop();
     void ProcessTask(const ResolveTask& task);
+    // Append a timestamped line to a job's event log. The Locked
+    // variant requires mutex_ held; the other takes it.
+    void AddJobEvent(const std::string& jobId, const std::string& text);
+    void AddJobEventLocked(const std::string& jobId, const std::string& text);
     void Enqueue(ResolveTask task);
     bool FindGid(const std::string& jobId, uint64_t* gidOut);
     std::string NewJobId();

@@ -308,7 +308,7 @@ int main() {
         std::string cardText = FormatJobCard(card);
         CHECK(cardText.find("a.pkg") == 0);
         CHECK(cardText.find("@dicky") != std::string::npos);
-        CHECK(cardText.find("Download.. (50.00%)") != std::string::npos);
+        CHECK(cardText.find("Downloading.. (50.00%)") != std::string::npos);
         CHECK(cardText.find("7m 13s / 1s") != std::string::npos);
         CHECK(cardText.find("50B / 100B") != std::string::npos);
         CHECK(cardText.find("mediafire.com") != std::string::npos);
@@ -316,12 +316,23 @@ int main() {
         CHECK(cardText.find("aria2 1.37.0") != std::string::npos);
         CHECK(cardText.find("Status System") != std::string::npos);
         CHECK(cardText.find("266.87GB") != std::string::npos);
-        CHECK(cardText.find("1 hari 1 jam 1m 1s") != std::string::npos);
+        CHECK(cardText.find("1d 1h 1m 1s") != std::string::npos);
         CHECK(cardText.find("98.26GB") != std::string::npos);
         // No context -> system block omitted, bar still present.
         std::string bare = FormatJobCard(job);
         CHECK(bare.find("Status System") == std::string::npos);
-        CHECK(bare.find("Proses") != std::string::npos);
+        CHECK(bare.find("Progress") != std::string::npos);
+
+        // waiting_install: queued behind the single install worker.
+        TelegramJobInfo queued = job;
+        queued.statusText = "waiting_install";
+        CHECK(FormatJobCard(queued).find("Waiting for install..") != std::string::npos);
+        std::string kbQueued = BuildJobKeyboardJson(queued.id, "waiting_install");
+        CHECK(kbQueued.find("status:job-100-1") != std::string::npos);
+        CHECK(kbQueued.find("pause:") == std::string::npos);
+        CHECK(kbQueued.find("cancel:") == std::string::npos);
+        std::string kbInstalling = BuildJobKeyboardJson(job.id, "installing");
+        CHECK(kbInstalling.find("pause:") == std::string::npos);
         CHECK(FormatStatusList(jobs).find("1. a.pkg") != std::string::npos);
         CHECK(FormatStatusList({}).find("No jobs") != std::string::npos);
     }

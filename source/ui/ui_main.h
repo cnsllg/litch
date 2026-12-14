@@ -28,6 +28,7 @@ struct UiJob {
     std::string contentId;
     std::string titleId;
     std::string iconSourcePath;
+    std::vector<std::string> logLines;  // per-job event log (detail panel)
 };
 
 struct UiModel {

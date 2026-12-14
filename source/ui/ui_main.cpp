@@ -147,7 +147,7 @@ Color StatusColor(const std::string& status) {
     if (status == "complete" || status == "installed") return kAccent;
     if (status == "error" || status == "failed_verify" || status == "install_failed") return kBad;
     if (status == "paused") return kWarn;
-    if (status == "waiting" || status == "installing") return kInfo;
+    if (status == "waiting" || status == "installing" || status == "waiting_install") return kInfo;
     return kAccent;  // active
 }
 
@@ -268,6 +268,7 @@ void Ui::Draw(const UiModel& model) {
             if (j.statusText == "paused") return "Paused";
             if (j.statusText == "complete") return "Complete";
             if (j.statusText == "installing") return "Installing";
+            if (j.statusText == "waiting_install") return "Waiting for install";
             if (j.statusText == "installed") return "Installed";
             if (j.statusText == "install_failed") return "Install failed";
             if (j.statusText == "error" || j.statusText == "failed_verify") return "Failed";
@@ -284,7 +285,8 @@ void Ui::Draw(const UiModel& model) {
         };
         auto isPkgIcon = [](const UiJob& j) {
             return j.statusText == "complete" || j.statusText == "installed" ||
-                   j.statusText == "install_failed";
+                   j.statusText == "install_failed" || j.statusText == "installing" ||
+                   j.statusText == "waiting_install";
         };
         auto drawIconTile = [&](int ix, int iy, int sz, const UiJob& j) {
             const bool pkg = isPkgIcon(j);
@@ -428,8 +430,9 @@ void Ui::Draw(const UiModel& model) {
                     TruncateToWidth(renderer_, meta[mi].value, 24, (int)dw - 220);
                 int vw = renderer_.TextWidth(value, 24);
                 renderer_.DrawText(dx + dw - vw, my, 24, meta[mi].dim ? kDim : kText, value);
-                my += 48;
+                my += 40;
             }
+            int afterMetaY = my;
             if (!j.errorText.empty()) {
                 std::vector<std::string> errLines =
                     WrapLines(renderer_, j.errorText, 23, dw, 3);
@@ -437,6 +440,34 @@ void Ui::Draw(const UiModel& model) {
                 for (const auto& line : errLines) {
                     renderer_.DrawText(dx, ey, 23, kBad, line);
                     ey += 32;
+                }
+                afterMetaY = ey;
+            }
+            {
+                // Per-job event log: newest lines at the panel bottom,
+                // count adapted to the space left below the metadata.
+                const int logY = afterMetaY + 18;
+                const int bottomLimit = panelY + panelH - 14;
+                int maxLines = (bottomLimit - (logY + 30)) / 26;
+                if (maxLines > 6) maxLines = 6;
+                if (maxLines > 0) {
+                    renderer_.FillRect(dx, logY - 10, dw, 1, kDivider);
+                    renderer_.DrawText(dx, logY, 20, kDim, "LOG");
+                    if (j.logLines.empty()) {
+                        renderer_.DrawText(dx, logY + 30, 20, kDim, "No log yet.");
+                    } else {
+                        int shown = maxLines < (int)j.logLines.size()
+                                        ? maxLines
+                                        : (int)j.logLines.size();
+                        int ly = logY + 30;
+                        for (int li = (int)j.logLines.size() - shown;
+                             li < (int)j.logLines.size(); ++li) {
+                            std::string text = TruncateToWidth(
+                                renderer_, j.logLines[(size_t)li], 20, dw);
+                            renderer_.DrawText(dx, ly, 20, kDim, text);
+                            ly += 26;
+                        }
+                    }
                 }
             }
         }

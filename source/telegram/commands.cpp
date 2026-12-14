@@ -85,7 +85,7 @@ std::string FormatCompactBytes(long long bytes) {
     return buf;
 }
 
-// "6s" / "7m 13s" / "1 hari 4m 57s" (owner card template wording).
+// "6s" / "7m 13s" / "1d 4m 57s" (owner card template, in English).
 std::string FormatCardDuration(long long secs) {
     if (secs < 0) secs = 0;
     char buf[64];
@@ -94,11 +94,11 @@ std::string FormatCardDuration(long long secs) {
     long long m = (secs % 3600) / 60;
     long long s = secs % 60;
     if (d > 0 && h > 0) {
-        snprintf(buf, sizeof(buf), "%lld hari %lld jam %lldm %llds", d, h, m, s);
+        snprintf(buf, sizeof(buf), "%lldd %lldh %lldm %llds", d, h, m, s);
     } else if (d > 0) {
-        snprintf(buf, sizeof(buf), "%lld hari %lldm %llds", d, m, s);
+        snprintf(buf, sizeof(buf), "%lldd %lldm %llds", d, m, s);
     } else if (h > 0) {
-        snprintf(buf, sizeof(buf), "%lld jam %lldm %llds", h, m, s);
+        snprintf(buf, sizeof(buf), "%lldh %lldm %llds", h, m, s);
     } else if (m > 0) {
         snprintf(buf, sizeof(buf), "%lldm %llds", m, s);
     } else {
@@ -158,6 +158,7 @@ const char* StatusLabel(const std::string& statusText) {
     if (statusText == "paused") return "Paused";
     if (statusText == "complete") return "Complete";
     if (statusText == "installing") return "Installing";
+    if (statusText == "waiting_install") return "Waiting for install";
     if (statusText == "installed") return "Installed";
     if (statusText == "install_failed") return "Install failed";
     if (statusText == "cancelled") return "Cancelled";
@@ -242,13 +243,19 @@ std::string BuildJobKeyboardJson(const std::string& jobId, const std::string& st
     cJSON* root = cJSON_CreateObject();
     cJSON* keyboard = cJSON_CreateArray();
     cJSON* row = cJSON_CreateArray();
-    if (statusText == "paused") {
-        AddButton(row, "Resume", "resume:" + jobId);
+    if (statusText == "installing" || statusText == "waiting_install") {
+        // Install already queued/running: pause/cancel would race the
+        // install worker, so only refresh makes sense here.
+        AddButton(row, "Status", "status:" + jobId);
     } else {
-        AddButton(row, "Pause", "pause:" + jobId);
+        if (statusText == "paused") {
+            AddButton(row, "Resume", "resume:" + jobId);
+        } else {
+            AddButton(row, "Pause", "pause:" + jobId);
+        }
+        AddButton(row, "Cancel", "cancel:" + jobId);
+        AddButton(row, "Status", "status:" + jobId);
     }
-    AddButton(row, "Cancel", "cancel:" + jobId);
-    AddButton(row, "Status", "status:" + jobId);
     cJSON_AddItemToArray(keyboard, row);
     cJSON_AddItemToObject(root, "inline_keyboard", keyboard);
     return PrintJson(root);
@@ -276,14 +283,12 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
         std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
         return "Install failed\n" + name + "\n" + reason;
     }
-    // Progress card: owner template (Dec 2026) adapted to the data
-    // Litch actually has. Fields that cannot be measured on PS4
-    // (CPU/RAM load, upload totals, web monitor) are omitted rather
-    // than faked; the Status System block only shows known values.
-    const char* verb = "Download";
-    if (job.statusText == "waiting") verb = "Antre";
-    if (job.statusText == "paused") verb = "Jeda";
-    if (job.statusText == "installing") verb = "Memasang";
+    // Progress card: owner template (Dec 2026) written in English per
+    // repo language policy and adapted to the data Litch actually
+    // has. Fields that cannot be measured on PS4 (CPU/RAM load, upload
+    // totals, web monitor) are omitted rather than faked; the Status
+    // System block only shows known values.
+    const char* verb = StatusLabel(job.statusText);
 
     const double pct =
         job.total > 0 ? (double)job.done * 100.0 / (double)job.total : 0.0;
@@ -292,7 +297,7 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     std::string out = name + "\n";
     auto addLine = [&out](const std::string& line) { out += line + "\n"; };
 
-    out += "🙂 Pengguna  ";
+    out += "🙂 User  ";
     if (!job.senderLabel.empty()) {
         if (job.senderLabel[0] != '@' &&
             job.senderLabel.find(' ') == std::string::npos) {
@@ -309,7 +314,7 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
         snprintf(line, sizeof(line), "💡 Status  %s..", verb);
     }
     addLine(line);
-    addLine("⚡️ Proses  " + ProgressBar12(frac));
+    addLine("⚡️ Progress  " + ProgressBar12(frac));
 
     long long elapsed = 0;
     if (job.nowEpoch > 0 && job.createdEpoch > 0 && job.nowEpoch >= job.createdEpoch) {
@@ -321,13 +326,13 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     } else if (job.total > 0 && job.done >= job.total) {
         etaText = FormatCardDuration(0);
     }
-    addLine("☀️ Waktu / ETA  " + FormatCardDuration(elapsed) + " / " + etaText);
-    addLine("🌱 Progres  " + FormatCompactBytes(job.done) + " / " +
+    addLine("☀️ Time / ETA  " + FormatCardDuration(elapsed) + " / " + etaText);
+    addLine("🌱 Downloaded  " + FormatCompactBytes(job.done) + " / " +
             (job.total > 0 ? FormatCompactBytes(job.total) : std::string("--")));
 
     const std::string host = HostFromUrl(job.originUrl);
-    if (!host.empty()) addLine("⬇️ Download dari  " + host);
-    addLine("⚡️ Kecepatan  " +
+    if (!host.empty()) addLine("⬇️ Download from  " + host);
+    addLine("⚡️ Speed  " +
             (job.speed > 0 ? FormatCompactBytes(job.speed) + "/s" : std::string("-")));
     addLine("🪐 Engine  aria2 1.37.0");
     std::string mode = "🎀 Mode  #Download";
@@ -340,7 +345,7 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     if (hasSystem) {
         out += "\n🏠 Status System\n";
         if (job.freeDiskBytes >= 0) {
-            addLine("🎀 Disk bebas  " + FormatCompactBytes(job.freeDiskBytes));
+            addLine("🎀 Free disk  " + FormatCompactBytes(job.freeDiskBytes));
         }
         if (job.aggregateSpeed >= 0) {
             addLine("⬇️ Download  " + FormatCompactBytes(job.aggregateSpeed) + "/s");
