@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/settings.h"
+#include "ui/job_menu.h"
 
 namespace litch::platform {
 class Pad;
@@ -51,10 +52,12 @@ struct UiModel {
 
 struct UiActions {
     bool exit = false;
-    bool addDebugUrl = false;
-    bool toggleSelected = false;
-    bool cancelSelected = false;
-    int selectedIndex = -1;
+    // Queue action menu (Triangle): set when the user confirms an
+    // item; menuJobId is the job the menu was opened for (empty for
+    // the global AddDebugUrl action).
+    bool menuChosen = false;
+    JobAction menuAction = JobAction::Pause;
+    std::string menuJobId;
     // Settings tab (Phase 8): Left/Right adjust (-1/+1), Cross activates
     // the selected field (see Ui::SelectedSettingsField).
     int settingsAdjust = 0;
@@ -86,10 +89,21 @@ public:
     int SelectedSettingsField() const { return settingsField_; }
 
 private:
+    // Menu items for the currently open action menu, built from the
+    // last drawn frame's snapshot (HandleInput runs before Jobs()).
+    std::vector<JobMenuItem> CurrentMenuItems() const;
+
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Log
     int selected_ = 0; // index of the selected job in Queue
     int settingsField_ = 0;  // SettingsField index on the Settings tab
+
+    // Queue action menu state (opened with Triangle).
+    bool menuOpen_ = false;
+    int menuIndex_ = 0;  // index into CurrentMenuItems()
+    std::string menuJobId_;
+    std::vector<UiJob> lastJobs_;  // snapshot from the last Draw()
+    bool lastHasDebugUrl_ = false;
 };
 
 }  // namespace litch::ui

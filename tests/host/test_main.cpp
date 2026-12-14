@@ -17,6 +17,7 @@
 #include "storage/paths.h"
 #include "telegram/commands.h"
 #include "telegram/telegram_client.h"
+#include "ui/job_menu.h"
 
 namespace {
 
@@ -333,6 +334,35 @@ int main() {
         CHECK(kbQueued.find("cancel:") == std::string::npos);
         std::string kbInstalling = BuildJobKeyboardJson(job.id, "installing");
         CHECK(kbInstalling.find("pause:") == std::string::npos);
+
+        // Queue Triangle action menu: items per job status.
+        {
+            using litch::ui::BuildJobMenuItems;
+            using litch::ui::JobAction;
+            auto labels = [](const std::string& st, bool dbg) {
+                std::string out;
+                for (const auto& it : BuildJobMenuItems(st, dbg)) {
+                    if (!out.empty()) out += ",";
+                    out += it.label;
+                    if (!it.enabled) out += "(off)";
+                }
+                return out;
+            };
+            CHECK(labels("active", true) == "Pause,Delete,Add from Debug URL");
+            CHECK(labels("waiting", true) == "Pause,Delete,Add from Debug URL");
+            CHECK(labels("paused", true) == "Resume,Delete,Add from Debug URL");
+            CHECK(labels("complete", true) == "Install,Delete,Add from Debug URL");
+            CHECK(labels("installed", true) == "Reinstall,Delete,Add from Debug URL");
+            CHECK(labels("install_failed", true) == "Install,Delete,Add from Debug URL");
+            CHECK(labels("waiting_install", true) == "Delete,Add from Debug URL");
+            CHECK(labels("installing", true) == "Add from Debug URL");
+            CHECK(labels("error", true) == "Retry,Delete,Add from Debug URL");
+            CHECK(labels("failed_verify", true) == "Retry,Delete,Add from Debug URL");
+            CHECK(labels("none", true) == "Add from Debug URL");
+            CHECK(labels("active", false) == "Pause,Delete,Add from Debug URL(off)");
+            CHECK(BuildJobMenuItems("paused", true)[0].action == JobAction::Resume);
+            CHECK(BuildJobMenuItems("error", true)[0].action == JobAction::Retry);
+        }
         CHECK(FormatStatusList(jobs).find("1. a.pkg") != std::string::npos);
         CHECK(FormatStatusList({}).find("No jobs") != std::string::npos);
     }

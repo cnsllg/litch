@@ -153,8 +153,69 @@ Color StatusColor(const std::string& status) {
 
 }  // namespace
 
+std::vector<JobMenuItem> Ui::CurrentMenuItems() const {
+    std::string status = "none";
+    for (const auto& j : lastJobs_) {
+        if (j.id == menuJobId_) {
+            status = j.statusText;
+            break;
+        }
+    }
+    return BuildJobMenuItems(status, lastHasDebugUrl_);
+}
+
+namespace {
+// Index of the first enabled item, or 0 when none is enabled.
+int FirstEnabledMenuIndex(const std::vector<JobMenuItem>& items) {
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (items[i].enabled) return (int)i;
+    }
+    return 0;
+}
+}  // namespace
+
 UiActions Ui::HandleInput(const platform::Pad& pad) {
     UiActions a;
+    if (menuOpen_) {
+        // Modal: only menu navigation works while the menu is open.
+        const std::vector<JobMenuItem> items = CurrentMenuItems();
+        auto moveSelection = [&items, this](int dir) {
+            std::vector<int> enabled;
+            for (size_t i = 0; i < items.size(); ++i) {
+                if (items[i].enabled) enabled.push_back((int)i);
+            }
+            if (enabled.empty()) return;
+            int pos = 0;
+            for (size_t i = 0; i < enabled.size(); ++i) {
+                if (enabled[i] == menuIndex_) {
+                    pos = (int)i;
+                    break;
+                }
+                if (enabled[i] > menuIndex_) {
+                    pos = (int)i;
+                    break;
+                }
+                pos = (int)i;
+            }
+            int next = pos + dir;
+            if (next < 0) next = (int)enabled.size() - 1;
+            if (next >= (int)enabled.size()) next = 0;
+            menuIndex_ = enabled[(size_t)next];
+        };
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP)) moveSelection(-1);
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN)) moveSelection(1);
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            if (menuIndex_ >= 0 && menuIndex_ < (int)items.size() &&
+                items[(size_t)menuIndex_].enabled) {
+                a.menuChosen = true;
+                a.menuAction = items[(size_t)menuIndex_].action;
+                a.menuJobId = menuJobId_;
+            }
+            menuOpen_ = false;
+        }
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CIRCLE)) menuOpen_ = false;
+        return a;
+    }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) {
         tab_ = (tab_ + 2) % 3;
         app::GetLogger().Info("ui: tab -> %d", tab_);
@@ -172,15 +233,16 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_LEFT)) --selected_;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_RIGHT)) ++selected_;
         if (selected_ < 0) selected_ = 0;
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
-            a.toggleSelected = true;
-            a.selectedIndex = selected_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_TRIANGLE)) {
+            menuJobId_.clear();
+            if (!lastJobs_.empty()) {
+                int idx = selected_;
+                if (idx >= (int)lastJobs_.size()) idx = (int)lastJobs_.size() - 1;
+                if (idx >= 0) menuJobId_ = lastJobs_[(size_t)idx].id;
+            }
+            menuIndex_ = FirstEnabledMenuIndex(CurrentMenuItems());
+            menuOpen_ = true;
         }
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_SQUARE)) {
-            a.cancelSelected = true;
-            a.selectedIndex = selected_;
-        }
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_TRIANGLE)) a.addDebugUrl = true;
     } else if (tab_ == 1) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_UP) && settingsField_ > 0) --settingsField_;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN) && settingsField_ < kFieldCount - 1) {
@@ -223,6 +285,10 @@ void Ui::Draw(const UiModel& model) {
     const app::Settings* s = model.settings;
 
     if (tab_ == 0) {
+        // Snapshot for the Triangle menu: HandleInput runs before
+        // Jobs() each frame, so it reads menu state from here.
+        lastJobs_ = model.jobs;
+        lastHasDebugUrl_ = s && !s->debug_url.empty();
         // Split layout (mockup v2): queue icon grid (left) + selected
         // job overview with full metadata (right). No badges anywhere:
         // status is plain colored text.
@@ -311,7 +377,7 @@ void Ui::Draw(const UiModel& model) {
         if (model.jobs.empty()) {
             renderer_.DrawText(leftX + 24, panelY + 80, 28, kText, "No downloads yet.");
             renderer_.DrawText(leftX + 24, panelY + 122, 24, kDim,
-                               "Triangle: add from Debug URL (set in Settings)");
+                               "Triangle: actions / add from Debug URL (set in Settings)");
             renderer_.DrawText(rightX + 24, panelY + 80, 24, kDim,
                                "Select a download to see its details.");
         } else {
@@ -479,6 +545,52 @@ void Ui::Draw(const UiModel& model) {
             int fw = renderer_.TextWidth(freeText, 22);
             renderer_.DrawText(leftX + leftW - 24 - fw, panelY + panelH - 46, 22, kDim, freeText);
         }
+
+        if (menuOpen_) {
+            const UiJob* menuJob = nullptr;
+            for (const auto& j : model.jobs) {
+                if (j.id == menuJobId_) menuJob = &j;
+            }
+            if (menuJobId_.empty() || menuJob) {
+                const std::vector<JobMenuItem> items = BuildJobMenuItems(
+                    menuJob ? menuJob->statusText : "none", s && !s->debug_url.empty());
+                // Keep the highlight on an enabled item (the job status
+                // may have changed since the menu was opened).
+                bool highlightOk = menuIndex_ >= 0 && menuIndex_ < (int)items.size() &&
+                                   items[(size_t)menuIndex_].enabled;
+                if (!highlightOk) menuIndex_ = FirstEnabledMenuIndex(items);
+
+                renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
+                const int mw = 680;
+                const int rowH = 56;
+                const int mh = 104 + (int)items.size() * rowH + 28;
+                const int mx = (1920 - mw) / 2;
+                const int mtop = (1080 - mh) / 2;
+                renderer_.FillRoundedRect(mx, mtop, mw, mh, 20, Color{0x22, 0x30, 0x48});
+                std::string title = menuJob ? TruncateToWidth(renderer_, menuJob->filename, 26, mw - 56)
+                                            : std::string("Actions");
+                renderer_.DrawText(mx + 28, mtop + 24, 26, kText, title);
+                if (menuJob) {
+                    renderer_.DrawText(mx + 28, mtop + 58, 20, kDim, statusWord(*menuJob));
+                }
+                renderer_.FillRect(mx + 28, mtop + 92, mw - 56, 1, kDivider);
+                int iy = mtop + 104;
+                for (size_t i = 0; i < items.size(); ++i) {
+                    const bool sel = (int)i == menuIndex_;
+                    if (sel) {
+                        renderer_.FillRoundedRect(mx + 16, iy + 4, mw - 32, rowH - 8, 10,
+                                                  kSetRowSel);
+                        renderer_.FillRect(mx + 16, iy + 4, 5, rowH - 8, kAccent);
+                    }
+                    Color tc = items[i].enabled ? (sel ? kText : kTileText)
+                                                : Color{0x5C, 0x68, 0x78};
+                    renderer_.DrawText(mx + 48, iy + 16, 24, tc, items[i].label);
+                    iy += rowH;
+                }
+            } else {
+                menuOpen_ = false;  // job vanished while the menu was open
+            }
+        }
     } else if (tab_ == 1) {
         renderer_.DrawText(40, 130, 36, kText, "Settings");
         if (s) {
@@ -598,7 +710,8 @@ void Ui::Draw(const UiModel& model) {
     // Footer per tab
     renderer_.FillRect(0, 1010, 1920, 3, kDim);
     const char* footer = "L1/R1 tab | Options exit";
-    if (tab_ == 0) footer = "L1/R1 tab | X pause/resume/install | Square cancel | Triangle add | Options exit";
+    if (tab_ == 0) footer = "L1/R1 tab | Triangle actions | Options exit";
+    if (menuOpen_) footer = "Up/Down select | X confirm | Circle back";
     if (tab_ == 1) footer = "L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit";
     renderer_.DrawText(40, 1026, 24, kDim, footer);
 }

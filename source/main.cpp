@@ -302,32 +302,47 @@ int main() {
                     break;
             }
         }
-        if (actions.addDebugUrl) {
-            if (settings.debug_url.empty()) {
-                log.Warn("debug URL not set yet (Settings tab, press Cross)");
-            } else if (downloads.AddUrl(settings.debug_url)) {
-                log.Info("resolve started: %s", litch::util::RedactUrlPassword(settings.debug_url).c_str());
-            }
-        }
-        if (actions.toggleSelected && actions.selectedIndex >= 0 &&
-            actions.selectedIndex < (int)views.size()) {
-            const auto& v = views[actions.selectedIndex];
-            if (v.statusText == "complete" || v.statusText == "installed" ||
-                v.statusText == "install_failed") {
-                if (downloads.RequestInstall(v.id)) {
-                    log.Info("install requested: %s", v.filename.c_str());
+        if (actions.menuChosen) {
+            using litch::ui::JobAction;
+            const std::string jobId = actions.menuJobId;
+            std::string originUrl;
+            std::string filename;
+            for (const auto& v : views) {
+                if (v.id == jobId) {
+                    originUrl = v.originUrl;
+                    filename = v.filename;
+                    break;
                 }
-            } else if (v.statusText == "paused") {
-                downloads.ResumeJob(v.id);
-            } else {
-                downloads.PauseJob(v.id);
             }
-        }
-        if (actions.cancelSelected && actions.selectedIndex >= 0 &&
-            actions.selectedIndex < (int)views.size()) {
-            const std::string id = views[actions.selectedIndex].id;
-            downloads.CancelJob(id);
-            log.Info("job cancelled: %s", id.c_str());
+            switch (actions.menuAction) {
+                case JobAction::Pause:
+                    downloads.PauseJob(jobId);
+                    break;
+                case JobAction::Resume:
+                    downloads.ResumeJob(jobId);
+                    break;
+                case JobAction::Install:
+                    if (downloads.RequestInstall(jobId)) {
+                        log.Info("install requested: %s", filename.c_str());
+                    }
+                    break;
+                case JobAction::Delete:
+                    downloads.CancelJob(jobId);
+                    log.Info("job cancelled: %s", jobId.c_str());
+                    break;
+                case JobAction::Retry:
+                    // AddUrl re-resolves an errored job in place.
+                    if (!originUrl.empty()) downloads.AddUrl(originUrl);
+                    break;
+                case JobAction::AddDebugUrl:
+                    if (settings.debug_url.empty()) {
+                        log.Warn("debug URL not set yet (Settings tab, press Cross)");
+                    } else if (downloads.AddUrl(settings.debug_url)) {
+                        log.Info("resolve started: %s",
+                                 litch::util::RedactUrlPassword(settings.debug_url).c_str());
+                    }
+                    break;
+            }
         }
 
         litch::download::EngineSnapshot es = downloads.Snapshot();

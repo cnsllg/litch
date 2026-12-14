@@ -66,7 +66,7 @@ old one. Your configuration and job queue in `/data/Litch/` are kept.
      download.
    - **Delete pkg after install** — remove the downloaded file after a
      successful install.
-   - **Debug URL** — the manual test link used by the Triangle button
+   - **Debug URL** — the manual test link used by the Triangle menu
      on the Queue tab.
 4. Press **Save settings**. On the TV, a notice confirms the save. If
    the token changed, the Telegram connection restarts automatically.
@@ -86,7 +86,7 @@ Up/Down, press Cross to edit/toggle, Left/Right to adjust numbers.
 
 ## Adding downloads
 
-Send any of these to your paired chat (or use the Triangle button on
+Send any of these to your paired chat (or use the Triangle menu on
 the Queue tab for the Debug URL):
 
 - **Direct links** to a `.pkg` file — GitHub releases, signed CDN
@@ -123,7 +123,7 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 
 | Tab | Buttons |
 |---|---|
-| Queue | **Cross** pause/resume (on a completed job: install/reinstall), **Square** cancel, **Triangle** add Debug URL, **L1/R1** switch tab, **Options** exit |
+| Queue | **D-pad** move selection, **Triangle** open the job action menu (Up/Down select, **Cross** confirm, **Circle** back — items depend on job status: Pause/Resume, Install/Reinstall, Retry, Delete, Add from Debug URL), **L1/R1** switch tab, **Options** exit |
 | Settings | **Up/Down** select field, **Cross** edit/confirm/toggle, **Left/Right** adjust numbers, **Options** exit |
 | Log | **L1/R1** switch tab, **Options** exit |
 
@@ -168,7 +168,7 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 | `download.auto_install` | Settings | Install verified packages automatically. |
 | `download.delete_pkg_after_install` | Settings | Delete the `.pkg` after a successful install. |
 | `download.dir` | `config.json` only | Download directory (default `/data/Litch/downloads`). |
-| `debug.debug_url` | Settings (Debug URL row) | Manual test link for the Queue Triangle button. |
+| `debug.debug_url` | Settings (Debug URL row) | Manual test link for the Queue Triangle menu. |
 
 ## Files on the console
 

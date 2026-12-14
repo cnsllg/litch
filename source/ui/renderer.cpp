@@ -294,6 +294,29 @@ void Renderer::FillRect(int x, int y, int w, int h, Color c) {
     }
 }
 
+void Renderer::FillRectBlend(int x, int y, int w, int h, Color c, int alpha) {
+    if (w <= 0 || h <= 0) return;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 255) alpha = 255;
+    if (alpha == 0) return;
+    uint32_t* fb = static_cast<uint32_t*>(buffers_[active_]);
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w > kWidth ? kWidth : x + w;
+    int y1 = y + h > kHeight ? kHeight : y + h;
+    const int inv = 255 - alpha;
+    for (int row = y0; row < y1; ++row) {
+        uint32_t* line = fb + row * kWidth;
+        for (int col = x0; col < x1; ++col) {
+            uint32_t cur = line[col];
+            uint32_t r = (c.r * alpha + ((cur >> 16) & 0xFF) * inv) / 255;
+            uint32_t g = (c.g * alpha + ((cur >> 8) & 0xFF) * inv) / 255;
+            uint32_t b = (c.b * alpha + (cur & 0xFF) * inv) / 255;
+            line[col] = 0x80000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
 void Renderer::FillRoundedRect(int x, int y, int w, int h, int radius, Color c) {
     if (w <= 0 || h <= 0) return;
     if (radius <= 0) {

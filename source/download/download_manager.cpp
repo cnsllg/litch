@@ -838,6 +838,20 @@ bool DownloadManager::CancelJob(const std::string& jobId) {
             break;
         }
     }
+    {
+        // Also drop a queued (not yet running) install for this job,
+        // or the install worker would chase a deleted file later. An
+        // install already running is not interrupted.
+        std::lock_guard<std::mutex> ilock(installMutex_);
+        installQueued_.erase(jobId);
+        for (auto it = installQueue_.begin(); it != installQueue_.end();) {
+            if (it->jobId == jobId) {
+                it = installQueue_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     // Remove the record entirely instead of marking it cancelled: a
     // lingering terminal record shadows newer jobs for the same origin
     // URL at restore time (restore dedups by origin).

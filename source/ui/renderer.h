@@ -28,6 +28,8 @@ public:
     bool Init(const char* fontPath);
     void Clear(Color c);
     void FillRect(int x, int y, int w, int h, Color c);
+    // Alpha-blend rect over the current frame (modal dimming).
+    void FillRectBlend(int x, int y, int w, int h, Color c, int alpha);
     // Axis-aligned filled rounded rectangle (scanline corners).
     void FillRoundedRect(int x, int y, int w, int h, int radius, Color c);
     void DrawText(int x, int y, int pixelSize, Color fg, const std::string& text);
