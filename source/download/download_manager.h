@@ -78,6 +78,14 @@ public:
     // trigger from UI/Telegram; auto-install enqueues from Jobs()).
     // Runs on the install worker thread; never blocks the caller.
     bool RequestInstall(const std::string& jobId);
+    // Move a settled job's file to destDir (created if needed). Busy
+    // jobs (downloading/paused/installing/waiting_install) and missing
+    // files are rejected. The new location is persisted in job_db.
+    bool MoveJobFile(const std::string& jobId, const std::string& destDir,
+                     std::string* errorOut);
+    // Append a line to a job's event log from outside the manager
+    // (e.g. the UI move flow's pre-checks).
+    void LogJobEvent(const std::string& jobId, const std::string& text);
     // Live-apply the runtime-affecting settings (auto-install toggles).
     // Split/concurrency/download-dir stay startup-only (engine session).
     void UpdateRuntimeSettings(const app::Settings& settings);

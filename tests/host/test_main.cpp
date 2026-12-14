@@ -191,6 +191,14 @@ int main() {
     CHECK(dbIdentity.Jobs()[1].content_id == "EP0297-CUSA45390_00-0158818094014204");
     CHECK(dbIdentity.Jobs()[1].title_id == "CUSA45390");
 
+    // Moved file location persists across save/reload too.
+    CHECK(dbIdentity.SetMovedPath("job-2", "/data/pkg/b.pkg"));
+    CHECK(!dbIdentity.SetMovedPath("nope", "/data/pkg/x.pkg"));
+    CHECK(dbIdentity.Save());
+    litch::app::JobDb dbMoved;
+    CHECK(dbMoved.Load(dbPath));
+    CHECK(dbMoved.Jobs()[1].moved_path == "/data/pkg/b.pkg");
+
     // Remove: cancelled jobs delete their record instead of lingering as
     // a terminal entry that shadows newer jobs for the same origin URL.
     CHECK(db2.Remove("job-1"));
@@ -351,13 +359,16 @@ int main() {
             CHECK(labels("active", true) == "Pause,Delete,Add from Debug URL");
             CHECK(labels("waiting", true) == "Pause,Delete,Add from Debug URL");
             CHECK(labels("paused", true) == "Resume,Delete,Add from Debug URL");
-            CHECK(labels("complete", true) == "Install,Delete,Add from Debug URL");
-            CHECK(labels("installed", true) == "Reinstall,Delete,Add from Debug URL");
-            CHECK(labels("install_failed", true) == "Install,Delete,Add from Debug URL");
+            CHECK(labels("complete", true) == "Install,Move file...,Delete,Add from Debug URL");
+            CHECK(labels("installed", true) ==
+                  "Reinstall,Move file...,Delete,Add from Debug URL");
+            CHECK(labels("install_failed", true) ==
+                  "Install,Move file...,Delete,Add from Debug URL");
             CHECK(labels("waiting_install", true) == "Delete,Add from Debug URL");
             CHECK(labels("installing", true) == "Add from Debug URL");
             CHECK(labels("error", true) == "Retry,Delete,Add from Debug URL");
-            CHECK(labels("failed_verify", true) == "Retry,Delete,Add from Debug URL");
+            CHECK(labels("failed_verify", true) ==
+                  "Retry,Move file...,Delete,Add from Debug URL");
             CHECK(labels("none", true) == "Add from Debug URL");
             CHECK(labels("active", false) == "Pause,Delete,Add from Debug URL(off)");
             CHECK(BuildJobMenuItems("paused", true)[0].action == JobAction::Resume);

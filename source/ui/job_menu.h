@@ -12,6 +12,7 @@ enum class JobAction {
     Pause,
     Resume,
     Install,
+    MoveFile,
     Delete,
     Retry,
     AddDebugUrl,

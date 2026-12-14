@@ -307,10 +307,14 @@ int main() {
             const std::string jobId = actions.menuJobId;
             std::string originUrl;
             std::string filename;
+            std::string jobPath;
+            std::string jobSubdir;
             for (const auto& v : views) {
                 if (v.id == jobId) {
                     originUrl = v.originUrl;
                     filename = v.filename;
+                    jobPath = v.path;
+                    jobSubdir = v.subdir;
                     break;
                 }
             }
@@ -326,6 +330,38 @@ int main() {
                         log.Info("install requested: %s", filename.c_str());
                     }
                     break;
+                case JobAction::MoveFile: {
+                    const std::string baseDir =
+                        settings.download_dir.empty() ? litch::paths::DownloadsDir()
+                                                      : settings.download_dir;
+                    const std::string srcPath =
+                        !jobPath.empty()
+                            ? jobPath
+                            : baseDir + (jobSubdir.empty() ? "" : "/" + jobSubdir) + "/" +
+                                  filename;
+                    if (!litch::util::FileExists(srcPath)) {
+                        downloads.LogJobEvent(jobId, "move skipped: file not found");
+                        log.Warn("move skipped, file not found: %s", srcPath.c_str());
+                        break;
+                    }
+                    char buf[1024];
+                    strncpy(buf, "/data/pkg", sizeof(buf) - 1);
+                    buf[sizeof(buf) - 1] = '\0';
+                    if (litch::platform::ShowTextInput("Destination directory", buf,
+                                                       sizeof(buf))) {
+                        std::string dest = Trim(buf);
+                        if (!dest.empty()) {
+                            std::string err;
+                            if (downloads.MoveJobFile(jobId, dest, &err)) {
+                                log.Info("moved %s to %s", filename.c_str(), dest.c_str());
+                            } else {
+                                log.Warn("move failed for %s: %s", filename.c_str(),
+                                         err.c_str());
+                            }
+                        }
+                    }
+                    break;
+                }
                 case JobAction::Delete:
                     downloads.CancelJob(jobId);
                     log.Info("job cancelled: %s", jobId.c_str());

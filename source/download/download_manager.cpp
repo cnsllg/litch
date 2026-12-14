@@ -189,11 +189,13 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.subdir = rec.subdir;
             const std::string recDir =
                 rec.subdir.empty() ? downloadDir_ : downloadDir_ + "/" + rec.subdir;
+            const std::string filePath =
+                !rec.moved_path.empty() ? rec.moved_path : recDir + "/" + rec.filename;
             if (rec.status == "complete" || rec.status == "installed" ||
                 rec.status == "install_failed" || rec.status == "failed_verify") {
                 // Terminal views are not re-added to the engine, so fill
                 // size from disk or the Queue row reads "complete 0B".
-                long long onDisk = util::FileSize(recDir + "/" + rec.filename);
+                long long onDisk = util::FileSize(filePath);
                 if (onDisk > 0) {
                     v.total = onDisk;
                     v.done = onDisk;
@@ -205,7 +207,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                 v.contentId = rec.content_id;
                 v.titleId = rec.title_id;
                 installer::PkgInfo pkgInfo;
-                if (installer::ParsePkgHeader(recDir + "/" + rec.filename, &pkgInfo, nullptr)) {
+                if (installer::ParsePkgHeader(filePath, &pkgInfo, nullptr)) {
                     v.contentId = pkgInfo.contentId;
                     v.titleId = pkgInfo.titleId;
                     if (db_) {
@@ -214,8 +216,8 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                     }
                 }
                 if (v.titleId.empty()) v.titleId = TitleIdFromFilename(rec.filename);
-                v.iconSourcePath =
-                    ResolveIconSource(v.titleId, recDir + "/" + rec.filename, rec.filename);
+                v.iconSourcePath = ResolveIconSource(v.titleId, filePath, rec.filename);
+                if (!rec.moved_path.empty()) v.path = rec.moved_path;
             }
             views_.push_back(v);
             AddJobEventLocked(rec.id, "restored from previous session (" + rec.status + ")");
@@ -228,7 +230,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                 std::string titleId = views_.back().titleId;
                 installer::PkgInfo info;
                 std::string perr;
-                std::string fpath = recDir + "/" + rec.filename;
+                std::string fpath = filePath;
                 long long parsedSize = 0;
                 if (installer::ParsePkgHeader(fpath, &info, &perr)) {
                     titleId = info.titleId;
@@ -900,6 +902,118 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
         return true;
     }
     return false;
+}
+
+void DownloadManager::LogJobEvent(const std::string& jobId, const std::string& text) {
+    AddJobEvent(jobId, text);
+}
+
+bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& destDirIn,
+                                  std::string* errorOut) {
+    auto fail = [this, &jobId, errorOut](const std::string& msg) {
+        if (errorOut) *errorOut = msg;
+        AddJobEvent(jobId, "move failed: " + msg);
+        return false;
+    };
+
+    std::string filename, subdir, viewPath, statusText;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& v : views_) {
+            if (v.id != jobId) continue;
+            found = true;
+            filename = v.filename;
+            subdir = v.subdir;
+            viewPath = v.path;
+            statusText = v.statusText;
+            break;
+        }
+    }
+    if (!found) return fail("job not found");
+    if (statusText == "active" || statusText == "waiting" || statusText == "paused" ||
+        statusText == "installing" || statusText == "waiting_install") {
+        return fail("job is busy");
+    }
+
+    const std::string src =
+        !viewPath.empty()
+            ? viewPath
+            : downloadDir_ + (subdir.empty() ? "" : "/" + subdir) + "/" + filename;
+    if (!util::FileExists(src)) return fail("file not found");
+
+    std::string destDir = destDirIn;
+    while (destDir.size() > 1 && destDir.back() == '/') destDir.pop_back();
+    if (destDir.empty() || destDir[0] != '/') return fail("invalid directory");
+    {
+        size_t segStart = 1;
+        while (segStart <= destDir.size()) {
+            size_t slash = destDir.find('/', segStart);
+            std::string seg = destDir.substr(
+                segStart, slash == std::string::npos ? std::string::npos : slash - segStart);
+            if (seg == "..") return fail("invalid directory");
+            if (slash == std::string::npos) break;
+            segStart = slash + 1;
+        }
+    }
+    const std::string dst = destDir + "/" + filename;
+    if (dst == src) {
+        AddJobEvent(jobId, "file already in " + destDir);
+        return true;
+    }
+    if (util::FileExists(dst)) return fail("destination file already exists");
+    if (!util::EnsureDir(destDir)) return fail("cannot create destination directory");
+
+    bool moved = std::rename(src.c_str(), dst.c_str()) == 0;
+    if (!moved) {
+        // Cross-device fallback: stream copy in fixed chunks (never
+        // whole-file in memory), verify size, then remove the source.
+        FILE* in = fopen(src.c_str(), "rb");
+        FILE* out = fopen(dst.c_str(), "wb");
+        if (!in || !out) {
+            if (in) fclose(in);
+            if (out) fclose(out);
+            remove(dst.c_str());
+            return fail("cannot move file (copy failed)");
+        }
+        char buf[1 << 20];
+        size_t n = 0;
+        bool ok = true;
+        while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+            if (fwrite(buf, 1, n, out) != n) {
+                ok = false;
+                break;
+            }
+        }
+        fclose(in);
+        fclose(out);
+        if (!ok || util::FileSize(dst) != util::FileSize(src)) {
+            remove(dst.c_str());
+            return fail("cannot move file (copy failed)");
+        }
+        if (remove(src.c_str()) != 0) {
+            return fail("copied to destination but source could not be removed");
+        }
+    }
+    if (util::FileExists(src + ".aria2")) {
+        std::rename((src + ".aria2").c_str(), (dst + ".aria2").c_str());
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& v : views_) {
+            if (v.id != jobId) continue;
+            v.path = dst;
+            if (v.iconSourcePath == src) v.iconSourcePath = dst;
+            break;
+        }
+        AddJobEventLocked(jobId, "moved to " + destDir);
+    }
+    if (db_) {
+        db_->SetMovedPath(jobId, dst);
+        db_->Save();
+    }
+    app::GetLogger().Info("move: %s -> %s", src.c_str(), dst.c_str());
+    return true;
 }
 
 void DownloadManager::InstallLoop() {

@@ -16,19 +16,26 @@ std::vector<JobMenuItem> BuildJobMenuItems(const std::string& statusText, bool h
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "complete") {
         jobItem("Install", JobAction::Install);
+        jobItem("Move file...", JobAction::MoveFile);
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "installed") {
         jobItem("Reinstall", JobAction::Install);
+        jobItem("Move file...", JobAction::MoveFile);
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "install_failed") {
         jobItem("Install", JobAction::Install);
+        jobItem("Move file...", JobAction::MoveFile);
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "waiting_install") {
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "installing") {
         // Nothing actionable: the download is done and the single
         // install worker owns the job until it finishes.
-    } else if (statusText == "error" || statusText == "failed_verify") {
+    } else if (statusText == "failed_verify") {
+        jobItem("Retry", JobAction::Retry);
+        jobItem("Move file...", JobAction::MoveFile);
+        jobItem("Delete", JobAction::Delete);
+    } else if (statusText == "error") {
         jobItem("Retry", JobAction::Retry);
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "none") {

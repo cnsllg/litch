@@ -49,6 +49,7 @@ bool JobDb::Load(const std::string& path) {
             j.subdir = GetStr(item, "subdir");
             j.content_id = GetStr(item, "content_id");
             j.title_id = GetStr(item, "title_id");
+            j.moved_path = GetStr(item, "moved_path");
             j.status = GetStr(item, "status");
             if (j.status.empty()) j.status = "waiting";
             j.attempts = (int)GetInt(item, "attempts", 0);
@@ -75,6 +76,7 @@ bool JobDb::Save() const {
         if (!j.subdir.empty()) cJSON_AddStringToObject(o, "subdir", j.subdir.c_str());
         if (!j.content_id.empty()) cJSON_AddStringToObject(o, "content_id", j.content_id.c_str());
         if (!j.title_id.empty()) cJSON_AddStringToObject(o, "title_id", j.title_id.c_str());
+        if (!j.moved_path.empty()) cJSON_AddStringToObject(o, "moved_path", j.moved_path.c_str());
         cJSON_AddStringToObject(o, "status", j.status.c_str());
         cJSON_AddNumberToObject(o, "attempts", j.attempts);
         cJSON_AddNumberToObject(o, "created_at", (double)j.created_at);
@@ -112,6 +114,16 @@ bool JobDb::SetPkgIdentity(const std::string& id, const std::string& contentId,
         if (j.id == id) {
             if (!contentId.empty()) j.content_id = contentId;
             if (!titleId.empty()) j.title_id = titleId;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool JobDb::SetMovedPath(const std::string& id, const std::string& movedPath) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.moved_path = movedPath;
             return true;
         }
     }

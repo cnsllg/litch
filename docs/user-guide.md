@@ -123,7 +123,7 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 
 | Tab | Buttons |
 |---|---|
-| Queue | **D-pad** move selection, **Triangle** open the job action menu (Up/Down select, **Cross** confirm, **Circle** back — items depend on job status: Pause/Resume, Install/Reinstall, Retry, Delete, Add from Debug URL), **L1/R1** switch tab, **Options** exit |
+| Queue | **D-pad** move selection, **Triangle** open the job action menu (Up/Down select, **Cross** confirm, **Circle** back — items depend on job status: Pause/Resume, Install/Reinstall, Retry, Move file... (opens a directory input prefilled with `/data/pkg`), Delete, Add from Debug URL), **L1/R1** switch tab, **Options** exit |
 | Settings | **Up/Down** select field, **Cross** edit/confirm/toggle, **Left/Right** adjust numbers, **Options** exit |
 | Log | **L1/R1** switch tab, **Options** exit |
 
