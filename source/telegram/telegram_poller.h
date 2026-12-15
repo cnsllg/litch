@@ -57,7 +57,7 @@ private:
         long long messageId = 0;
         std::string originUrl;
         std::string filename;
-        std::string senderUsername;  // who queued it, for the card Pengguna line
+        std::string senderUsername;  // who queued it, for the card User line
         std::string lastStatus;
         int lastPercent = -1;
         long long lastEditEpoch = 0;

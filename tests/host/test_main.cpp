@@ -126,10 +126,10 @@ int main() {
     }
 
     // settings: corrupt JSON -> defaults, file left untouched
-    CHECK(litch::util::WriteFileAtomic(cfg, "{bukan json"));
+    CHECK(litch::util::WriteFileAtomic(cfg, "{not json"));
     auto s3 = litch::app::LoadSettings(cfg);
     CHECK(s3.bot_token.empty());
-    CHECK(ReadAll(cfg) == "{bukan json");
+    CHECK(ReadAll(cfg) == "{not json");
 
     // logger: registered-secret + generic bot-token redaction
     litch::app::Logger log;

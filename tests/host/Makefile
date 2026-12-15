@@ -1,4 +1,4 @@
-# Unit test host Phase 2 (PC/WSL, bukan PS4):  make -C tests/host run
+# Host unit tests Phase 2 (PC/WSL, not PS4):  make -C tests/host run
 CXX      := g++
 CC       := gcc
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -MMD -MP -I../../source -I../../source/third_party/cJSON

@@ -74,7 +74,7 @@ $(BUILD_DIR)/spike.elf: $(OBJS)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS)
 
 # The real SELF is written by create-fself as eboot.bin in the cwd (build/) —
-# jangan kemas .oelf mentahnya (ENOEXEC CE-30008-1, lihat Phase 0).
+# do not package the raw .oelf (ENOEXEC CE-30008-1, see Phase 0).
 $(BUILD_DIR)/eboot.bin: $(BUILD_DIR)/spike.elf | $(BUILD_DIR)
 	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=spike.elf -out=spike.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 

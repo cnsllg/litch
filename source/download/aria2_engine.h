@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// Wrapper libaria2 (pola thread dm.cpp OrbisWeb, Spike S1):
+// libaria2 wrapper (OrbisWeb dm.cpp thread pattern, Spike S1):
 // runs aria2::run(RUN_ONCE) on its own thread; other threads only
 // sending commands and reading snapshots. Without save-session/input-file:
 // resume ditangani download_manager lewat job_db + file kontrol .aria2

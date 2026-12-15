@@ -4,7 +4,7 @@
  * (KqueueEventPoll). struct kevent & its basic constants are already
  * are defined by OpenOrbis in <orbis/_types/kernel.h> (same layout),
  * so this header only includes it and adds what is missing:
- * EV_SET serta deklarasi kqueue()/kevent().
+ * EV_SET plus the kqueue()/kevent() declarations.
  * Installed by build-aria2.sh to $LITCH_BUILD/sysroot/include/sys/event.h.
  */
 #ifndef LITCH_SYS_EVENT_H

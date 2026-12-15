@@ -2,10 +2,10 @@
 
 // PS4 network compat — Spike S1 lessons (proven on console):
 //  - The network must be initialized (NET module + sceNetInit + pool) before
-//    socket/DNS apa pun dipakai.
+//    any socket/DNS use.
 //  - OpenOrbis musl getaddrinfo always fails for hostnames in the app sandbox
 //    (/etc/resolv.conf does not exist) — this file provides
-//    getaddrinfo/freeaddrinfo pengganti berbasis query DNS UDP manual
+//    replacement getaddrinfo/freeaddrinfo based on manual UDP DNS queries
 //    to the server from sceNetGetDnsInfo, and honors AI_NUMERICHOST
 //    (used by aria2 for SNI/verification decisions).
 //  - getentropy is provided via /dev/urandom (a weak reference from

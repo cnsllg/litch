@@ -1,5 +1,5 @@
 # CMake toolchain file for Litch Spike S1 C/C++ dependencies (stock OpenOrbis).
-# Dipakai: -DCMAKE_TOOLCHAIN_FILE=toolchain/ps4-cross.cmake
+# Usage:   -DCMAKE_TOOLCHAIN_FILE=toolchain/ps4-cross.cmake
 #          -DPS4_SYSROOT=$HOME/litch-build/sysroot -DOPENORBIS_PATH=$HOME/Code/ps4-toolchain
 #
 # TRY_COMPILE=STATIC_LIBRARY is required: PS4 binaries cannot run on the host,
