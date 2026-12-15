@@ -143,6 +143,19 @@ std::string FileExtensionUpper(const std::string& filename) {
     return ext.size() > 4 ? ext.substr(0, 4) : ext;
 }
 
+std::string JobStatusWord(const UiJob& j) {
+    if (j.statusText == "active") return "Downloading";
+    if (j.statusText == "waiting") return "Waiting";
+    if (j.statusText == "paused") return "Paused";
+    if (j.statusText == "complete") return "Complete";
+    if (j.statusText == "installing") return "Installing";
+    if (j.statusText == "waiting_install") return "Waiting for install";
+    if (j.statusText == "installed") return "Installed";
+    if (j.statusText == "install_failed") return "Install failed";
+    if (j.statusText == "error" || j.statusText == "failed_verify") return "Failed";
+    return j.statusText;
+}
+
 Color StatusColor(const std::string& status) {
     if (status == "complete" || status == "installed") return kAccent;
     if (status == "error" || status == "failed_verify" || status == "install_failed") return kBad;
@@ -212,8 +225,12 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
                 a.menuJobId = menuJobId_;
             }
             menuOpen_ = false;
+            snapshotTaken_ = false;
         }
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_CIRCLE)) menuOpen_ = false;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
+            menuOpen_ = false;
+            snapshotTaken_ = false;
+        }
         return a;
     }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) {
@@ -242,6 +259,7 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
             }
             menuIndex_ = FirstEnabledMenuIndex(CurrentMenuItems());
             menuOpen_ = true;
+            snapshotTaken_ = false;
         }
     } else if (tab_ == 1) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_UP) && settingsField_ > 0) --settingsField_;
@@ -255,7 +273,64 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
     return a;
 }
 
+void Ui::DrawActionMenu(const UiModel& model, bool dimBackground) {
+    const UiJob* menuJob = nullptr;
+    for (const auto& j : model.jobs) {
+        if (j.id == menuJobId_) menuJob = &j;
+    }
+    if (!menuJobId_.empty() && !menuJob) {
+        menuOpen_ = false;  // job vanished while the menu was open
+        snapshotTaken_ = false;
+        return;
+    }
+    const app::Settings* s = model.settings;
+    const std::vector<JobMenuItem> items = BuildJobMenuItems(
+        menuJob ? menuJob->statusText : "none", s && !s->debug_url.empty());
+    // Keep the highlight on an enabled item (the job status may have
+    // changed since the menu was opened).
+    bool highlightOk = menuIndex_ >= 0 && menuIndex_ < (int)items.size() &&
+                       items[(size_t)menuIndex_].enabled;
+    if (!highlightOk) menuIndex_ = FirstEnabledMenuIndex(items);
+
+    if (dimBackground) {
+        renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
+    }
+    const int mw = 680;
+    const int rowH = 56;
+    const int mh = 104 + (int)items.size() * rowH + 28;
+    const int mx = (1920 - mw) / 2;
+    const int mtop = (1080 - mh) / 2;
+    renderer_.FillRoundedRect(mx, mtop, mw, mh, 20, Color{0x22, 0x30, 0x48});
+    std::string title = menuJob ? TruncateToWidth(renderer_, menuJob->filename, 26, mw - 56)
+                                : std::string("Actions");
+    renderer_.DrawText(mx + 28, mtop + 24, 26, kText, title);
+    if (menuJob) {
+        renderer_.DrawText(mx + 28, mtop + 58, 20, kDim, JobStatusWord(*menuJob));
+    }
+    renderer_.FillRect(mx + 28, mtop + 92, mw - 56, 1, kDivider);
+    int iy = mtop + 104;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const bool sel = (int)i == menuIndex_;
+        if (sel) {
+            renderer_.FillRoundedRect(mx + 16, iy + 4, mw - 32, rowH - 8, 10, kSetRowSel);
+            renderer_.FillRect(mx + 16, iy + 4, 5, rowH - 8, kAccent);
+        }
+        Color tc = items[i].enabled ? (sel ? kText : kTileText) : Color{0x5C, 0x68, 0x78};
+        renderer_.DrawText(mx + 48, iy + 16, 24, tc, items[i].label);
+        iy += rowH;
+    }
+}
+
 void Ui::Draw(const UiModel& model) {
+    if (menuOpen_ && tab_ == 0 && snapshotTaken_ && renderer_.HasSnapshot()) {
+        // Fast path: the scene (with dim) is frozen in the snapshot;
+        // only the menu panel redraws, like the Settings tab's light
+        // navigation, instead of the whole scene every frame.
+        renderer_.RestoreFrame();
+        DrawActionMenu(model, false);
+        renderer_.DrawText(40, 1026, 24, kDim, "Up/Down select | X confirm | Circle back");
+        return;
+    }
     renderer_.Clear(kBg);
 
     // Header (mockup v2): wordmark, text tabs with accent underline,
@@ -328,18 +403,7 @@ void Ui::Draw(const UiModel& model) {
             renderer_.DrawText(leftX + leftW - 24 - rw, panelY + 22, 20, kWarn, resolving);
         }
 
-        auto statusWord = [](const UiJob& j) -> std::string {
-            if (j.statusText == "active") return "Downloading";
-            if (j.statusText == "waiting") return "Waiting";
-            if (j.statusText == "paused") return "Paused";
-            if (j.statusText == "complete") return "Complete";
-            if (j.statusText == "installing") return "Installing";
-            if (j.statusText == "waiting_install") return "Waiting for install";
-            if (j.statusText == "installed") return "Installed";
-            if (j.statusText == "install_failed") return "Install failed";
-            if (j.statusText == "error" || j.statusText == "failed_verify") return "Failed";
-            return j.statusText;
-        };
+        auto statusWord = [](const UiJob& j) -> std::string { return JobStatusWord(j); };
         auto statusTextColor = [&](const UiJob& j) -> Color {
             if (j.statusText == "active") return kInfo;
             if (j.statusText == "paused") return kWarn;
@@ -547,48 +611,9 @@ void Ui::Draw(const UiModel& model) {
         }
 
         if (menuOpen_) {
-            const UiJob* menuJob = nullptr;
-            for (const auto& j : model.jobs) {
-                if (j.id == menuJobId_) menuJob = &j;
-            }
-            if (menuJobId_.empty() || menuJob) {
-                const std::vector<JobMenuItem> items = BuildJobMenuItems(
-                    menuJob ? menuJob->statusText : "none", s && !s->debug_url.empty());
-                // Keep the highlight on an enabled item (the job status
-                // may have changed since the menu was opened).
-                bool highlightOk = menuIndex_ >= 0 && menuIndex_ < (int)items.size() &&
-                                   items[(size_t)menuIndex_].enabled;
-                if (!highlightOk) menuIndex_ = FirstEnabledMenuIndex(items);
-
-                renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
-                const int mw = 680;
-                const int rowH = 56;
-                const int mh = 104 + (int)items.size() * rowH + 28;
-                const int mx = (1920 - mw) / 2;
-                const int mtop = (1080 - mh) / 2;
-                renderer_.FillRoundedRect(mx, mtop, mw, mh, 20, Color{0x22, 0x30, 0x48});
-                std::string title = menuJob ? TruncateToWidth(renderer_, menuJob->filename, 26, mw - 56)
-                                            : std::string("Actions");
-                renderer_.DrawText(mx + 28, mtop + 24, 26, kText, title);
-                if (menuJob) {
-                    renderer_.DrawText(mx + 28, mtop + 58, 20, kDim, statusWord(*menuJob));
-                }
-                renderer_.FillRect(mx + 28, mtop + 92, mw - 56, 1, kDivider);
-                int iy = mtop + 104;
-                for (size_t i = 0; i < items.size(); ++i) {
-                    const bool sel = (int)i == menuIndex_;
-                    if (sel) {
-                        renderer_.FillRoundedRect(mx + 16, iy + 4, mw - 32, rowH - 8, 10,
-                                                  kSetRowSel);
-                        renderer_.FillRect(mx + 16, iy + 4, 5, rowH - 8, kAccent);
-                    }
-                    Color tc = items[i].enabled ? (sel ? kText : kTileText)
-                                                : Color{0x5C, 0x68, 0x78};
-                    renderer_.DrawText(mx + 48, iy + 16, 24, tc, items[i].label);
-                    iy += rowH;
-                }
-            } else {
-                menuOpen_ = false;  // job vanished while the menu was open
+            DrawActionMenu(model, true);
+            if (menuOpen_ && !snapshotTaken_ && renderer_.CaptureFrame()) {
+                snapshotTaken_ = true;
             }
         }
     } else if (tab_ == 1) {

@@ -264,7 +264,21 @@ not aria2, is the source of truth for jobs.
   (0,0) puts the panel in the top-left corner, so anchor bottom-center
   explicitly (960, 1080, `ORBIS_V_VALIGN_BOTTOM`). Log every IME step
   (user id, load modules, init rc, result) to `app.log` — stdout-only
-  diagnostics are invisible on console.
+  diagnostics are invisible on console. **IME text buffers are
+  UTF-16 code units on the console**, regardless of musl's 32-bit
+  `wchar_t`: feeding 32-bit units renders only the first character
+  of the title/prefill (proven Dec 2026: title showed `D`, default
+  `/`); `platform/ime.cpp` converts explicitly to/from `uint16_t`
+  and uses the caller's title. After `sceImeDialogAbort()`, **wait
+  for the status to leave RUNNING before `sceImeDialogTerm()`** —
+  terminating early leaves the dialog initialized and every later
+  Init fails `0x80BC0001` for the rest of the process (the code also
+  retries Init once after a Term when it sees that rc). Modal
+  full-screen effects must not blend/redraw the whole frame every
+  frame: the Queue action menu freezes the scene in a renderer
+  snapshot (`CaptureFrame`/`RestoreFrame`) and redraws only its
+  panel, which is what makes its navigation feel like the Settings
+  tab instead of dragging.
 - Pad edge detection lives in `platform/pad.cpp`
   (`IsPressed` = edge, `IsDown` = level). UserService is initialized
   once by pad init; IME code must tolerate that (fetch user first,

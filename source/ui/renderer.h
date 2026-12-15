@@ -35,6 +35,12 @@ public:
     void DrawText(int x, int y, int pixelSize, Color fg, const std::string& text);
     int TextWidth(const std::string& text, int pixelSize);
     void Present(uint64_t frameId);
+    // Frame snapshot for modal overlays: capture the just-drawn frame
+    // and restore it on later frames so only the overlay redraws
+    // instead of the whole scene every frame.
+    bool CaptureFrame();
+    void RestoreFrame();
+    bool HasSnapshot() const { return !snapshot_.empty(); }
     // Blit a package icon into the rect (rounded corners clipped).
     // Source may be a PNG file directly (e.g. /user/appmeta/<id>/icon0.png)
     // or a .pkg file (its first 512x512 PNG stream is extracted).
@@ -64,6 +70,7 @@ private:
     int video_ = -1;
     void* base_ = nullptr;
     void* buffers_[2] = {};
+    std::vector<uint32_t> snapshot_;
     OrbisKernelEqueue flipQueue_{};
     int active_ = 0;
 

@@ -15,9 +15,14 @@
 namespace litch::platform {
 namespace {
 
-void Utf8ToWide(const char* src, wchar_t* dst, size_t cap) {
+// libSceImeDialog reads/writes UTF-16 code units regardless of the
+// toolchain wchar_t width (musl wchar_t is 32-bit here: feeding it
+// 32-bit units made the console show only the first character of the
+// title and the prefilled text, proven on console Dec 2026). Convert
+// explicitly to/from uint16_t instead of relying on wchar_t.
+void Utf8ToWide16(const char* src, uint16_t* dst, size_t cap) {
     size_t out = 0;
-    const unsigned char* p = reinterpret_cast<const unsigned char*>(src);
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(src ? src : "");
     while (*p && out + 1 < cap) {
         uint32_t cp = 0;
         size_t len = 0;
@@ -26,23 +31,40 @@ void Utf8ToWide(const char* src, wchar_t* dst, size_t cap) {
         else if ((*p & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
             cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); len = 3;
         } else { cp = '?'; len = 1; }
-        dst[out++] = (wchar_t)cp;
         p += len;
+        if (cp <= 0xFFFF) {
+            dst[out++] = (uint16_t)cp;
+        } else if (out + 2 < cap) {
+            cp -= 0x10000;
+            dst[out++] = (uint16_t)(0xD800 | (cp >> 10));
+            dst[out++] = (uint16_t)(0xDC00 | (cp & 0x3FF));
+        } else {
+            dst[out++] = (uint16_t)'?';
+        }
     }
-    dst[out] = L'\0';
+    dst[out] = 0;
 }
 
-void WideToUtf8(const wchar_t* src, char* dst, size_t cap) {
+void Wide16ToUtf8(const uint16_t* src, char* dst, size_t cap) {
     size_t out = 0;
     for (size_t i = 0; src[i] && out + 4 < cap; ++i) {
-        uint32_t cp = (uint32_t)src[i];
+        uint32_t cp = src[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && src[i + 1] >= 0xDC00 && src[i + 1] <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (src[i + 1] - 0xDC00);
+            ++i;
+        }
         if (cp < 0x80) {
             dst[out++] = (char)cp;
         } else if (cp < 0x800) {
             dst[out++] = (char)(0xC0 | (cp >> 6));
             dst[out++] = (char)(0x80 | (cp & 0x3F));
-        } else {
+        } else if (cp < 0x10000) {
             dst[out++] = (char)(0xE0 | (cp >> 12));
+            dst[out++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            dst[out++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            dst[out++] = (char)(0xF0 | (cp >> 18));
+            dst[out++] = (char)(0x80 | ((cp >> 12) & 0x3F));
             dst[out++] = (char)(0x80 | ((cp >> 6) & 0x3F));
             dst[out++] = (char)(0x80 | (cp & 0x3F));
         }
@@ -72,8 +94,10 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
         return false;
     }
 
-    static wchar_t wideBuffer[512];
-    Utf8ToWide(buffer, wideBuffer, 512);
+    static uint16_t wideBuffer[512];
+    static uint16_t titleBuffer[128];
+    Utf8ToWide16(buffer, wideBuffer, 512);
+    Utf8ToWide16(title, titleBuffer, 128);
 
     OrbisImeDialogSetting setting;
     memset(&setting, 0, sizeof(setting));
@@ -85,7 +109,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.enterLabel = ORBIS_BUTTON_LABEL_GO;
     setting.inputMethod = ORBIS__DEFAULT;
     setting.maxTextLength = 511;
-    setting.inputTextBuffer = wideBuffer;
+    setting.inputTextBuffer = reinterpret_cast<wchar_t*>(wideBuffer);
     // The IME panel anchors at (posx,posy): CENTER at (0,0) puts the panel
     // in the top-left corner (proven on console). Center of screen instead:
     // (960,540) with CENTER/CENTER. (BOTTOM at y=1080 was rejected by Init
@@ -94,7 +118,7 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     setting.posy = 540.0f;
     setting.horizontalAlignment = ORBIS_H_CENTER;
     setting.verticalAlignment = ORBIS_V_CENTER;
-    setting.title = L"Download URL (.pkg)";
+    setting.title = reinterpret_cast<const wchar_t*>(titleBuffer);
 
     uint32_t mod1 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
     uint32_t mod2 = sceSysmoduleLoadModule(ORBIS_SYSMODULE_LIBIME);
@@ -106,6 +130,13 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     log.Info("ime: opening dialog user=%d type=%d maxLen=%u", userId, (int)setting.type,
              setting.maxTextLength);
     int32_t rc = sceImeDialogInit(&setting, &extended);
+    if (rc != 0 && (uint32_t)rc == 0x80BC0001u) {
+        // Already initialized: a previous abort left the dialog
+        // initialized. Terminate the stale instance and retry once.
+        int32_t trc = sceImeDialogTerm();
+        log.Warn("ime: Init already-initialized, Term rc=%d, retrying", trc);
+        rc = sceImeDialogInit(&setting, &extended);
+    }
     log.Info("ime: sceImeDialogInit rc=%d", rc);
     if (rc != 0) {
         return false;
@@ -118,19 +149,26 @@ bool ShowTextInput(const char* title, char* buffer, size_t bufferSize) {
     if (waits >= 1200) {
         log.Error("ime: dialog did not finish within 60s, aborting");
         sceImeDialogAbort();
-        sceImeDialogTerm();
+        // Term before the dialog actually stops leaves it initialized
+        // (every later Init then fails 0x80BC0001): wait for the stop.
+        for (int i = 0; i < 40 && sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING; ++i) {
+            sceKernelUsleep(50000);
+        }
+        int32_t trc = sceImeDialogTerm();
+        log.Warn("ime: abort cleanup Term rc=%d status=%d", trc,
+                 (int)sceImeDialogGetStatus());
         return false;
     }
     OrbisDialogResult result;
     memset(&result, 0, sizeof(result));
     grc = sceImeDialogGetResult(&result);
     log.Info("ime: dialog finished GetResult=%d endstatus=%d", grc, (int)result.endstatus);
-    sceImeDialogTerm();
+    int32_t trc = sceImeDialogTerm();
+    if (trc != 0) log.Warn("ime: Term rc=%d", trc);
     if (grc != 0 || result.endstatus != ORBIS_DIALOG_OK) {
         return false;
     }
-    WideToUtf8(wideBuffer, buffer, bufferSize);
-    (void)title;
+    Wide16ToUtf8(wideBuffer, buffer, bufferSize);
     return true;
 }
 

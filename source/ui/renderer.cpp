@@ -304,14 +304,20 @@ void Renderer::FillRectBlend(int x, int y, int w, int h, Color c, int alpha) {
     int y0 = y < 0 ? 0 : y;
     int x1 = x + w > kWidth ? kWidth : x + w;
     int y1 = y + h > kHeight ? kHeight : y + h;
-    const int inv = 255 - alpha;
+    // x/255 approximated as (x*257)>>16 (rounded): avoids three
+    // integer divisions per pixel on the full-screen dim path.
+    auto blendChan = [](int s, int d, int a) -> uint32_t {
+        int t = s * a + d * (255 - a);
+        int v = (t * 257 + 32768) >> 16;
+        return (uint32_t)(v > 255 ? 255 : v);
+    };
     for (int row = y0; row < y1; ++row) {
         uint32_t* line = fb + row * kWidth;
         for (int col = x0; col < x1; ++col) {
             uint32_t cur = line[col];
-            uint32_t r = (c.r * alpha + ((cur >> 16) & 0xFF) * inv) / 255;
-            uint32_t g = (c.g * alpha + ((cur >> 8) & 0xFF) * inv) / 255;
-            uint32_t b = (c.b * alpha + (cur & 0xFF) * inv) / 255;
+            uint32_t r = blendChan(c.r, (int)((cur >> 16) & 0xFF), alpha);
+            uint32_t g = blendChan(c.g, (int)((cur >> 8) & 0xFF), alpha);
+            uint32_t b = blendChan(c.b, (int)(cur & 0xFF), alpha);
             line[col] = 0x80000000u | (r << 16) | (g << 8) | b;
         }
     }
@@ -469,11 +475,22 @@ bool Renderer::DrawPkgIcon(const std::string& cacheKey, const std::string& image
     uint32_t* fb = static_cast<uint32_t*>(buffers_[active_]);
     if (radius > w / 2) radius = w / 2;
     if (radius > h / 2) radius = h / 2;
+    // Fixed-point source stepping: one add per pixel instead of a
+    // division per pixel on every icon blit, every frame.
+    const int colStep = (int)(((long long)img.w << 16) / w);
+    const int rowStep = (int)(((long long)img.h << 16) / h);
+    int rowAcc = 0;
     for (int dy = 0; dy < h; ++dy) {
         int py = y + dy;
+        int sy = rowAcc >> 16;
+        rowAcc += rowStep;
+        if (sy >= img.h) sy = img.h - 1;
         if (py < 0 || py >= kHeight) continue;
-        int sy = dy * img.h / h;
+        int colAcc = 0;
         for (int dx = 0; dx < w; ++dx) {
+            int sx = colAcc >> 16;
+            colAcc += colStep;
+            if (sx >= img.w) sx = img.w - 1;
             int px = x + dx;
             if (px < 0 || px >= kWidth) continue;
             if (radius > 0) {
@@ -485,13 +502,24 @@ bool Renderer::DrawPkgIcon(const std::string& cacheKey, const std::string& image
                     if (ddx * ddx + ddy * ddy > radius * radius) continue;
                 }
             }
-            int sx = dx * img.w / w;
             uint32_t src = img.px[(size_t)sy * img.w + sx];
             if ((src >> 24) == 0) continue;
             fb[py * kWidth + px] = 0x80000000u | (src & 0xFFFFFFu);
         }
     }
     return true;
+}
+
+bool Renderer::CaptureFrame() {
+    const size_t total = (size_t)kWidth * (size_t)kHeight;
+    if (snapshot_.size() != total) snapshot_.resize(total);
+    memcpy(snapshot_.data(), buffers_[active_], total * sizeof(uint32_t));
+    return true;
+}
+
+void Renderer::RestoreFrame() {
+    if (snapshot_.empty()) return;
+    memcpy(buffers_[active_], snapshot_.data(), snapshot_.size() * sizeof(uint32_t));
 }
 
 void Renderer::Present(uint64_t frameId) {

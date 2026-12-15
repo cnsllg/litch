@@ -92,6 +92,10 @@ private:
     // Menu items for the currently open action menu, built from the
     // last drawn frame's snapshot (HandleInput runs before Jobs()).
     std::vector<JobMenuItem> CurrentMenuItems() const;
+    // Draws the Triangle action menu overlay. With dimBackground the
+    // full-screen dim is blended first (first frame); on later frames
+    // the captured snapshot already contains it.
+    void DrawActionMenu(const UiModel& model, bool dimBackground);
 
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Log
@@ -104,6 +108,7 @@ private:
     std::string menuJobId_;
     std::vector<UiJob> lastJobs_;  // snapshot from the last Draw()
     bool lastHasDebugUrl_ = false;
+    bool snapshotTaken_ = false;  // renderer frame snapshot is valid for the open menu
 };
 
 }  // namespace litch::ui
