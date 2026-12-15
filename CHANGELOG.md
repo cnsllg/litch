@@ -1,0 +1,99 @@
+# Changelog
+
+All notable changes to Litch are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.1] - 2026-12-15
+
+### Added
+- Queue overhaul: icon grid plus detail overview with the extracted PKG icon,
+  file name, progress, speed, size, status, and a per-job event log.
+- Status-aware Triangle action menu on the Queue tab: Pause/Resume,
+  Install/Reinstall, Retry, Move file… (directory IME prefilled with
+  `/data/pkg`), Delete, and Add from Debug URL.
+- Moving a settled job's file with rename or stream-copy fallback, persisted
+  as `moved_path` in `job_db`.
+- Real PKG icons resolved from `appmeta`, installed `app.pkg`, `/data/pkg`,
+  or the downloaded file, persisted via content-id/title-id in `job_db`.
+- Telegram progress cards with an English owner template and a system block
+  (disk, aggregate speed, uptime, total); sender username parsed from updates.
+- Install queue statuses: `waiting_install` while queued and `installing` only
+  when the single install worker runs the job.
+
+### Changed
+- Release identity set to title-ID `LTCH00001` / content-ID
+  `IV0000-LTCH00001_00-LITCH00000000000`, version `1.01`, with artwork from
+  `docs/Litch.png` generated into `icon0.png` / `pic0.png` by
+  `scripts/gen-artwork.py`.
+- Modal action menu freezes the scene through a renderer frame snapshot and
+  redraws only its panel for smooth navigation; glyph cache added for smooth
+  menu navigation.
+- IME text buffers use UTF-16 with the caller's title; after abort the dialog
+  waits for status to leave RUNNING before `sceImeDialogTerm()`, and Init
+  retries once after a stale Term.
+- Cancel from the action menu also dequeues pending installs.
+
+### Fixed
+- Skip the PNG signature before the chunk walk when extracting in-package
+  icons (every icon previously failed to load).
+- Use `-I` (not `-isystem`) for project headers so `-MMD` tracks them and
+  incremental builds do not mix stale objects after header layout changes
+  (could crash with CE-34878-0).
+
+## [1.0] - 2026-12-12
+
+### Added
+- Full PS4 homebrew application (fpkg / `eboot.bin`) for firmware 11.00 with
+  GoldHEN, built with the stock OpenOrbis toolchain and WSL2.
+- Download engine based on static `libaria2` 1.37.0 with segmented downloads,
+  pause/resume, `.aria2` control files, and a periodic pause/unpause flush
+  cycle; `job_db` (`jobs.json`) is the authoritative resume state.
+- Queue, Settings, and Log screens rendered with VideoOut and FreeType,
+  a 5 ms pad sampling thread with latched button edges, and a selectable
+  Settings form with IME text input.
+- Settings persistence at `/data/Litch/config.json` with secret masking and
+  log redaction; Debug URL for manual test downloads.
+- Free-space precheck through raw FreeBSD `statfs` syscalls after leaving the
+  app sandbox via GoldHEN syscall 500; CA bundle copied before the sandbox
+  escape.
+- Direct-link-first resolvers: MediaFire (normal, scrambled, password-protected
+  via `url::password`, recursive folders through folder API 1.5) and a generic
+  direct resolver (HEAD/Range preflight accepting `.pkg` or
+  `application/octet-stream`).
+- MediaFire folder expansion into one job per file in a shared subfolder with
+  sanitized collision-free names; multipart parts (`.001`, `.partN`) detected
+  and ordered; folder summary sent to Telegram.
+- Telegram integration with a per-user bot token, 6-digit pairing code
+  (5-minute expiry, single use), whitelisted chat only, persistent offset,
+  multi-link messages, `/status`, `/pause|/resume|/cancel`, inline buttons,
+  progress edits, and final notifications.
+- Automatic installation after PKG magic/header verification (`pkg_verify`):
+  `AppInstallPkg` attempt, `/data/pkg/` copy retry, and BGFT storage task
+  (`RegisterTaskByStorageEx`) as the working automatic path; `/data/pkg` copy
+  and Package Installer instructions as fallback; startup detection of manual
+  installs via `AppExists`.
+- LAN web configuration server on port 8080–8084 with a per-launch URL token,
+  QR code shown on the Settings screen, phone form for all settings, and
+  immediate apply (Telegram reconnects when the token changes); USB config
+  import dropped.
+- Release packaging: `scripts/package.sh` validates the `.pkg` and extracted
+  `eboot.bin` hash, writes `Litch-v1.0.pkg` plus `.sha256`, MIT license, user
+  guide, QA matrix, and reference/spike documentation.
+- Host unit test suite covering settings, job DB, resolvers, MediaFire
+  parsers, Telegram commands/parsing, multipart ordering, and utility helpers.
+
+### Changed
+- Direct-link-first policy: Pixeldrain, Vikingfile, and Mocha host handlers
+  removed; unsupported host pages are not resolved and users paste a
+  browser-copied direct link instead.
+- Project and all documentation are in English; build artifacts and
+  dependency caches stay outside the repository.
+- Host unit test suite expanded to 245 checks, including PKG verification,
+  QR encoding, and job menu mapping.
+
+### Security
+- No hardcoded credentials; TLS certificate verification always on; tokens
+  and API keys masked in UI and never written to logs; URL passwords redacted
+  at every log site.

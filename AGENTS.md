@@ -438,6 +438,11 @@ not aria2, is the source of truth for jobs.
   exempt new file types that are consumed by tools on Linux.
 - Update `LITCH_PLAN.md` checkboxes and `README.md` status in the same
   commit that completes the corresponding work.
+- Every release updates `CHANGELOG.md` (new version section) and
+  `VERSION`/`param.sjson`. Pushing a `v*` tag triggers
+  `.github/workflows/build-release.yml`, which builds/verifies the `.pkg`
+  and publishes the GitHub Release with that version's `CHANGELOG.md`
+  section as the body.
 
 ## 10. Debugging playbook
 

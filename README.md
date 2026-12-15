@@ -122,6 +122,12 @@ single file is not implemented yet.
 **Phase 10 — release:** `scripts/package.sh` does a clean build, verifies
 the package (`pkg_validate` + extracted `eboot.bin` hash equals the stage
 copy), and writes `release/Litch-v1.0.1.pkg` with its SHA-256 checksum.
+Pushing a `v*` tag triggers the GitHub Actions workflow
+`.github/workflows/build-release.yml` (manual dispatch builds an artifact
+without publishing): it builds the PS4 dependencies and app, runs the host
+tests, verifies the `.pkg`, publishes a GitHub Release with the `.pkg` and
+`.sha256` assets, and uses the matching version section from
+[CHANGELOG.md](CHANGELOG.md) as the release body.
 The user guide is in `docs/user-guide.md`; QA results against the plan §15
 matrix are recorded in `docs/qa-matrix.md`. Project code is MIT-licensed
 (`LICENSE`); bundled aria2 remains under GPLv2 with sources available from
@@ -143,9 +149,12 @@ Telegram progress cards use an English template with a system block
 ```
 litch/
 ├── README.md                  <- this file: project map
+├── CHANGELOG.md               <- release notes per version (used as GitHub Release body)
 ├── LITCH_PLAN.md              <- full plan: goals, architecture, phases & checklists
 ├── AGENTS.md                  <- working agreements, build rules, platform lessons
 ├── LICENSE                    <- MIT (project code; aria2 is GPLv2)
+├── .github/workflows/
+│   └── build-release.yml      <- CI: build .pkg on tag/dispatch, publish release on tags
 ├── Makefile                   <- build entry point (stock OpenOrbis)
 ├── config/
 │   └── config.example.json    <- example user config (no real values)

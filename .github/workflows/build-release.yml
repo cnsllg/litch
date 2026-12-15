@@ -1,0 +1,151 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build .pkg
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld-18 llvm-18 cmake build-essential pkg-config patch xz-utils
+
+      - name: Cache OpenOrbis toolchain
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/Code/ps4-toolchain
+          key: openorbis-v0.5.4-llvm-18
+
+      - name: Install OpenOrbis toolchain (v0.5.4, llvm-18)
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/Code /tmp/oo-extract
+          curl -fsSL -o /tmp/toolchain-llvm-18.tar.gz \
+            https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz
+          echo "3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526  /tmp/toolchain-llvm-18.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/toolchain-llvm-18.tar.gz -C /tmp/oo-extract
+          mkdir -p ~/Code/ps4-toolchain
+          cp -a /tmp/oo-extract/OpenOrbis/PS4Toolchain/. ~/Code/ps4-toolchain/
+          rm -rf /tmp/oo-extract /tmp/toolchain-llvm-18.tar.gz
+
+      - name: Install libssl1.1 for Linux PkgTool.Core
+        run: |
+          set -euo pipefail
+          mkdir -p ~/libssl1.1
+          curl -fsSL -o /tmp/libssl1.1.deb \
+            http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          dpkg-deb -x /tmp/libssl1.1.deb ~/libssl1.1
+          rm -f /tmp/libssl1.1.deb
+          echo "LD_LIBRARY_PATH=$HOME/libssl1.1/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - name: Export build environment
+        run: |
+          echo "OO_PS4_TOOLCHAIN=$HOME/Code/ps4-toolchain" >> "$GITHUB_ENV"
+          echo "PKGTOOL_MODE=linux" >> "$GITHUB_ENV"
+
+      - name: Cache PS4 dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/litch-build/sysroot
+            ~/litch-build/aria2
+          key: litch-deps-${{ runner.os }}-${{ hashFiles('scripts/build-aria2.sh', 'scripts/fetch-deps.sh', 'toolchain/ps4-cross.cmake', 'toolchain/overlay/**', 'toolchain/patches/**') }}
+
+      - name: Build PS4 dependencies (OpenSSL, zlib, expat, curl, aria2)
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/build-aria2.sh all
+
+      - name: Host unit tests
+        run: make -C tests/host run
+
+      - name: Check toolchain
+        run: make check-toolchain
+
+      - name: Resolve release tag
+        id: tag
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and verify release package
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: bash scripts/package.sh "${RELEASE_TAG}"
+
+      - name: Upload .pkg artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: litch-pkg-${{ steps.tag.outputs.tag }}
+          path: |
+            release/Litch-${{ steps.tag.outputs.tag }}.pkg
+            release/Litch-${{ steps.tag.outputs.tag }}.pkg.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download .pkg artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: litch-pkg-${{ github.ref_name }}
+          path: release
+
+      - name: Extract changelog section for this tag
+        run: |
+          python3 - <<'PY'
+          import os, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag[1:] if tag.startswith("v") else tag
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          pattern = re.compile(r"^## \[" + re.escape(version) + r"\].*?(?=^## \[|\Z)", re.M | re.S)
+          match = pattern.search(text)
+          if not match:
+              raise SystemExit(f"CHANGELOG.md has no section for version {version}")
+          body = match.group(0).strip() + "\n"
+          open("release-body.md", "w", encoding="utf-8").write(body)
+          print(body)
+          PY
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          FILES=("release/Litch-${TAG}.pkg" "release/Litch-${TAG}.pkg.sha256")
+          for f in "${FILES[@]}"; do
+            [ -f "$f" ] || { echo "ERROR: missing release asset $f"; exit 1; }
+          done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-body.md
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --title "$TAG" --notes-file release-body.md
+          fi
