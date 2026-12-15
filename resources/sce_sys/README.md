@@ -5,7 +5,7 @@
 | Title | `Litch` |
 | Title-ID | `LTCH00001` (owner-chosen Dec 2026; replaces the `PKGD00001` placeholder) |
 | Content-ID | `IV0000-LTCH00001_00-LITCH00000000000` |
-| Version | `1.00` |
+| Version | `1.01` |
 
 - Canonical build values: `toolchain/env.mk` (used by the Makefile to
   generate `param.sfo` in `build/stage/sce_sys/`). `param.sjson` in this

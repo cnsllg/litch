@@ -34,7 +34,7 @@ files live only on your console.
 
 ## Installing Litch
 
-1. Copy `Litch-v1.0.pkg` to the console any way you like: FTP into
+1. Copy `Litch-v1.0.1.pkg` to the console any way you like: FTP into
    `/data/pkg/`, USB drive, or a PKG sender tool.
 2. On the PS4, open GoldHEN **Package Installer** and install it.
 3. Launch **Litch** from the home screen.

@@ -19,7 +19,7 @@ endif
 # placeholder. A title-id change installs as a new app alongside the
 # old placeholder build.)
 TITLE       := Litch
-VERSION     := 1.00
+VERSION     := 1.01
 TITLE_ID    := LTCH00001
 CONTENT_ID  := IV0000-LTCH00001_00-LITCH00000000000
 

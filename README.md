@@ -127,7 +127,7 @@ single file is not implemented yet.
 
 **Phase 10 — release:** `scripts/package.sh` does a clean build,
 verifies the package (`pkg_validate` + extracted `eboot.bin` hash equals
-the stage copy), and writes `release/Litch-v1.0.pkg` with its SHA-256
+the stage copy), and writes `release/Litch-v1.0.1.pkg` with its SHA-256
 checksum. The user guide is in `docs/user-guide.md`; QA results against
 the plan §15 matrix are recorded in `docs/qa-matrix.md`. Project code is
 MIT-licensed (`LICENSE`); bundled aria2 remains under GPLv2 with sources

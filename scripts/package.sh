@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RELEASE_NAME="Litch-v1.0"
+RELEASE_NAME="Litch-v1.0.1"
 ARTIFACT="release/${RELEASE_NAME}.pkg"
 
 echo "==> clean build"
