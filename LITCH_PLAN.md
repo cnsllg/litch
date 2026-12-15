@@ -3,7 +3,20 @@
 **Project name:** Litch\
 **Type:** Full PS4 application (fpkg / `eboot.bin`, **not a payload**, not a background program)\
 **Core function:** Receives download links from Telegram, resolves hosting links into direct links, downloads `.pkg` files to the internal hard disk with aria2 (multi-connection + resume), then installs them to be played on the same console. **There is no upload/mirror-to-cloud stage of any kind** (Google Drive, rclone, Telegram cloud, etc.) — unlike MLTB, which is indeed mirror-oriented, Litch stops at local storage + install.\
-**Document status:** v1.0 — 11 December 2026 (planning document, not code)\
+**Document status:** v1.0 planning baseline (11 December 2026) with a post-implementation
+addendum for release v1.0.1 (December 2026). Sections below remain the planning record;
+where they differ from the shipped code, the "Final (v1.0.1)" notes and phase status
+blocks override them:\
+- Resolver policy is **direct-link-first**: MediaFire (file/folder/password) +
+  generic direct resolver only. Pixeldrain/Vikingfile/Mocha handlers were removed.\
+- Configuration is entered via Settings (IME) or the LAN web configuration page
+  (QR code + per-launch token); USB config import was dropped.\
+- Resume uses `job_db` + `.aria2` control files (no aria2 `save-session`/`input-file`).\
+- Automatic install uses a BGFT storage task after `AppInstallPkg` is refused
+  (`0x80020012`), with `/data/pkg` + Package Installer fallback.\
+- UI text is English (repository language policy in `AGENTS.md`).\
+- Package identity: `LTCH00001` / `IV0000-LTCH00001_00-LITCH00000000000`, version `1.01`
+  (`toolchain/env.mk` is canonical; release artifacts under `release/`).\
 **Target firmware:** **11.00** (locked in) with the latest GoldHEN — testing and
 API behavior (especially `sceAppInstUtil`) are pinned to 11.00.\
 **Predecessor context:** research on MLTB (Anas), OrbisWeb, direct-stream-ps5, Remote PKG Installer — see [§17 Complete references](#17-complete-references)
@@ -39,7 +52,7 @@ API behavior (especially `sceAppInstUtil`) are pinned to 11.00.\
 
 Litch is a PS4 homebrew application that runs as a **full application**
 on GoldHEN-exploited firmware. The user opens Litch, then sends a link
-from Telegram (e.g. Pixeldrain, MediaFire, Vikingfile) to their own
+from Telegram (e.g. a MediaFire link or any direct `.pkg` link) to their own
 Telegram bot. Litch resolves that link into a direct link, downloads
 the `.pkg` file to the internal hard disk using **aria2** (converted into
 a static `libaria2` library, imitating how OrbisWeb does it), displays
@@ -49,9 +62,10 @@ Key architectural decisions already locked in by the project owner:
 
 - ✅ Full PS4 application, not a payload / not a background daemon.
 - ✅ The bot does **not** have to stay alive 24/7; the application is only opened when the user wants to download.
-- ✅ **No hardcoded token/key.** Every user brings their own Telegram bot and
-  hosting API key, entered via the application's Settings or a
-  `config.json` file imported from USB.
+- ✅ **No hardcoded token/key.** Every user brings their own Telegram bot; the
+  token is entered via the application's Settings (IME) or from a phone through
+  the LAN web configuration page (QR code shown on the Settings screen), then
+  stored in `/data/Litch/config.json` (USB import was dropped in Phase 8).
 - ✅ No intermediary server (relay/VPS). The Telegram bot is accessed directly by the
   application from the PS4 via HTTPS long-polling.
 - ✅ The download engine uses **the real aria2 ported to PS4** (not a
@@ -87,7 +101,8 @@ Key architectural decisions already locked in by the project owner:
   as in MLTB. The file's only destination is this console's internal HDD,
   to be installed and played locally.
 - Automatically bypassing CAPTCHA/Turnstile/Cloudflare managed challenges.
-  Such hosts use the `NeedsBrowser` path (§7), not a bypass.
+  Such host pages are not resolved; the user opens the page in a browser and
+  pastes the resulting direct link (generic direct resolver).
 - Downloading content the user does not own/have permission for; Litch is a generic
   download tool — responsibility for the content lies with the user.
 
@@ -100,16 +115,19 @@ Key architectural decisions already locked in by the project owner:
 - Full fpkg application: boots from the home screen, DualShock 4 UI, Settings, log.
 - Telegram client directly from the PS4: chat pairing, receive links, `/add`,
   `/status`, pause/resume/cancel, edit progress messages, completion/failure notifications.
-- Host resolvers: **generic direct link**, **Pixeldrain** (API + folder/list),
-  **MediaFire** (file, folder, password), **Vikingfile** (best-effort +
-  `NeedsBrowser`).
+- Host resolvers (final policy): **generic direct link** + **MediaFire**
+  (file, folder, password). Pixeldrain and Vikingfile handlers were planned
+  here but removed before release under the direct-link-first decision.
 - aria2 engine: segmented multi-connection, persistent resume, a queue of several
   jobs, per-host connection policies (single-connection for certain hosts).
 - Storage **only** on the internal HDD (`/data/Litch/` or equivalent), free-space check — no cloud destination of any kind.
 - Verification of `.pkg` files (magic header) before install; prevent installing HTML/error files.
-- Auto-install via `sceAppInstUtil` if proven to work on the target firmware;
-  official fallback: the file is copied to a location readable by GoldHEN's Package Installer.
-- Configuration import from USB (`config.json`) + entry via IME in Settings.
+- Auto-install: a **BGFT storage task** is the working automatic path on
+  FW 11.00 + GoldHEN (`AppInstallPkg` is attempted first and refused with
+  `0x80020012`); official fallback: the file is copied to `/data/pkg/` for
+  GoldHEN's Package Installer.
+- Configuration entry via IME in Settings or the LAN web configuration page
+  (QR code + per-launch token); USB config import was dropped.
 - User documentation: how to create a bot (BotFather), pairing, adding hosts.
 
 ### 3.2 Initially out of scope (post-1.0 backlog)
@@ -186,27 +204,36 @@ Following the OrbisWeb download manager pattern (`app/src/ui/dm/dm.cpp`):
    worker (blocking HTTP fetch); its result is enqueued as an `Add` to the engine.
    Fetching a host page must **not** be done on the engine thread or the UI thread.
 
+**Final (v1.0.1) thread model:** additionally a **pad input thread** (5 ms
+sampling with latched button edges), a dedicated **resolve worker thread**, a
+single **install worker thread** (the only thread that calls the installer),
+and a **web config server thread** (reads snapshots, queues pending settings
+for the UI thread). The UI thread owns the live `Settings` struct and all
+`job_db` writes. `AGENTS.md` §5 is authoritative for the shipped model.
+
 ### 5.3 Modules (mapped to the folder structure)
 
 | Module | Responsibility | Main dependencies |
 |---|---|---|
-| `source/main.cpp` | application lifecycle, engine start/stop order, clean shutdown (save-session) | all modules |
-| `source/app/application.*` | global context, thread orchestration | telegram, download, ui |
-| `source/app/settings.*` | load/save `config.json`, masking, USB import, validation | `cJSON`, `storage/paths` |
-| `source/app/job_db.*` | persistent jobs (original URL, gid, status, attempts, target file) | `cJSON`, atomic writes |
+| `source/main.cpp` | lifecycle: dirs → logger → settings → job_db → CA copy + renderer/font before sandbox escape → pad thread → `LeaveSandbox` → `NetInit` → downloads/telegram/web config → UI loop → clean stop (restore sandbox) | all modules |
+| `source/app/settings.*` | load/save `config.json`, masking, token validation | `cJSON`, `storage/paths` |
+| `source/app/job_db.*` | persistent jobs (original URL, gid, status, attempts, target file, subdir, content-id/title-id, moved_path) | `cJSON`, atomic writes |
 | `source/app/logger.*` | file log + summary for the Log screen; secret redaction | — |
+| `source/app/web_config_server.*` | LAN HTML config form, per-launch URL token, pending settings handed to the UI thread | `settings`, `platform` |
 | `source/telegram/telegram_client.*` | REST: `getMe`, `getUpdates`, `sendMessage`, `editMessageText`, `answerCallbackQuery` | `http_fetcher`, `cJSON` |
-| `source/telegram/telegram_poller.*` | polling loop, persistent offset, pairing whitelist | `telegram_client`, `settings`, `job_db` |
-| `source/telegram/commands.*` | parsing `/add`, `/start`, `/pair`, button callbacks | `resolver`, `download_manager` |
-| `source/resolver/*` | resolver contract + per-host implementations (§7) | `http_fetcher`, `cJSON` |
-| `source/download/http_fetcher.*` | shared libcurl HTTP client (GET/POST form/HEAD, cookie jar, redirect, size) | libcurl, OpenSSL |
-| `source/download/aria2_engine.*` | `libaria2` wrapper: session, thread, command queue, snapshot | `libaria2` (aria2 1.37.0) |
-| `source/download/download_manager.*` | queue policy, concurrency, retry, re-resolve on expiry | `aria2_engine`, `job_db`, `resolver` |
-| `source/installer/pkg_verify.*` | `.pkg` magic, header parsing (content-id, size), flatz `pkg.c` pattern | — |
-| `source/installer/pkg_installer.*` | `sceAppInstUtilAppInstallPkg`; `/data/pkg` fallback; `AppExists` check | libSceAppInstUtil |
-| `source/storage/paths.*` | `/data/Litch/...` paths, create folders, free-space check | `util_fs` |
-| `source/ui/*` | Queue/Settings/Log screens, progress bar, input forms | renderer, pad, ime |
-| `source/platform/*` | `scePad`, `sceImeDialog`, fs util, time wrappers | PS4 SDK |
+| `source/telegram/telegram_parse.*` | pure JSON update parsing (host-tested) | `cJSON` |
+| `source/telegram/telegram_poller.*` | long-polling, persistent offset, pairing whitelist, per-job progress cards | `telegram_client`, `settings`, `download_manager` |
+| `source/telegram/commands.*` | parsing `/add`, `/start`, `/pair`, `/status`, pause/resume/cancel, button callbacks, formatting | — (pure, host-tested) |
+| `source/resolver/*` | resolver contract + dispatch, MediaFire (page/folder/password) + `mediafire_parse`, generic direct-link preflight | `http_fetcher` |
+| `source/download/http_fetcher.*` | shared libcurl HTTP client (GET/POST form/JSON/HEAD/range, cookie jar, redirect, size) | libcurl, OpenSSL |
+| `source/download/aria2_engine.*` | `libaria2` wrapper: session, engine thread, command queue, 0.5 s snapshots, 60 s flush cycle | `libaria2` (aria2 1.37.0) |
+| `source/download/download_manager.*` | queue policy, resolve worker, install worker, re-resolve on expiry, move file, job_db sync | `aria2_engine`, `job_db`, `resolver`, `installer` |
+| `source/download/multipart.*` | multipart filename detection/sort key (host-tested) | — |
+| `source/installer/pkg_verify.*` | `.pkg` magic/header parsing (content-id, title-id, size) | `util_fs` |
+| `source/installer/pkg_installer.*` | `AppInstallPkg`, `/data/pkg` copy + retry, BGFT storage task, `AppExists` check | libSceAppInstUtil, libSceBgft |
+| `source/storage/paths.*` | `/data/Litch/...` paths, create folders | `util_fs` |
+| `source/ui/*` | `ui_main` Queue/Settings/Log screens, `job_menu` status-aware action items, renderer (VideoOut + FreeType + frame snapshot) | renderer, pad, ime |
+| `source/platform/*` | `pad` (5 ms sampling thread), `ime` (UTF-16), `util_fs`, `net_compat` (NetInit + DNS shim + getentropy), `sandbox` (GoldHEN syscall 500), `qr_code`, `ps4_syscall.h` | PS4 SDK |
 
 The complete folder structure is in the project's `README.md`.
 
@@ -217,9 +244,12 @@ The complete folder structure is in the project's `README.md`.
 ### 6.1 Configuration sources (priority order)
 
 1. `/data/Litch/config.json` — the user's active config.
-2. Import from USB: `<USB>/litch/config.json` (button in Settings) — the
-   fastest path for long tokens.
-3. Manual typing via IME on the Settings screen (one-time setup).
+2. LAN web configuration page (QR code on the Settings screen; the URL path
+   carries a per-launch config token shown only on the TV) — the main path
+   for entering long tokens from a phone.
+3. Manual typing via IME on the Settings screen (on-console editing).
+
+USB config import was dropped in Phase 8 in favour of the web form.
 
 An example schema is available in `config/config.example.json` (no real values).
 
@@ -229,31 +259,40 @@ An example schema is available in `config/config.example.json` (no real values).
 |---|---|---|
 | `telegram.bot_token` | yes | From the user's own @BotFather — format `id:secret` |
 | `telegram.allowed_chat_id` | pairing | `0` = not yet paired; filled automatically via `/pair` (§8) |
-| `hosts.pixeldrain.api_key` | no | Empty = anonymous Pixeldrain (tighter limits) |
+| `hosts.pixeldrain.api_key` | no | Legacy field kept for schema compatibility; the Pixeldrain handler was removed, so it is unused |
 | `download.max_concurrent` | default 3 | Concurrent active jobs |
-| `download.split` | default 8 | Connections per file (lowered for single-connection hosts) |
+| `download.split` | default 8 | Connections per file (MediaFire uses the user split) |
 | `download.dir` | `/data/Litch/downloads` | Download results folder |
-| `download.auto_install` | yes | Try automatic install after verification passes |
+| `download.auto_install` | yes | Install automatically after verification passes |
 | `download.delete_pkg_after_install` | no | Delete the pkg file after successful install |
+| `debug.debug_url` | default Apollo test package | Manual test link used by the Queue Triangle menu |
 
 ### 6.3 Security rules (implementation checklist)
 
-- [ ] No token/secret strings embedded in `eboot.bin` or the repo;
+- [x] No token/secret strings embedded in `eboot.bin` or the repo;
       the real `config.json` is in `.gitignore`.
-- [ ] Tokens & API keys are **never** written to logs; shown in the UI only with the last 4
-      characters (`•••••a1b2`).
-- [ ] Chats not on the whitelist are silently ignored (no reply).
-- [ ] 6-digit pairing codes expire in ≤5 minutes and are single-use.
-- [ ] TLS certificate verification always ON (`check-certificate=true`,
-      CA bundle from the package); no insecure mode in release builds.
-- [ ] The config folder lives only in this console's own application data; user
+- [x] Tokens & API keys are **never** written to logs; shown in the UI only with the last 4
+      characters (`*****a1b2`, or `****` for short values).
+- [x] Chats not on the whitelist are silently ignored (no reply once paired).
+- [x] 6-digit pairing codes expire in ≤5 minutes and are single-use.
+- [x] TLS certificate verification always ON (`check-certificate=true`,
+      CA bundle copied from `/app0/assets/cacert.pem` to `/data/Litch/cacert.pem`);
+      no insecure mode in release builds.
+- [x] The config folder lives only in this console's own application data; user
       documentation warns: do not share `config.json`.
 - [ ] (Optional follow-up) Per-domain custom cookies/User-Agents for specific
-      hosts — treated as credentials, empty by default.
+      hosts — not implemented; direct links paste as-is.
 
 ---
 
 ## 7. Link resolver design
+
+**Final policy (v1.0.1): direct-link-first** (owner decision, Dec 2026). Only
+MediaFire has a dedicated handler (proven live to yield direct links); every
+other host must already serve the file and goes through the generic direct
+resolver. `NeedsBrowser` remains in the planning contract below but is not part
+of the shipped `ResolverResult` (shipped: `Direct`, `Folder`, `Error`); host
+pages behind Turnstile/captcha are not resolved.
 
 ### 7.1 Resolver result contract (one for all hosts)
 
@@ -261,7 +300,7 @@ An example schema is available in `config/config.example.json` (no real values).
 ResolverResult =
   Direct       { url, filename?, size?, headers[], max_connections }
   Folder       { items[] { original url, filename, relative path, size? }, headers[] }
-  NeedsBrowser { host, instruction_message_for_user }   // e.g. Vikingfile/Turnstile
+  NeedsBrowser { host, instruction_message_for_user }   // planning only; not shipped
   Error        { string_code, message_for_user }      // e.g. wrong password, file missing
 ```
 
@@ -272,12 +311,15 @@ domain → resolver function (MLTB's `direct_link_generator()` dispatcher patter
 ### 7.2 Per host
 
 **A. Generic direct link** (`resolver/direct_link.*`)
-- URLs already ending in `.pkg` (or with an obviously binary file path) are accepted as-is.
-- Also used for direct links copied from the browser (the `NeedsBrowser` path).
-- Preflight: lightweight `HEAD`/range to get the file name (`Content-Disposition`)
-  and size if the server supports it.
+- **Shipped:** preflight `HEAD` (fallback `GET Range 0-0`); accepts a URL only
+  when it serves a file whose name ends in `.pkg` or whose `Content-Type` is
+  `application/octet-stream`; filename from `Content-Disposition`/basename.
+- Also used for direct links copied from the browser after any host's own
+  verification step.
+- Anything else fails with a clear "Not a .pkg file" message.
 
-**B. Pixeldrain** (`resolver/pixeldrain.*`)
+**B. Pixeldrain** (`resolver/pixeldrain.*`) — **removed before v1.0
+(direct-link-first; never live-verified).** Planned design kept for history:
 - File: `GET https://pixeldrain.com/api/file/<id>` with the user's API key if filled in
   (auth format verified in Spike S5; no key = anonymous).
 - Folder/list: expand `/api/list/<id>` into a list of `Folder` items.
@@ -301,7 +343,9 @@ domain → resolver function (MLTB's `direct_link_generator()` dispatcher patter
 - Supporting regex reference: `ChillQuant/direct-stream-ps5/resolver.py`
   proves the same extraction pattern works with plain HTTP fetch.
 
-**D. Vikingfile** (`resolver/vikingfile.*`)
+**D. Vikingfile** (`resolver/vikingfile.*`) — **removed before v1.0
+(direct-link-first; Turnstile-gated, verified live for Mocha as 403
+"Verification required").** Planned design kept for history:
 - Vikingfile's official documentation only provides an upload/metadata API; there is
   **no download endpoint**; direct links are issued after Turnstile in the browser.
 - [ ] Best-effort: if the page already contains `"link":"https://..."` or a
@@ -316,21 +360,22 @@ domain → resolver function (MLTB's `direct_link_generator()` dispatcher patter
 
 | Host | split | Required Referer | Notes |
 |---|---|---|---|
-| MediaFire | multi (user default) | `https://www.mediafire.com/` | CDN supports range |
-| Pixeldrain | multi | — | respect 429s from the API |
-| Vikingfile | **1** | `https://vikingfile.com/` | single-use token, avoid multi-stream |
+| MediaFire | multi (user default) | `https://www.mediafire.com/` | shipped; CDN supports range |
+| Pixeldrain | multi | — | handler removed before v1.0 |
+| Vikingfile | **1** | `https://vikingfile.com/` | handler removed before v1.0 |
 | 1fichier (future, spoken of) | **1** | `https://1fichier.com/` | has a wait limit |
-
-This list is stored as internal configuration data and can be updated
-via application updates, not scattered hardcoding.
 
 ### 7.4 Adding a new host (standard procedure)
 
+Per `AGENTS.md` §7.7, a host gets a dedicated handler **only** with a live proof
+that it yields direct links automatically, plus a fixture test.
+
 - [ ] Document the host's mechanism: official API / what scraping pattern / captcha?
-- [ ] If captcha (Turnstile/hCaptcha/Cloudflare managed) → `NeedsBrowser` path only,
-      do not promise a bypass.
-- [ ] Add one `resolver/<host>.*` file + one registry line; other hosts unchanged.
-- [ ] Add a saved (sanitized) HTML fixture to `tests/host/` and test extraction offline.
+- [ ] Prove live on console that it produces direct links automatically;
+      anti-bot gates are not bypassed (users paste browser-copied direct links).
+- [ ] Add one `resolver/<host>.*` file + one dispatch line; other hosts unchanged.
+- [ ] Split pure parsing into `resolver/<host>_parse.*` (host-testable) and add a
+      synthetic fixture under `tests/host/fixtures/`.
 - [ ] Set the split + Referer policy for that host.
 
 ---
@@ -345,7 +390,8 @@ via application updates, not scattered hardcoding.
 3. **Pairing**: the first message from an unknown chat is answered by the application
    with a 6-digit code shown on the TV screen; the user sends
    `/pair <code>` within ≤5 minutes → `allowed_chat_id` is stored permanently.
-   (Alternative: the user fills in the chat ID manually in Settings.)
+   (Pairing is the only way to set the chat id; the Settings screen shows the
+   current chat id as read-only status.)
 4. The update offset is saved to disk after each batch is processed → no
    command is executed twice after a restart (Telegram queues
    updates for ±24 hours, so links sent before the application is opened are still received).
@@ -365,12 +411,11 @@ via application updates, not scattered hardcoding.
 
 ### 8.3 Telegram error handling
 
-- [ ] `401` wrong token → the poller stops, the UI marks "Invalid token".
-- [ ] `409` conflict (token used elsewhere) → backoff, clear message on the Log screen.
-- [ ] Unsupported link / `NeedsBrowser` → an instructional reply, not a traceback.
-- [ ] A message containing multiple URLs → each URL becomes a separate job in one queue.
-- [ ] Group chats: only the paired chat is served; document bot
-      privacy mode in groups if the user pairs a group (usually a private chat is used).
+- [x] `401` wrong token → the poller stops, the UI marks "Invalid token".
+- [x] `409` conflict (token used elsewhere) → backoff 30 s, clear message on the Log screen.
+- [x] Unsupported page link / resolver error → an instructional reply, not a traceback.
+- [x] A message containing multiple URLs → each URL becomes a separate job in one queue.
+- [x] Group chats: only the paired chat is served; strangers are ignored after pairing.
 
 ---
 
@@ -402,20 +447,20 @@ Imitating OrbisWeb (`scripts/build-aria2.sh` + `app/src/ui/dm/dm.cpp`):
 | `continue` | `true` | resume via `.aria2` control files |
 | `file-allocation` | `none` | PS4 libc has no fallocate |
 | `disable-ipv6` | `true` | PS4 network resolver is IPv4 |
-| `ca-certificate` | `/app0/data/cacert.pem` | CA bundle embedded in the package |
+| `ca-certificate` | `/data/Litch/cacert.pem` | CA bundle copied from `/app0/assets/cacert.pem` before the sandbox escape |
 | `check-certificate` | `true` | TLS security |
 | `max-concurrent-downloads` | from config (default 3) | limit disk/network load |
 | `split` / `max-connection-per-server` | from config, **lowerable per download** | host policy §7.3 |
 | `min-split-size` | `1M` | avoid micro-chunks |
-| `save-session` | `/data/Litch/aria2/session.txt` | last session queue |
-| `save-session-interval`, `auto-save-interval` | `20` | prevent losing position on crash |
-| `input-file` | session.txt if present at start | restore the previous session |
+| `save-session`, `save-session-interval`, `auto-save-interval`, `input-file` | **not used** | rejected in Spike S1: libaria2 session restore proved unreliable; `job_db` is authoritative |
+| periodic flush cycle | engine pauses/unpauses active jobs every 60 s | bound crash progress loss (`.aria2` is only flushed on pause/finish/shutdown) |
 | `no-conf` | `true` | ignore `~/.aria2/aria2.conf` |
 | `max-tries` / `retry-wait` / `connect-timeout` / `timeout` | `5` / `3` / `20` / `40` | home-network resilience |
 | `disk-cache` | `16M` | reduce HDD seeking at 5400rpm on old consoles |
 | `summary-interval` | `0` | turn off aria2 console output |
 | `log`, `console-log-level` | log file, `error` | do not dirty the screen |
 | `seed-time` | `0` | do not seed (torrent outside initial scope) |
+| `disable-ipv6`, `file-allocation` | `true` / `none` | resolver is IPv4; PS4 libc has no fallocate |
 
 Per-download options at `addUri`: `dir` (job folder), `out` (final file name),
 `header` (Referer/Cookie/UA from resolution), `split`/`max-connection-per-server`
@@ -423,17 +468,20 @@ from the host policy.
 
 ### 9.3 Resume & expired direct links
 
-- [ ] `job_db` stores per job: original URL, target file name, last aria2 gid,
-      host header/policy, number of resolve attempts.
-- [ ] At application start: load the aria2 session (`input-file`) → jobs still
-      in progress automatically continue with `continue=true`.
-- [ ] If a job errors because its link expired (403/404 after previously running):
-      `download_manager` re-invokes the resolver on the original URL, deletes the
-      old aria2 entry **without deleting the partial file**, then `addUri` again
-      with the same `out` + `continue=true`.
-- [ ] If the server does not support Range (resume refused): restart that file
-      from zero and record it in the job (`restarted_not_resumable`), continue the other jobs as usual.
-- [ ] Re-resolve attempt limit (e.g. 3×) → `failed` status + a friendly Telegram message.
+- [x] `job_db` stores per job: original URL, target file name, last aria2 gid,
+      status, number of resolve attempts (plus optional subdir, content-id/title-id,
+      moved_path).
+- [x] At application start: load `job_db` (not an aria2 session) → completed-on-disk
+      jobs are recognised and not re-downloaded; unfinished jobs are re-resolved
+      from their origin URLs and re-added with `continue=true` + `.aria2` control
+      files.
+- [x] If a job errors because its link expired/transient (aria2 error codes
+      3/22/6/2/29): `download_manager` re-invokes the resolver on the original URL,
+      removes the old aria2 entry **without deleting the partial file**, then
+      `addUri` again with the same `out` + `continue=true`.
+- [ ] If the server does not support Range (resume refused): aria2 restarts that
+      file from zero; no dedicated `restarted_not_resumable` flag is recorded yet.
+- [x] Re-resolve attempt limit (3×) → `failed` status + a friendly Telegram message.
 
 ### 9.4 Engine interface (internal contract)
 
@@ -460,17 +508,29 @@ Stage order after a `complete` download from aria2:
    the job status becomes `failed_verify` + a clear message.
 2. **Already-installed check**: `sceAppInstUtilAppExists(titleId)` — if it already exists,
    offer/mark "already installed" (overwrite behavior follows the API; record the spike result).
-3. **Automatic install**: `sceAppInstUtilInitialize()` then
-   `sceAppInstUtilAppInstallPkg(path, 0)`; poll progress if the API provides it.
-   (This mechanism is used by modern homebrew loaders; its availability depends on
-   the firmware/HEN of the caller — proven in Spike S2.)
-4. **Official fallback** (if automatic install fails): the file is prepared in a location
-   readable by GoldHEN's Package Installer (`/data/pkg/…`) and the user is asked
-   to install it from the Package Installer menu; Litch displays the steps.
-   A further alternative: the Remote PKG Installer BGFT path (HTTP URL) — noted
-   as a backup plan, not pursued before S2 proves the need.
+3. **Automatic install (final, Spike S2):** load
+   `ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL` before `sceAppInstUtilInitialize()`
+   (calling Initialize without it crashed with CE-34878-0), then
+   `GetTitleIdFromPkg` / `AppExists` / `AppPrepareOverwritePkg` and
+   `AppInstallPkg(path, 0)`. On FW 11.00 + GoldHEN that call is **refused with
+   `0x80020012`** for this caller, so the three-stage chain continues:
+   a) `AppInstallPkg(downloads path)`; b) stream-copy to `/data/pkg/<filename>`
+   with a fixed 1 MiB heap buffer (a 1 MiB stack buffer crashed the install
+   worker) and retry `AppInstallPkg(dest)`; c) **BGFT storage task**: load
+   `ORBIS_SYSMODULE_INTERNAL_BGFT`, `sceBgftServiceIntInit` with a
+   caller-provided 1 MiB heap, `RegisterTaskByStorageEx` on the physical path
+   `/user/data/pkg/<file>`, start + poll 64-bit native progress (64-byte
+   struct, `static_assert` verified) until complete or 15 min; unregister
+   unless timed out. This BGFT path **succeeded live on console** and is the
+   working automatic-install path.
+4. **Official fallback** (if all automatic paths fail): the `/data/pkg/` copy
+   remains and Litch shows Package Installer instructions with the return
+   codes (UI and Telegram). Startup detects a manual install via `AppExists`
+   for a title-id and marks the record `installed`.
 5. **Post-install**: optionally delete the pkg file (`delete_pkg_after_install`),
-   mark the job `installed`, send a Telegram notification "...already installed, happy playing".
+   mark the job `installed`, send a Telegram notification. Installs run only on
+   the single install worker thread; `Jobs()` (UI thread) only enqueues
+   `waiting_install` and the worker flips it to `installing`.
 
 ---
 
@@ -480,10 +540,10 @@ Stage order after a `complete` download from aria2:
 
 | Screen | Main content |
 |---|---|
-| **Queue** (home) | Job list: file name (neatly truncated), progress bar, %, speed, ETA, completed/total size, status icons (queued/downloading/paused/complete/failed/install). The header shows bot status (@username / not yet paired / invalid token) and free disk space. |
-| **Job detail / options** | Details of one job + actions: Pause/Resume/Cancel/Delete file/Reinstall. |
-| **Settings** | Bot token (masked), `getMe` test status, pairing chat (+ code shown), Pixeldrain API key, split & concurrency, auto-install, USB config Import button, Pixeldrain Test button. |
-| **Log** | Latest (redacted) log lines for diagnosis without a PC. |
+| **Queue** (home) | **Final (v1.0.1):** icon grid + detail overview (extracted PKG icon, file name, progress, %, speed, completed/total size, status, per-job event log). The header shows bot status (@username / not yet paired / invalid token) and free disk space. |
+| **Job detail / options** | Details of one job + Triangle action menu (status-aware): Pause/Resume, Install/Reinstall, Retry, Move file… (directory input prefilled with `/data/pkg`; persists `moved_path`), Delete, Add from Debug URL. Delete is omitted while an install is in flight. |
+| **Settings** | Bot token (masked), `getMe` test status, pairing chat + 6-digit code with countdown, split & concurrency, auto-install, delete-pkg-after-install, Debug URL, web configuration QR code + address. Pixeldrain/USB items were dropped. |
+| **Log** | Latest (redacted) log lines (last 22 lines) for diagnosis without a PC. |
 
 ### 11.2 Pad controls (proposed, final at implementation)
 
@@ -499,15 +559,22 @@ Stage order after a `complete` download from aria2:
 
 ### 11.3 Text input
 
-- Long tokens (±46 characters) are very uncomfortable to type via the pad IME →
-  the main path is **importing `config.json` from USB**; the IME is only a fallback.
-- USB keyboard support if detected (OrbisWeb pattern) as an optional UX improvement in Phase 8+.
+- Long tokens (±46 characters) are uncomfortable to type via the pad IME →
+  the main path is the **LAN web configuration page** opened from the Settings
+  QR code (per-launch config token in the URL, shown only on the TV); the IME
+  remains for on-console edits. USB import was dropped (Phase 8).
+- IME buffers are UTF-16 on the console (`platform/ime.cpp` converts explicitly);
+  after abort it waits for status to leave RUNNING before `sceImeDialogTerm()`.
+- Full USB keyboard/mouse support remains post-1.0 backlog.
 
 ### 11.4 Display principles
 
-- Indonesian language for user-facing text (string structure ready to be localized).
+- **English** for all user-facing text (repository language policy,
+  `AGENTS.md` §2; the earlier Indonesian plan note was superseded).
 - Size numbers use human-readable binary units (MiB/GiB), speeds B/s.
 - No animation that sacrifices progress readability; UI snapshots 2×/second are enough.
+- The modal action menu freezes the scene with a renderer snapshot
+  (`CaptureFrame`/`RestoreFrame`) and redraws only its panel.
 
 ---
 
@@ -516,35 +583,48 @@ Stage order after a `complete` download from aria2:
 ### 12.1 Inside the package (read-only, `/app0`)
 
 ```
-/app0/data/cacert.pem        Mozilla CA bundle (update periodically via new releases)
+/app0/assets/cacert.pem      Mozilla CA bundle (update periodically via new releases)
+/app0/assets/fonts/          Gontserrat-Regular.ttf (+ OFL.txt)
 /app0/sce_sys/...            param, icon, pic
 ```
+
+The `create-gp4` rootdir skeleton has no new top-level `data/` folder, so
+extra payload ships under `/app0/assets/`. `main.cpp` copies the CA bundle to
+`/data/Litch/cacert.pem` and initializes the renderer/font **before**
+`LeaveSandbox()`, because `/app0` stops resolving after the sandbox escape.
 
 ### 12.2 On the console HDD (writable, unsandboxed like OrbisWeb's `/data/Wisp`)
 
 ```
 /data/Litch/
-├── config.json              bot token, allowed_chat_id, api key, settings
+├── config.json              bot token, allowed_chat_id, settings (never share)
 ├── telegram_offset.txt      last getUpdates offset
-├── jobs.json                persistent jobs (original URL <-> gid, status)
+├── jobs.json                persistent jobs (origin URL <-> gid, status, attempts,
+│                            subdir, content_id, title_id, moved_path)
+├── cacert.pem               copy of /app0/assets/cacert.pem (made before sandbox escape)
 ├── downloads/
 │   ├── <file>.pkg           final result
-│   ├── <file>.pkg.aria2     aria2 resume control file
-│   └── <job-folder>/...     contents of the resolved folder (host folder)
-├── aria2/
-│   └── session.txt          aria2 save-session
+│   ├── <file>.pkg.aria2     aria2 resume control file (flushed on pause/finish/shutdown)
+│   └── <job-folder>/...     shared subfolder for resolved folder jobs
+├── aria2/                   runtime directory created at startup
 └── logs/
     ├── app.log
     └── aria2.log
 ```
 
+There is **no `session.txt`**: aria2 `save-session`/`input-file` are not used
+(rejected in Spike S1); `jobs.json` is the authoritative resume state.
+
 Write rules:
 
-- [ ] Atomic writes for `config.json` & `jobs.json` (write `.tmp` then rename).
-- [ ] Create folders idempotently at start (`mkdir` safe if already present).
-- [ ] Before enqueueing: check free space (`statvfs`) ≥ file size if known
-      (or a safe margin if the size is unknown) → a friendly failure, not mid-download.
-- [ ] File names from the server/host are sanitized (remove path traversal `../`, illegal PS4 FS characters).
+- [x] Atomic writes for `config.json` & `jobs.json` (write `.tmp` then rename).
+- [x] Create folders idempotently at start (`mkdir` safe if already present).
+- [x] Before enqueueing: check free space via `util::FreeSpaceBytes` (raw FreeBSD
+      `statfs` syscalls 396/397/395 after `LeaveSandbox()`; libc `statvfs` is a
+      broken stub) ≥ file size if known → a friendly failure, not mid-download.
+      Unparseable results fall back to unknown (-1) and skip the precheck.
+- [x] File names from the server/host are sanitized per path segment (remove
+      path traversal `../`, illegal PS4 FS characters); duplicate names get ` (2)`, ` (3)`…
 
 ---
 
@@ -555,28 +635,27 @@ Write rules:
 | Component | Choice / notes | Decided in |
 |---|---|---|
 | Test console | PS4 firmware **11.00** + latest GoldHEN (supports up to 14.02) — test target locked to 11.00 | Locked (project owner) |
-| PS4 toolchain | **ps4-kit** (iHaiDeeZ, an OpenOrbis derivative, clang 21 + libc++) **or** stock OpenOrbis + ports — one of them, not both | Spike S1 |
+| PS4 toolchain | **Stock OpenOrbis** (chosen in Spike S1; host clang/lld 18) + self-built static deps sysroot in `~/litch-build/sysroot`; ps4-kit rejected (not standalone) | Done — Spike S1 |
 | Host build system | Windows + **WSL2 (Linux)** recommended (following how OrbisWeb builds) | Phase 0 |
-| Application language | C++17/20 (`libaria2` is C++), a little C for SDK wrappers | — |
-| fpkg wrapper | the chosen toolchain's packaging scripts (`gp4`/param) + **fake-sign** for GoldHEN | Phase 10 |
-| Git | version control; private repo until a licensing/distribution decision is made | Phase 0 |
+| Application language | C++17 (`libaria2` is C++), a little C for SDK wrappers | — |
+| fpkg wrapper | stock OpenOrbis `create-fself`/`create-gp4`/`pkg_build` + fake-sign for GoldHEN; `.pkg` built via `PkgTool.Core.dll` on Windows dotnet (roll-forward) | Phase 10 |
+| Git | version control; project code MIT, aria2 GPLv2 obligations fulfilled via pinned tarball + build scripts | Phase 10 |
 
 ### 13.2 Native libraries in the application
 
 | Library | Role | Source / reference version |
 |---|---|---|
-| **aria2 1.37.0** → `libaria2.a` | download engine: HTTP/HTTPS/FTP, segmented, resume, `.aria2` control | upstream aria2; statically built following OrbisWeb's `build-aria2.sh` (SHA-256-verified tarball) |
-| **OpenSSL 3.x** | TLS for aria2 & libcurl; CA bundle from the package | from the ps4-kit/OpenOrbis ports sysroot (exact version locked at the first build) |
+| **aria2 1.37.0** → `libaria2.a` | download engine: HTTP/HTTPS/FTP, segmented, resume, `.aria2` control | upstream aria2; statically built by `scripts/build-aria2.sh` (SHA-256-pinned tarball) |
+| **OpenSSL 3.5.x** | TLS for aria2 & libcurl; CA bundle from the package | cross `BSD-x86_64`, built into `~/litch-build/sysroot` |
 | **zlib** | aria2 compression | toolchain sysroot |
 | **expat** | aria2 XML (metalink/internal RPC) | toolchain sysroot |
-| **libcurl** | resolver fetch + Telegram REST, cookie jar, redirect, POST forms | toolchain ports (lock the version at fetch-deps) — ensure **one** shared OpenSSL with aria2 so there are no duplicate TLS symbols |
-| **cJSON** | JSON parsing: config, Telegram, Pixeldrain/MediaFire APIs | vendored single file, version + checksum pinned |
-| **Dear ImGui** (optional) | text UI/overlay if the chosen renderer supports it | decided in Spike S1 together with the render backend |
-| **libarchive** (later phase) | archive/ZIP extraction if multipart files are handled | OrbisWeb pattern; only if the multipart scope is opened |
+| **libcurl 8.12.1** | resolver fetch + Telegram REST, cookie jar, redirect, POST forms | built statically for PS4 (`ENABLE_THREADED_RESOLVER=OFF`, sync resolver via `net_compat` shim); shares the same OpenSSL as aria2 |
+| **cJSON** | JSON parsing: config, jobs, Telegram, MediaFire API | vendored 1.7.18, checksums in `source/third_party/README.md` |
+| **Dear ImGui** | not used | VideoOut rasterizer sample + system FreeType chosen in Spike S1 |
+| **libarchive** | post-1.0 backlog for joining/extracting multipart archives | not linked today |
 
-The UI render backend (ps4-kit's VideoOut presenter vs the OpenOrbis sample rasterizer
-vs an SDL2 port) is a Spike S1 decision — the `ui/` module structure is made so the
-backend can be swapped without touching queue/settings logic.
+The UI render backend (OpenOrbis-sample VideoOut rasterizer + system FreeType)
+was chosen in Spike S1; Dear ImGui and ps4-kit's presenter are not used.
 
 ### 13.3 PC tooling & auxiliary devices
 
@@ -586,7 +665,7 @@ backend can be swapped without touching queue/settings logic.
 | `python3` | toolchain packaging/utility scripts |
 | `curl` / `wget` in WSL | test resolver endpoints from a PC before the PS4 |
 | PKG Sender / Package Installer (GoldHEN) | send test fpkg files to the console without USB |
-| USB flash drive | initial install path + `config.json` import |
+| USB flash drive | optional way to copy the `.pkg` to the console (config import was dropped) |
 | FTP (GoldHEN server / PC client) | quickly copy logs & test files |
 | Wireshark (optional) | TLS/host diagnosis when a resolver misbehaves |
 | Resolver simulator on PC (small Python script) | reproduce host HTML extraction before porting it to C++ |
@@ -596,17 +675,18 @@ backend can be swapped without touching queue/settings logic.
 | Service | Requirement |
 |---|---|
 | Telegram Bot API (`api.telegram.org`) | bot from @BotFather per user; token in the user's config |
-| Pixeldrain API | optional API key owned by the user; without a key, anonymous mode |
+| Pixeldrain API | **not used** — handler removed in the direct-link-first cleanup |
 | MediaFire | public pages + folder API 1.5 (no key, like MLTB) |
-| VikingFile | public page; normal downloads require Turnstile in a browser |
-| Mozilla CA bundle | embedded `cacert.pem` file; update at release time |
+| VikingFile | **not used** — handler removed (Turnstile-gated); paste a browser-copied direct link instead |
+| Mozilla CA bundle | embedded `/app0/assets/cacert.pem`; update at release time |
 
-### 13.5 The `fetch-deps` file must lock down
+### 13.5 The dependency fetch must lock down (final)
 
-- [ ] File names, official URLs, **SHA-256** for: the aria2 tarball, cJSON, ImGui (if used).
-- [ ] Build output versions from the toolchain ports recorded in `toolchain/env.mk`
-      after the first successful build (libcurl/OpenSSL/zlib/expat).
-- [ ] All downloads go to a local build folder ignored by git (e.g. `~/.cache/litch-build` like OrbisWeb's `~/wisp-build`), **not** committed.
+- [x] File names, official URLs, **SHA-256** for the aria2/OpenSSL/zlib/expat/curl
+      tarballs in `scripts/fetch-deps.sh`; cJSON vendored with checksums in
+      `source/third_party/README.md` (ImGui is not used).
+- [x] Built dependency versions recorded in `scripts/build-aria2.sh` / `toolchain/env.mk`.
+- [x] All downloads/extractions/builds go to `~/litch-build/` outside the repo, **not** committed.
 
 ---
 
@@ -623,7 +703,7 @@ backend can be swapped without touching queue/settings logic.
 - [x] Target firmware **locked: 11.00 + latest GoldHEN** (GoldHEN supports up to 14.02; testing is pinned to 11.00) — written in the README & this document.
 - [x] Set up WSL2/Linux and the chosen toolchain (ps4-kit/OpenOrbis), verify the "hello world" sample can become an fpkg & install. *(Verified 11 Dec 2026: WSL2 + stock OpenOrbis, the Litch hello-world fpkg built via `make`, installed & opened from the home screen on the target console — a moving green bar was rendered. The final ps4-kit vs OpenOrbis decision remains in Spike S1.)*
 - [x] `.gitignore`: the real `config.json`, deps build folders, fpkg artifacts.
-- [x] Decide the application's placeholder title-id/content-id in `resources/sce_sys/` (`PKGD00001` / `IV0000-PKGD00001_00-LITCH00000000000`; canonical in `toolchain/env.mk`, mirrored in `resources/sce_sys/param.sjson`).
+- [x] Decide the application's placeholder title-id/content-id in `resources/sce_sys/` (`PKGD00001` / `IV0000-PKGD00001_00-LITCH00000000000`; canonical in `toolchain/env.mk`, mirrored in `resources/sce_sys/param.sjson`). *(Superseded in Phase 10/Release 1.0.1: final identity is title-ID `LTCH00001`, content-ID `IV0000-LTCH00001_00-LITCH00000000000`, version `1.01`.)*
 - [x] Copy the project folder structure (already created) + `config.example.json` (dir aligned to `/data/Litch/downloads`).
 
 **Deliverable:** an installable "hello world" fpkg shown on the home screen.
@@ -810,7 +890,8 @@ gate, by design until the install phase.
       `/api/file/<id>/info` with availability/captcha mapping; download
       preflighted to the CDN URL and the key is never forwarded to a
       non-pixeldrain host; `/u/` + `/l/` + `/api/file|list/` forms; lists
-      expand to one job per file.)*
+      expand to one job per file.)* **Removed before v1.0** in the
+      direct-link-first cleanup (never live-verified).
 - [x] **MediaFire** (§7.2C): files (including scrambled + password + repair link)
       and the recursive folder API 1.5.
       *(Extraction order: `data-scrambled-url` base64 → `downloadButton` →
@@ -822,10 +903,11 @@ gate, by design until the install phase.
       path with clear instructions; a pasted direct link accepted by the generic resolver.
       *(Page JSON `"link"` / `download-link` anchor extraction, otherwise
       `NeedsBrowser` with the browser instructions; pasted `/download/`
-      links resolve directly under the policies below.)*
+      links resolve directly under the policies below.)* **Removed before
+      v1.0** in the direct-link-first cleanup (Turnstile-gated).
 - [x] Per-host policies (§7.3) applied as per-download aria2 options.
-      *(MediaFire: Referer + user split. Pixeldrain: user split, auth
-      header only to pixeldrain.com. Vikingfile: split 1 + Referer.)*
+      *(Final: MediaFire gets `Referer: https://www.mediafire.com/` + user
+      split. Pixeldrain/Vikingfile policies were removed with their handlers.)*
 - [x] Saved (sanitized) host HTML fixtures for `tests/host/`; extractors tested offline.
       *(Synthetic fixtures under `tests/host/fixtures/`; pure parsers in
       `*_parse.cpp` host-tested — 168 checks total.)*
@@ -944,9 +1026,10 @@ folders dropped with its handler in the direct-link-first cleanup;
 pasted direct links from any folder host still download individually.)
 **Exit criteria:** a 10+-file folder completes from Telegram with no UI intervention.
 
-**Phase 9 status:** implementation complete (host tests 199 checks; PS4
-build verified and deployed via FTP). Console verification with a real
-10+-file MediaFire folder from Telegram is pending.
+**Phase 9 status:** implementation complete (host tests 199 checks at the
+time; final suite at v1.0.1 is 245 checks; PS4 build verified and deployed via
+FTP). Console verification with a real 10+-file MediaFire folder from Telegram
+is pending.
 
 ### Phase 10 — Packaging, thorough QA, release
 
@@ -954,9 +1037,10 @@ build verified and deployed via FTP). Console verification with a real
 
 - [x] `scripts/package.*`: final gp4/param (application name "Litch", icon, pic),
       fake-sign, install smoke tests from USB & PKG Sender.
-      *(Final arrow artwork in `resources/sce_sys/`; `scripts/package.sh`
-      does a clean build, `pkg_validate` + extracted-eboot hash check,
-      and writes `release/Litch-v1.0.pkg` + `.sha256`.)*
+      *(Final artwork in `resources/sce_sys/` is generated from `docs/Litch.png`
+      by `scripts/gen-artwork.py`; `scripts/package.sh` does a clean build,
+      `pkg_validate` + extracted-eboot hash check, and writes
+      `release/Litch-vX.pkg` + `.sha256`.)*
 - [x] Run the §15 QA matrix; fix critical findings.
       *(Results recorded in `docs/qa-matrix.md`; open items are explicitly
       risk-accepted there.)*
@@ -979,6 +1063,16 @@ build verified and deployed via FTP). Console verification with a real
 (`pkg_validate` + eboot hash equals stage) and checksummed by
 `scripts/package.sh`; reproducible from git tag `v1.0`.
 
+**Release 1.0.1 status:** complete — tag `v1.0.1`, artifact
+`release/Litch-v1.0.1.pkg` + `.sha256`, `VERSION` bumped to `1.01` in
+`toolchain/env.mk` (canonical; mirrored in `resources/sce_sys/param.sjson`).
+Post-1.0 changes: Queue icon grid + detail overview with extracted PKG icons,
+status-aware Triangle action menu (Pause/Resume, Install/Reinstall, Retry,
+Move file… with persisted `moved_path`, Delete, Add from Debug URL), per-job
+event logs, UTF-16 IME buffers + abort completion wait, frame-snapshot modal
+menu, Telegram progress cards with English template and system block (disk,
+aggregate speed, uptime, total). Host suite: 245 checks, 0 failures.
+
 ### Post-1.0 backlog
 
 - Torrent/magnet via aria2 (DHT is already supported by the build; just UI & seeding policy remain).
@@ -993,12 +1087,18 @@ build verified and deployed via FTP). Console verification with a real
 
 ### 15.1 Host unit tests (PC)
 
-- [ ] Resolver extraction against saved HTML fixtures per host & per variant
-      (MediaFire normal/scrambled/password/folder; Pixeldrain list; Vikingfile embedded).
-- [ ] `job_db`: save/load, file corruption (safe fallback), schema migration.
-- [ ] `settings`: example config parsing, token masking, field validation.
-- [ ] File-name sanitization (`../`, illegal characters) & human-readable size parser.
-- [ ] Telegram reply parser (`getUpdates` batch containing message + callback_query).
+- [x] Resolver extraction against saved HTML fixtures per host & per variant
+      (MediaFire normal/scrambled/password/folder; Pixeldrain/Vikingfile fixtures
+      dropped with their handlers in the direct-link-first cleanup).
+- [x] `job_db`: save/load, file corruption (safe fallback with `.corrupt` backup),
+      schema round-trip.
+- [x] `settings`: example config parsing, token masking, token/config validation.
+- [x] File-name sanitization (`../`, illegal characters), URL password redaction
+      & stream copy.
+- [x] Telegram reply parser (`getUpdates` batch containing message + callback_query)
+      and command parsing.
+- [x] QR encoder structure, multipart ordering, PKG header verification, UI
+      job-menu mapping — 245 checks total via `make -C tests/host run`.
 
 ### 15.2 Console integration tests (required matrix)
 
@@ -1011,9 +1111,9 @@ build verified and deployed via FTP). Console verification with a real
 | Telegram: link sent before Litch is opened (<24 hours) | processed once the poller runs, exactly once |
 | Wrong bot token / replaced in Settings | a clear error, no crash-loop |
 | A foreign chat messages the bot | ignored |
-| Pixeldrain with & without an API key | without a key: limited success / limit message; with a key: correct metadata |
-| Password-protected MediaFire (`url::password`) | resolves; a wrong password → the right message |
-| Plain Vikingfile | a followable `NeedsBrowser` reply; a pasted direct link succeeds (split=1) |
+| Pixeldrain link page | Handler removed (direct-link-first) — a pasted direct link downloads via the generic resolver |
+| Password-protected MediaFire (`url::password`) | resolves; a wrong password → the right message (fixture/host-tested; live pending) |
+| Plain Vikingfile / anti-bot host page | Not resolved; a pasted browser-copied direct link succeeds via the generic resolver |
 | An HTML file disguised as `.pkg` | fails verification, not installed |
 | Disk almost full | enqueueing rejected early with a free-space message |
 | Pkg already installed | behavior per the S2 result, no corruption |
@@ -1032,14 +1132,14 @@ build verified and deployed via FTP). Console verification with a real
 | Risk | Impact | Mitigation |
 |---|---|---|
 | The `libaria2` build does not adapt to the chosen toolchain | the download foundation is delayed | Spike S1 **first**; OrbisWeb's patch pattern is already documented; a custom curl-engine fallback only if S1 fails completely |
-| `AppInstallPkg` is refused for fpkg callers on the target firmware | automatic install fails | The `/data/pkg` + Package Installer fallback; the BGFT path noted as a backup |
-| A host changes its page/API structure | a resolver breaks suddenly | Isolated per-host resolvers; fixtures + tolerant multi-pattern extraction; clear per-host error messages |
-| Anti-bot hosts strengthen their challenges | links cannot be resolved natively | The `NeedsBrowser` path + accepting pasted direct links; no bypass promised |
-| Short-lived / IP-bound direct links | resume fails | Re-resolve from the original URL (§9.3), an attempt limit, then a friendly failure |
-| The PS4 clock drifts → all TLS fails | looks like "broken internet" | Cert-error-pattern detection → a specific message to check the console date/time |
-| Token/cookie leaks via logs | the user's account is threatened | Centralized redaction in `logger`, UI masking, a log review before release |
-| GPL-licensed code questioned when shared | legal obligations | A licensing decision in Phase 10 before any public distribution; MLTB's pattern studied (MIT), not copied wholesale |
-| Internal disk fills up mid-way through a large folder | the download fails at the end | Free-space preflight per job & per folder |
+| `AppInstallPkg` is refused for fpkg callers on the target firmware | automatic install fails | **Resolved in Spike S2:** BGFT storage task is the working automatic path; `/data/pkg` + Package Installer fallback remains if all paths fail |
+| A host changes its page/API structure | a resolver breaks suddenly | Isolated per-host parsers (`*_parse.cpp`); fixtures + tolerant multi-pattern extraction; clear per-host error messages |
+| Anti-bot hosts strengthen their challenges | links cannot be resolved natively | Direct-link-first: no bypass promised; users paste browser-copied direct links (generic resolver accepts any URL serving a `.pkg`/octet-stream) |
+| Short-lived / IP-bound direct links | resume fails | Re-resolve from the original URL (§9.3), an attempt limit (3), then a friendly failure |
+| The PS4 clock drifts → all TLS fails | looks like "broken internet" | TLS errors surface clearly; user guide / Log screen advise checking the console date/time first |
+| Token/cookie leaks via logs | the user's account is threatened | Centralized redaction in `logger` (token pattern + `SetSecret`), URL password redaction, UI masking; no URLs/paths/bodies logged by the web config server |
+| GPL-licensed code questioned when shared | legal obligations | **Resolved:** project code MIT (`LICENSE`); aria2 GPLv2 obligations fulfilled via pinned tarball + build scripts in this repo; MLTB's pattern studied (MIT), code rewritten in C++ |
+| Internal disk fills up mid-way through a large folder | the download fails at the end | Free-space preflight per job & per folder via raw `statfs` syscalls after sandbox escape |
 
 ---
 
@@ -1119,9 +1219,9 @@ All of the following links were traced/read during the context research (Dec 202
 | D1 | Target firmware + GoldHEN | **LOCKED: 11.00 + latest GoldHEN (support up to 14.02)** | Done — project owner, 11 Dec 2026 |
 | D2 | Toolchain | **Stock OpenOrbis** (proven end-to-end in S1, 11 Dec 2026) | Done — Spike S1 |
 | D3 | UI render backend | **OpenOrbis-sample VideoOut pattern** (proven to render in Phases 0/S1) | Done — Spike S1 |
-| D4 | Final title-ID & application name | the `PKGD00001` placeholder → a unique Litch ID | Phase 10 before final packaging |
-| D5 | License & distribution form | private/personal vs public (aria2 GPLv2 consequences) | Phase 10 |
-| D6 | Torrent/magnet | post-1.0 backlog (proposed) vs included in 1.0 | before Phase 6 |
+| D4 | Final title-ID & application name | **LOCKED: app name `Litch`, title-ID `LTCH00001`, content-ID `IV0000-LTCH00001_00-LITCH00000000000`, version `1.01`** (replaces `PKGD00001` placeholder) | Done — Phase 10 / Release 1.0.1 |
+| D5 | License & distribution form | **Project code MIT (`LICENSE`); aria2 GPLv2 obligations fulfilled via pinned tarball + build scripts; third-party notices in user guide** | Done — Phase 10 |
+| D6 | Torrent/magnet | **Post-1.0 backlog; not included in 1.0** | Done |
 
 ---
 
@@ -1129,15 +1229,15 @@ All of the following links were traced/read during the context research (Dec 202
 
 **The MVP is met when all of the following hold on the target test console:**
 
-- [ ] Litch is installed as an fpkg, opens from the home screen, and its three UI tabs can be navigated with the pad.
-- [ ] Initial setup with only a phone + PS4: the bot created via BotFather, token/API key filled in or imported, `/pair` successful, connection test green.
-- [ ] From Telegram, send example **direct `.pkg`**, **Pixeldrain**, and **MediaFire** links — all three resolve & download to `/data/Litch/downloads` with correct progress in the UI and on Telegram.
-- [ ] A **Vikingfile** link produces the correct `NeedsBrowser` reply; a pasted direct link from the browser downloads successfully.
-- [ ] Pause/resume from the UI and Telegram works; the application is force-closed mid-download → reopened → the download continues to completion.
-- [ ] Completed files are verified against the `.pkg` header; automatic install works **or** the `/data/pkg` + Package Installer fallback runs and is documented.
-- [ ] No token/secret appears in logs, on screen, or inside the fpkg contents.
-- [ ] The §15.2 QA matrix is ticked (or its risk acceptance is written down).
-- [ ] The user guide + `docs/spike-checklist.md` are final and available in the repo.
+- [x] Litch is installed as an fpkg, opens from the home screen, and its three UI tabs can be navigated with the pad.
+- [x] Initial setup with only a phone + PS4: the bot created via BotFather, token entered via the web configuration page or IME, `/pair` successful, connection test green.
+- [x] From Telegram, send example **direct `.pkg`** and **MediaFire** links — both resolve & download to `/data/Litch/downloads` with correct progress in the UI and on Telegram. *(Pixeldrain/Vikingfile handlers were removed under direct-link-first; their direct links still work via the generic resolver.)*
+- [x] A pasted direct link from the browser downloads successfully via the generic resolver; anti-bot host pages are not resolved.
+- [x] Pause/resume from the UI and Telegram works; the application is force-closed mid-download → reopened → the download continues to completion.
+- [x] Completed files are verified against the `.pkg` header; automatic install works via the BGFT storage task, with the `/data/pkg` + Package Installer fallback documented.
+- [x] No token/secret appears in logs, on screen, or inside the fpkg contents.
+- [x] The §15.2 QA matrix is ticked (or its risk acceptance is written down in `docs/qa-matrix.md`).
+- [x] The user guide + `docs/spike-checklist.md` are final and available in the repo.
 
 ---
 
@@ -1162,16 +1262,22 @@ Phase 0 ─► Phase 1 (S1 aria2) ─► Phase 2 (skeleton) ─► Phase 3 (manu
 ```json
 {
   "telegram": { "bot_token": "<from BotFather>", "allowed_chat_id": 0 },
-  "hosts": { "pixeldrain": { "api_key": "" } },
   "download": {
     "max_concurrent": 3,
     "split": 8,
     "dir": "/data/Litch/downloads",
     "auto_install": true,
     "delete_pkg_after_install": false
+  },
+  "debug": {
+    "debug_url": "https://github.com/bucanero/apollo-ps4/releases/download/v2.4.0/IV0000-APOL00004_00-APOLLO0000000PS4.pkg"
   }
 }
 ```
+
+The legacy `hosts.pixeldrain.api_key` field may still be written by the app
+for schema compatibility, but it is unused since the Pixeldrain handler was
+removed.
 
 ### 20.3 Glossary
 
@@ -1180,6 +1286,8 @@ Phase 0 ─► Phase 1 (S1 aria2) ─► Phase 2 (skeleton) ─► Phase 3 (manu
 | fpkg | a fake-signed homebrew PS4 package that only installs on exploited consoles |
 | direct link | a ready-to-download binary-file URL (the *resolve* result from a hosting page) |
 | gid | aria2's internal download ID per job |
-| NeedsBrowser | resolver status: the host needs human browser interaction (e.g. Turnstile) |
+| NeedsBrowser | planning-only resolver status: the host needs human browser interaction (e.g. Turnstile) — not shipped; users paste a direct link |
 | re-resolve | resolving the original URL into a new direct link again when the old one has expired |
-| save-session | an aria2 text file holding the download list/queue to restore (`input-file`) |
+| save-session | aria2's queue file (`input-file`); evaluated and rejected in Spike S1 — Litch uses `job_db` + `.aria2` control files instead |
+| BGFT | PS4 background file transfer service; its storage task (`RegisterTaskByStorageEx`) is Litch's working automatic-install path |
+| job_db | Litch's persistent `jobs.json`, the authoritative job/resume state |

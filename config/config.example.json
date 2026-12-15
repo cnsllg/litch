@@ -1,5 +1,5 @@
 {
-  "_comment": "Sample configuration — fill in your own values. The real file (config.json) must NEVER be shared; the bot token & API keys are secrets. Import it via the app from USB or fill it in via Settings.",
+  "_comment": "Sample configuration — fill in your own values. The real file (config.json) must NEVER be shared; the bot token is a secret. Edit it on the console via Settings (IME) or from your phone through the web configuration page (QR code on the Settings screen).",
 
   "telegram": {
     "bot_token": "123456789:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -10,36 +10,21 @@
   },
 
   "hosts": {
-    "pixeldrain": {
-      "api_key": ""
-    },
     "mediafire": {
-      "_note": "No key needed. Password files are sent as: <url>::<password>"
-    },
-    "vikingfile": {
-      "_note": "Usually needs Turnstile in a browser -> the app replies NeedsBrowser and the user pastes the direct link."
+      "_note": "No key needed. Password-protected files are sent as: <url>::<password>"
     }
   },
 
   "download": {
     "max_concurrent": 3,
     "split": 8,
-    "min_split_size_mb": 1,
     "dir": "/data/Litch/downloads",
     "auto_install": true,
     "delete_pkg_after_install": false
   },
 
-  "hosts_policy": {
-    "_note": "Hosts limited to 1 connection (split forced to 1). Pattern from the PS5 resolver reference.",
-    "single_connection_domains": [
-      "vikingfile.com",
-      "1fichier.com"
-    ]
-  },
-
   "debug": {
     "debug_url": "https://github.com/bucanero/apollo-ps4/releases/download/v2.4.0/IV0000-APOL00004_00-APOLLO0000000PS4.pkg",
-    "_note": "Phase 3 test URL, hardcoded as the default when empty. Replace with any direct .pkg link."
+    "_note": "Manual test URL used by the Queue Triangle menu; defaults to this Apollo test package when empty. Replace with any direct .pkg link."
   }
 }

@@ -8,7 +8,7 @@ console; "host" means covered by `make -C tests/host run`.
 
 | Area | Status | Evidence |
 |---|---|---|
-| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 199 checks total |
+| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 245 checks total |
 | `job_db` save/load, corruption fallback, remove | Pass (host) | tests for round-trip, `.corrupt` backup, `Remove` |
 | `settings` parsing, masking, token/config validation | Pass (host) | Phase 8 validation tests |
 | File-name sanitization (`../`, illegal chars) | Pass (host) | `util::SanitizeFilename` tests since Phase 2 |
@@ -42,7 +42,7 @@ console; "host" means covered by `make -C tests/host run`.
 | Memory stable during large downloads | Pass by observation (660 MB and multi-hundred-MB downloads, long polling sessions; no visible leak or crash) |
 | Telegram edits ≤ 1 per 5 s per job | Pass by design (8 s throttle) and log observation during live downloads |
 
-## Open items accepted as risk for v1.0
+## Open items accepted as risk through v1.0.1
 
 - Wi-Fi dropout and live link-expiry re-resolve have not been driven on
   console yet; both paths are implemented with bounded retries and

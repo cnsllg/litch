@@ -30,7 +30,7 @@ files live only on your console.
 - Your own Telegram bot (created with @BotFather, see below) — Litch
   ships with no credentials of any kind.
 - A phone on the same Wi-Fi/LAN for Telegram and web configuration.
-- Enough free disk space (Settings → Queue header shows free space).
+- Enough free disk space (the Queue tab header shows free space).
 
 ## Installing Litch
 
@@ -102,9 +102,10 @@ the Queue tab for the Debug URL):
   recognized and queued in part order. Joining them into a single
   file is not implemented yet.
 
-Links to pages that require a browser verification (for example
-Mocha or Vikingfile share pages) cannot be resolved by the bot: open
-the link in a browser, pass the verification, copy the direct
+Only MediaFire has a dedicated resolver. Share-page links from other
+hosts (especially hosts that gate downloads behind a browser
+verification or Turnstile) are not resolved by the bot: open the link
+in a browser, pass the verification if needed, copy the direct
 download link from the browser's Downloads tab, and send that direct
 link to the bot instead — it downloads through the generic direct
 path.
@@ -148,11 +149,14 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
    (content-id/title-id). Failures stop here as `failed_verify`.
 2. With auto-install on (default), the verified package is installed
    automatically in the background while you keep using the app.
-3. If the console refuses the automatic install call, Litch copies
-   the file to `/data/pkg/` and tells you (on screen and in Telegram):
-   open GoldHEN **Package Installer**, pick the file, and install it
-   manually. Afterwards, the next Litch start detects the installed
-   title and marks the job `installed`.
+3. On firmware 11.00 + GoldHEN the direct `AppInstallPkg` call is
+   refused, so Litch copies the file to `/data/pkg/`, retries the
+   direct call from there, then installs through a **BGFT storage
+   task** (the working automatic path on console). If every path
+   fails, the `/data/pkg/` copy remains and Litch tells you (on screen
+   and in Telegram): open GoldHEN **Package Installer**, pick the
+   file, and install it manually. Afterwards, the next Litch start
+   detects the installed title and marks the job `installed`.
 4. Installing over an existing copy updates it. With
    `delete_pkg_after_install` on, the `.pkg` file is removed after a
    successful install to reclaim its space.
@@ -205,11 +209,12 @@ works while Litch runs), that you are paired (send `/start`), and that
 the PS4 is online. Messages sent while Litch is closed are delivered by
 Telegram when it next runs — each is processed exactly once.
 
-**The bot says a link needs browser verification.** That host gates
-downloads behind a captcha the bot cannot (and must not) bypass. Open
-the link in a browser, complete the verification, copy the direct
-download link from the browser's Downloads tab, and send that link
-to the bot.
+**The bot rejects a host page link ("Not a .pkg file").** Litch only
+resolves MediaFire pages; other hosts work only when you paste a
+direct link to the `.pkg`. If the host gates downloads behind a
+browser verification/captcha, open the page in a browser, complete
+the verification, copy the direct download link from the browser's
+Downloads tab, and send that link to the bot.
 
 **Download expired / "the server refused the download".** Signed
 links expire. Litch automatically re-resolves the original page link

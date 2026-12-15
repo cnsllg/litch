@@ -39,7 +39,9 @@ decisions, not just adds code.
       zero. `save-session`/`input-file` are not used — see the session finding below.)*
 - [ ] Expired direct-link test: force re-resolve of the origin URL then `addUri`
       again with `continue=true` (validates our job_db strategy).
-      *(Carried to Phase 4 with download_manager/job_db.)*
+      *(Carried to Phase 4 with download_manager/job_db. Implemented:
+      restore-time re-resolve verified live; the error-triggered expiry path
+      is code-verified but not live-triggered — see `docs/qa-matrix.md`.)*
 
 ### S1 — console test steps (run by the project owner)
 1. Install `tests/spike/aria2test/build/Litch-aria2-spike.pkg` (title-ID
@@ -57,13 +59,12 @@ decisions, not just adds code.
 5. Clean exit with Options; reopen — no re-download (session saved, finished
    jobs recorded).
 
-TODO notes from the S1 build: `getentropy` was implemented locally in the spike
-(`tests/spike/aria2test/main.cpp`, reading `/dev/urandom`) — moved to
-`source/platform` in Phase 2; expat uses `XML_POOR_ENTROPY` (the CMake entropy
-check cannot link cross-static) — fix with a real getrandom in Phase 6;
-the spike CA bundle is at `/app0/assets/cacert.pem` (the gp4 skeleton knows no
-new `data/` folder) — the main Phase 2 app packaging will use
-`/app0/data/cacert.pem` per plan §9.2.
+Notes from the S1 build: `getentropy` lives in `source/platform/net_compat.cpp`
+(reading `/dev/urandom`); expat uses `XML_POOR_ENTROPY` (the CMake entropy
+check cannot link cross-static); the CA bundle ships at
+`/app0/assets/cacert.pem` (the gp4 skeleton has no new `data/` folder) and
+`main.cpp` copies it to `/data/Litch/cacert.pem` before leaving the sandbox.
+The same applies to the UI font under `/app0/assets/fonts/`.
 
 **Resume finding (Dec 11 2026, from aria2 source + console logs):** the `.aria2`
 control file is only written on pause/finish/shutdown
@@ -105,30 +106,45 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
       This is the automatic-install path going forward.
 
 ## S3 — MediaFire resolver from the PS4
-- [ ] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):
+- [x] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):
       extract `downloadButton`/`aria-label="Download file"`, regression-test
       against the `data-scrambled-url` variant (base64).
+      *(Verified live on console Dec 12, 2026: page → CDN link resolved and
+      downloaded end-to-end via Telegram; normal + scrambled + direct forms
+      are fixture-tested in `tests/host/`.)*
 - [ ] Test a password file (POST `downloadp`) and one folder (API 1.5).
+      *(Implemented in Phase 6/9 and fixture/host-tested; password-protected
+      files and 10+-file folders are not yet live-tested — see
+      `docs/qa-matrix.md`.)*
 
 ## S4 — Telegram from the PS4
-- [ ] `getMe` with the config token → show the bot username in the UI.
-- [ ] One full `getUpdates?timeout=25` cycle (receive message, reply, edit message);
+- [x] `getMe` with the config token → show the bot username in the UI.
+- [x] One full `getUpdates?timeout=25` cycle (receive message, reply, edit message);
       make sure the offset is persisted and no command executes twice after a restart.
-- [ ] Pairing test: unknown chat → `/pair <code>` → chat_id stored.
+- [x] Pairing test: unknown chat → `/pair <code>` → chat_id stored.
+      *(All verified live Dec 12, 2026 in Phase 5: `@litchps4_bot` connected,
+      pairing persisted, link downloaded from Telegram with progress edits and
+      inline pause/resume buttons, offset persisted in `telegram_offset.txt`.)*
 
 ## S5 — User Pixeldrain API key
-- [ ] Verify the official auth format (credential header) with a real user key.
-- [ ] Test `/api/file/<id>` (metadata: name + size) and `/api/list/<id>` for one folder.
+- [x] Closed as dropped: the Pixeldrain handler (and its API-key field) was
+      removed in the direct-link-first cleanup (Dec 2026) — it was never
+      live-verified. Pasted direct links still work via the generic resolver.
 
 ## S6 — Configuration input on the PS4 screen
-- [ ] IME dialog for long tokens (±46 characters): measure time/comfort;
+- [x] IME dialog for long tokens (±46 characters): measure time/comfort;
       compare with importing `config.json` from USB.
-- [ ] Ensure tokens never appear in full in logs/UI (masking).
+      *(IME input verified live with UTF-16 buffers and safe abort handling;
+      USB import was dropped in favour of the LAN web configuration page +
+      QR code shown on the Settings screen (Phase 8).)*
+- [x] Ensure tokens never appear in full in logs/UI (masking).
+      *(Masked in UI/web form and redacted in `app.log`; verified in Phase 5/8.)*
 
 ## Decisions coming out of the spikes
 
-| Decision | Source | Options |
+| Decision | Source | Result |
 |---|---|---|
-| Toolchain | S1 | ps4-kit vs stock OpenOrbis |
-| UI render backend | S1 | ps4-kit presenter vs OpenOrbis rasterizer sample |
-| Install path | S2 | `AppInstallPkg` vs BGFT loopback vs manual `/data/pkg` |
+| Toolchain | S1 | Stock OpenOrbis (ps4-kit rejected: not standalone) |
+| UI render backend | S1 | OpenOrbis-sample VideoOut rasterizer + system FreeType |
+| Install path | S2 | BGFT storage task (`AppInstallPkg` refused `0x80020012`); `/data/pkg` copy + Package Installer fallback |
+| Host resolvers | Phase 6 | Direct-link-first: MediaFire handler + generic direct resolver |

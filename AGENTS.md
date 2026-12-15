@@ -2,7 +2,7 @@
 
 Read this file first, before touching code. It is the project's
 development standard: architecture, conventions, build/test/deploy
-commands, and the hard-won platform lessons from Spike S1 → Phase 3.
+commands, and the hard-won platform lessons from Spike S1 → post-1.0.
 If this file and `LITCH_PLAN.md` disagree on **scope**, the plan wins;
 on **style/process**, this file wins. Update this file whenever a
 lesson is learned the hard way.
@@ -38,7 +38,7 @@ Host is Windows + WSL2 (Ubuntu). Build the PS4 app from WSL2 only.
 bash scripts/build-aria2.sh all     # OpenSSL, zlib, expat, curl, libaria2
 
 # Host unit tests (platform-independent modules) — must stay green
-make -C tests/host run              # 58 checks and counting
+make -C tests/host run              # 245 checks and counting
 
 # PS4 app
 make check-toolchain                 # verifies toolchain + dependencies
@@ -78,18 +78,24 @@ host cannot execute PS4 binaries.
 
 ```
 source/
-  main.cpp            lifecycle: paths -> logger -> settings -> job_db
-                      -> NetInit -> engine -> renderer/pad/UI loop -> clean stop
-  app/                settings (config.json), job_db (jobs.json), logger (redact)
+  main.cpp            lifecycle: dirs -> logger -> settings -> job_db
+                      -> CA copy + renderer/font -> pad thread -> LeaveSandbox
+                      -> NetInit -> downloads -> telegram -> web config
+                      -> UI loop -> clean stop (restore sandbox)
+  app/                settings (config.json), job_db (jobs.json), logger (redact),
+                      web_config_server (LAN form, per-launch URL token)
   download/           aria2_engine (libaria2 thread), download_manager
-                      (queue policy, resolve thread, job_db sync),
-                      http_fetcher (libcurl client for resolvers)
-  resolver/           result contract + registry + per-host resolvers
-  installer/          pkg_verify (magic/size), pkg_installer (Phase 7)
-  telegram/           client / poller / commands (Phase 5)
+                      (queue policy, resolve worker, install worker, job_db sync),
+                      http_fetcher (libcurl client), multipart detection
+  resolver/           result contract + dispatch, direct_link, mediafire(+_parse)
+  installer/          pkg_verify (magic/header), pkg_installer (AppInstallPkg,
+                      /data/pkg fallback, BGFT storage task)
+  telegram/           client / parse / poller / commands
   storage/            paths (/data/Litch/...) — no PS4 SDK deps
-  platform/           pad, ime, util_fs, net_compat (NetInit, DNS shim)
-  ui/                 renderer (VideoOut + FreeType), ui_main (tabs)
+  platform/           pad, ime, util_fs, net_compat (NetInit, DNS shim),
+                      sandbox (GoldHEN syscall 500), qr_code
+  ui/                 renderer (VideoOut + FreeType + frame snapshot),
+                      ui_main (tabs), job_menu (status -> action items)
   third_party/cJSON   vendored 1.7.18 (see third_party/README.md)
 tests/host/           PC unit tests for platform-independent modules
 tests/spike/aria2test Spike S1 harness (kept as reference, not shipped)
@@ -98,15 +104,21 @@ tests/spike/aria2test Spike S1 harness (kept as reference, not shipped)
 Threading model (never violate):
 
 1. **UI thread** — VideoOut rendering + input consumption. Never blocks
-   on HTTP.
+   on HTTP. Owns the live `Settings` struct and all `job_db` writes.
 2. **Pad input thread** — samples the DualShock every 5 ms and latches
    button edges (`platform/pad.cpp`); the UI thread only drains them via
    `Poll()`. Per-frame sampling loses taps shorter than a frame.
 3. **aria2 engine thread** — only thread allowed to call libaria2
-   (`run(RUN_ONCE)` loop, command queue, snapshot every ~0.5s).
-4. **Telegram poller thread** (Phase 5) — long-polls, posts commands.
-5. **Resolver work** — blocking HTTP on a short-lived worker thread
-   (download_manager's resolve thread), never on UI/engine threads.
+   (`run(RUN_ONCE)` loop, command queue, snapshot every ~0.5s, periodic
+   60s pause/unpause control-file flush cycle).
+4. **Telegram poller thread** — long-polls, posts commands, edits cards.
+5. **Resolve worker thread** — blocking HTTP for resolvers
+   (`download_manager`'s worker), never on UI/engine threads.
+6. **Install worker thread** — the only thread that calls the installer
+   (AppInstallPkg/BGFT can block for minutes); single task at a time.
+7. **Web config server thread** — accepts LAN requests, reads snapshots,
+   queues pending settings for the UI thread; never mutates `Settings`
+   or writes `config.json`.
 
 UI ⇄ engine communication goes through command queues + mutex-guarded
 snapshots. Job state lives in `job_db` (our JSON, atomic writes) — it,
@@ -132,8 +144,8 @@ not aria2, is the source of truth for jobs.
   logs (stdout `printf` is acceptable only in platform shims where
   the logger is not available yet, e.g. early NetInit).
 - Secrets: **never** hardcoded credentials (one documented exception:
-  the Phase 3 `debug_url` test default in `settings.cpp` — remove it
-  when Telegram flow lands). Secrets are always redacted in logs
+  the Phase 3 `debug_url` test default in `settings.cpp`, still used as
+  the convenience test link). Secrets are always redacted in logs
   (`Logger::SetSecret` + generic bot-token pattern) and masked in UI
   (`MaskSecret`). `config.json` on the console belongs to the user;
   never commit a real one (`.gitignore` covers it).
@@ -341,26 +353,43 @@ not aria2, is the source of truth for jobs.
 
 ### 7.8 Installer (Phase 7 / Spike S2)
 
-- `sceAppInstUtilAppInstallPkg(path, reserved)` exists in the toolchain
-  headers along with Initialize/GetTitleIdFromPkg/AppExists/
-  AppPrepareOverwritePkg/GetInstallProgress. Whether the kernel accepts
-  it from this fpkg on FW 11.00 + GoldHEN is **Spike S2, not yet run**:
-  implementation logs every step's return code (`pkg install: ...`).
+- **Spike S2 result (FW 11.00 + GoldHEN, Dec 2026):**
+  `sceAppInstUtilInitialize`, `GetTitleIdFromPkg`, and `AppExists` work,
+  but `sceAppInstUtilAppInstallPkg` is **refused with `0x80020012`**
+  from both the downloads path and a `/data/pkg/` copy. The service
+  module must be loaded first (`ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL`);
+  calling Initialize without it crashed (CE-34878-0).
+- **Working automatic-install path: BGFT storage task.** After the
+  AppInstallPkg attempts fail, the file is copied to `/data/pkg/` and
+  installed through `sceBgftServiceIntDownloadRegisterTaskByStorageEx`
+  on the physical path `/user/data/pkg/<file>` (after loading
+  `ORBIS_SYSMODULE_INTERNAL_BGFT` and `sceBgftServiceIntInit` with a
+  caller-provided 1 MiB heap). Start + poll progress (64-bit native
+  progress ABI, `static_assert` size 64) until complete or 15 min.
+  Unregister the task unless it timed out. This succeeded live on
+  console (Dec 2026).
+- The three-stage fallback chain in `download_manager`'s `InstallLoop`:
+  1) `AppInstallPkg(path)`; 2) stream-copy to `/data/pkg/<filename>`
+  (fixed 1 MiB heap buffer — a 1 MiB stack buffer crashed the install
+  worker with CE-34878-0) and retry `AppInstallPkg(dest)`; 3) BGFT
+  storage install. If all fail, the `/data/pkg/` copy remains and the
+  UI/Telegram give Package Installer instructions with the rcs.
 - Installs run **only** on the download manager's install worker
-  thread: `AppInstallPkg` can block for minutes and must never run on
-  the UI, engine, or resolve threads. Completion detection in
-  `Jobs()` (UI thread) only enqueues.
+  thread: installation can block for minutes and must never run on
+  the UI, engine, or resolve threads. `Jobs()` (UI thread) only enqueues
+  (`waiting_install`); the worker flips to `installing`.
 - PKG header: content-id is 36 ASCII bytes at offset 0x40; title-id is
   chars 7..15 (between '-' and '_'). Verified against real packages
   (Apollo header dump). `pkg_verify` remains the gate: files failing
   magic/header never reach the installer (`failed_verify`).
-- Fallback when the install call is refused: stream-copy to
-  `/data/pkg/<filename>` (fixed 1 MiB chunks, never whole-file in
-  memory) and surface Package Installer instructions with the rc.
-- Our app leaves the sandbox via GoldHEN at startup; if S2 fails
-  without it, retrying the spike from the lifted process first is the
-  documented variable (FPKGi notes the install service wants raised
-  auth id/caps, which the jailbreak provides).
+- Our app leaves the sandbox via GoldHEN at startup; the install service
+  expects the raised credentials from the jailbreak.
+- Startup detects a manual install finished through Package Installer:
+  an `install_failed` record whose title-id now passes `AppExists` is
+  marked `installed`. PKG identity/title-id is persisted in `job_db`
+  so icons survive `delete_pkg_after_install` (icon sources:
+  `/user/appmeta/<title-id>/icon0.png`, `/user/app/<title-id>/app.pkg`,
+  `/data/pkg/<filename>`, then the downloaded file).
 
 ### 7.9 Web configuration server (Phase 8)
 
@@ -399,8 +428,9 @@ not aria2, is the source of truth for jobs.
 ## 9. Git & change discipline
 
 - Commit directly on `master` in small, single-purpose commits:
-  `Phase N: imperative summary` (e.g. `Phase 3: add http_fetcher`).
-  Fix commits: `Phase N fixes: …`.
+  `Phase N: imperative summary` (e.g. `Phase 3: add http_fetcher`),
+  fixes `Phase N fixes: …`; post-1.0 work uses a short topic prefix
+  (`UI:`, `Release 1.0.1:`, `Telegram:`, …) as in the existing history.
 - Never commit: real `config.json`, build outputs (`build/` is
   ignored), dependency caches (`~/litch-build` is outside the repo),
   downloaded test files, or local tool scripts under `build/`.
