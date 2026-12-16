@@ -150,13 +150,14 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 2. With auto-install on (default), the verified package is installed
    automatically in the background while you keep using the app.
 3. On firmware 11.00 + GoldHEN the direct `AppInstallPkg` call is
-   refused, so Litch copies the file to `/data/pkg/`, retries the
-   direct call from there, then installs through a **BGFT storage
-   task** (the working automatic path on console). If every path
-   fails, the `/data/pkg/` copy remains and Litch tells you (on screen
-   and in Telegram): open GoldHEN **Package Installer**, pick the
-   file, and install it manually. Afterwards, the next Litch start
-   detects the installed title and marks the job `installed`.
+   refused, so Litch installs through a **BGFT storage task** on the
+   downloaded file itself (no copy is made). If every path fails, the
+   file stays in the download folder and Litch tells you (on screen
+   and in Telegram): retry Install, or use **Move file...** (Triangle
+   menu) to move it to `/data/pkg/` — a rename, no copy — then open
+   GoldHEN **Package Installer** and install it manually. Afterwards,
+   the next Litch start detects the installed title and marks the
+   job `installed`.
 4. Installing over an existing copy updates it. With
    `delete_pkg_after_install` on, the `.pkg` file is removed after a
    successful install to reclaim its space.

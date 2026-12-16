@@ -13,7 +13,7 @@ blocks override them:\
   (QR code + per-launch token); USB config import was dropped.\
 - Resume uses `job_db` + `.aria2` control files (no aria2 `save-session`/`input-file`).\
 - Automatic install uses a BGFT storage task after `AppInstallPkg` is refused
-  (`0x80020012`), with `/data/pkg` + Package Installer fallback.\
+  (`0x80020012`), directly on the downloaded file (no `/data/pkg` copy);\ manual fallback via Move file... + Package Installer.\
 - UI text is English (repository language policy in `AGENTS.md`).\
 - Package identity: `LTCH00001` / `IV0000-LTCH00001_00-LITCH00000000000`, version `1.01`
   (`toolchain/env.mk` is canonical; release artifacts under `release/`).\
@@ -124,8 +124,9 @@ Key architectural decisions already locked in by the project owner:
 - Verification of `.pkg` files (magic header) before install; prevent installing HTML/error files.
 - Auto-install: a **BGFT storage task** is the working automatic path on
   FW 11.00 + GoldHEN (`AppInstallPkg` is attempted first and refused with
-  `0x80020012`); official fallback: the file is copied to `/data/pkg/` for
-  GoldHEN's Package Installer.
+  `0x80020012`), registered directly on the downloaded file — no copy is
+  made. Manual fallback: the user moves the file to `/data/pkg/` (rename
+  via Move file...) for GoldHEN's Package Installer.
 - Configuration entry via IME in Settings or the LAN web configuration page
   (QR code + per-launch token); USB config import was dropped.
 - User documentation: how to create a bot (BotFather), pairing, adding hosts.
@@ -230,7 +231,7 @@ for the UI thread). The UI thread owns the live `Settings` struct and all
 | `source/download/download_manager.*` | queue policy, resolve worker, install worker, re-resolve on expiry, move file, job_db sync | `aria2_engine`, `job_db`, `resolver`, `installer` |
 | `source/download/multipart.*` | multipart filename detection/sort key (host-tested) | — |
 | `source/installer/pkg_verify.*` | `.pkg` magic/header parsing (content-id, title-id, size) | `util_fs` |
-| `source/installer/pkg_installer.*` | `AppInstallPkg`, `/data/pkg` copy + retry, BGFT storage task, `AppExists` check | libSceAppInstUtil, libSceBgft |
+| `source/installer/pkg_installer.*` | `AppInstallPkg`, BGFT storage task on the original file (no copy), `AppExists` check | libSceAppInstUtil, libSceBgft |
 | `source/storage/paths.*` | `/data/Litch/...` paths, create folders | `util_fs` |
 | `source/ui/*` | `ui_main` Queue/Settings/Log screens, `job_menu` status-aware action items, renderer (VideoOut + FreeType + frame snapshot) | renderer, pad, ime |
 | `source/platform/*` | `pad` (5 ms sampling thread), `ime` (UTF-16), `util_fs`, `net_compat` (NetInit + DNS shim + getentropy), `sandbox` (GoldHEN syscall 500), `qr_code`, `ps4_syscall.h` | PS4 SDK |
@@ -513,20 +514,25 @@ Stage order after a `complete` download from aria2:
    (calling Initialize without it crashed with CE-34878-0), then
    `GetTitleIdFromPkg` / `AppExists` / `AppPrepareOverwritePkg` and
    `AppInstallPkg(path, 0)`. On FW 11.00 + GoldHEN that call is **refused with
-   `0x80020012`** for this caller, so the three-stage chain continues:
-   a) `AppInstallPkg(downloads path)`; b) stream-copy to `/data/pkg/<filename>`
-   with a fixed 1 MiB heap buffer (a 1 MiB stack buffer crashed the install
-   worker) and retry `AppInstallPkg(dest)`; c) **BGFT storage task**: load
-   `ORBIS_SYSMODULE_INTERNAL_BGFT`, `sceBgftServiceIntInit` with a
-   caller-provided 1 MiB heap, `RegisterTaskByStorageEx` on the physical path
-   `/user/data/pkg/<file>`, start + poll 64-bit native progress (64-byte
+   `0x80020012`** for this caller, so the chain continues:
+   a) `AppInstallPkg(downloads path)`; b) **BGFT storage task directly on the
+   same file**: load `ORBIS_SYSMODULE_INTERNAL_BGFT`,
+   `sceBgftServiceIntInit` with a caller-provided 1 MiB heap,
+   `RegisterTaskByStorageEx` on the physical path of the original file
+   (`/data/<rest>` -> `/user/data/<rest>`; BGFT accepts any subdirectory
+   under `/user/data/`), start + poll 64-bit native progress (64-byte
    struct, `static_assert` verified) until complete or 15 min; unregister
    unless timed out. This BGFT path **succeeded live on console** and is the
-   working automatic-install path.
-4. **Official fallback** (if all automatic paths fail): the `/data/pkg/` copy
-   remains and Litch shows Package Installer instructions with the return
-   codes (UI and Telegram). Startup detects a manual install via `AppExists`
-   for a title-id and marks the record `installed`.
+   working automatic-install path. (Supersedes the original three-stage
+   chain that stream-copied to `/data/pkg/` first: the copy doubled disk
+   use on every install and gated BGFT behind a successful copy; direct
+   registration from the downloads path is pending console
+   re-verification — see `docs/qa-matrix.md`.)
+4. **Official fallback** (if all automatic paths fail): the file remains at
+   its original path and Litch shows instructions (retry Install, or Move
+   file... — a rename — to `/data/pkg/` for Package Installer) with the
+   return codes (UI and Telegram). Startup detects a manual install via
+   `AppExists` for a title-id and marks the record `installed`.
 5. **Post-install**: optionally delete the pkg file (`delete_pkg_after_install`),
    mark the job `installed`, send a Telegram notification. Installs run only on
    the single install worker thread; `Jobs()` (UI thread) only enqueues
@@ -964,7 +970,9 @@ returned 0x80020012). The `/data/pkg/` +
 Package Installer fallback copy works today, and startup detects a manual
 install finished that way (`AppExists` by title-id → `installed`).
 **Phase 7 complete & verified on console (Dec 12, 2026)**, including the
-Queue bar/size display for installed jobs after reinstall.
+Queue bar/size display for installed jobs after reinstall. (Post-1.0.1:
+the `/data/pkg/` copy stage was removed — BGFT now registers directly on
+the original file, §10; console re-verification pending.)
 
 **Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
 **Exit criteria:** a corrupt/HTML file never enters the install stage.
@@ -1098,7 +1106,8 @@ aggregate speed, uptime, total). Host suite: 245 checks, 0 failures.
 - [x] Telegram reply parser (`getUpdates` batch containing message + callback_query)
       and command parsing.
 - [x] QR encoder structure, multipart ordering, PKG header verification, UI
-      job-menu mapping — 245 checks total via `make -C tests/host run`.
+      job-menu mapping, BGFT storage-path mapping — 254 checks total via
+      `make -C tests/host run`.
 
 ### 15.2 Console integration tests (required matrix)
 
@@ -1132,7 +1141,7 @@ aggregate speed, uptime, total). Host suite: 245 checks, 0 failures.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | The `libaria2` build does not adapt to the chosen toolchain | the download foundation is delayed | Spike S1 **first**; OrbisWeb's patch pattern is already documented; a custom curl-engine fallback only if S1 fails completely |
-| `AppInstallPkg` is refused for fpkg callers on the target firmware | automatic install fails | **Resolved in Spike S2:** BGFT storage task is the working automatic path; `/data/pkg` + Package Installer fallback remains if all paths fail |
+| `AppInstallPkg` is refused for fpkg callers on the target firmware | automatic install fails | **Resolved in Spike S2:** BGFT storage task is the working automatic path, registered directly on the downloaded file (no copy); Move file... rename + Package Installer fallback remains if all paths fail |
 | A host changes its page/API structure | a resolver breaks suddenly | Isolated per-host parsers (`*_parse.cpp`); fixtures + tolerant multi-pattern extraction; clear per-host error messages |
 | Anti-bot hosts strengthen their challenges | links cannot be resolved natively | Direct-link-first: no bypass promised; users paste browser-copied direct links (generic resolver accepts any URL serving a `.pkg`/octet-stream) |
 | Short-lived / IP-bound direct links | resume fails | Re-resolve from the original URL (§9.3), an attempt limit (3), then a friendly failure |
@@ -1234,7 +1243,7 @@ All of the following links were traced/read during the context research (Dec 202
 - [x] From Telegram, send example **direct `.pkg`** and **MediaFire** links — both resolve & download to `/data/Litch/downloads` with correct progress in the UI and on Telegram. *(Pixeldrain/Vikingfile handlers were removed under direct-link-first; their direct links still work via the generic resolver.)*
 - [x] A pasted direct link from the browser downloads successfully via the generic resolver; anti-bot host pages are not resolved.
 - [x] Pause/resume from the UI and Telegram works; the application is force-closed mid-download → reopened → the download continues to completion.
-- [x] Completed files are verified against the `.pkg` header; automatic install works via the BGFT storage task, with the `/data/pkg` + Package Installer fallback documented.
+- [x] Completed files are verified against the `.pkg` header; automatic install works via the BGFT storage task on the original file (no copy), with the Move file... + Package Installer fallback documented.
 - [x] No token/secret appears in logs, on screen, or inside the fpkg contents.
 - [x] The §15.2 QA matrix is ticked (or its risk acceptance is written down in `docs/qa-matrix.md`).
 - [x] The user guide + `docs/spike-checklist.md` are final and available in the repo.

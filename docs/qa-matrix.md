@@ -8,7 +8,7 @@ console; "host" means covered by `make -C tests/host run`.
 
 | Area | Status | Evidence |
 |---|---|---|
-| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 245 checks total |
+| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 254 checks total |
 | `job_db` save/load, corruption fallback, remove | Pass (host) | tests for round-trip, `.corrupt` backup, `Remove` |
 | `settings` parsing, masking, token/config validation | Pass (host) | Phase 8 validation tests |
 | File-name sanitization (`../`, illegal chars) | Pass (host) | `util::SanitizeFilename` tests since Phase 2 |
@@ -32,6 +32,7 @@ console; "host" means covered by `make -C tests/host run`.
 | HTML file disguised as `.pkg` | Pass (live) | `.rar` and `.deb` downloads completed the transfer, then failed the PKG magic gate as `failed_verify` and never reached the installer. |
 | Disk almost full | Code-verified | Free-space precheck per job/folder + live free-space read (265 GiB shown correctly). Full-disk live run not performed. |
 | Pkg already installed | Pass (live) | BGFT/AppInstallPkg attempts on an installed title return the already-installed response path; no corruption observed. Overwrite preparation is called when the title exists. |
+| No-copy install (BGFT from original path, no `/data/pkg` copy) | Host + build pass; console pending | `ToStoragePath` host checks (254 total, 0 failures); PS4 test pkg validated (`pkg_validate` all OK, extracted `eboot.bin` hash == stage) on Dec 17, 2026. Console run still must confirm BGFT register/start on `/user/data/Litch/downloads/...`, successful install, and no file created in `/data/pkg/`. Failure path: file remains in downloads, no copy created. |
 | Upgrade to a new fpkg version | Pass (live, repeatedly) | Every phase deployed over the previous install via FTP + Package Installer; `config.json` (incl. pairing) and `jobs.json` survived all upgrades. |
 
 ## 15.3 Performance & stability

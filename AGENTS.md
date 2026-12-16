@@ -360,20 +360,28 @@ not aria2, is the source of truth for jobs.
   module must be loaded first (`ORBIS_SYSMODULE_INTERNAL_APP_INST_UTIL`);
   calling Initialize without it crashed (CE-34878-0).
 - **Working automatic-install path: BGFT storage task.** After the
-  AppInstallPkg attempts fail, the file is copied to `/data/pkg/` and
-  installed through `sceBgftServiceIntDownloadRegisterTaskByStorageEx`
-  on the physical path `/user/data/pkg/<file>` (after loading
+  AppInstallPkg attempt fails, the file is installed in place through
+  `sceBgftServiceIntDownloadRegisterTaskByStorageEx` on the physical
+  path of the original file (`/data/<rest>` -> `/user/data/<rest>`,
+  mapping in `util::ToStoragePath`; after loading
   `ORBIS_SYSMODULE_INTERNAL_BGFT` and `sceBgftServiceIntInit` with a
-  caller-provided 1 MiB heap). Start + poll progress (64-bit native
-  progress ABI, `static_assert` size 64) until complete or 15 min.
-  Unregister the task unless it timed out. This succeeded live on
-  console (Dec 2026).
-- The three-stage fallback chain in `download_manager`'s `InstallLoop`:
-  1) `AppInstallPkg(path)`; 2) stream-copy to `/data/pkg/<filename>`
-  (fixed 1 MiB heap buffer — a 1 MiB stack buffer crashed the install
-  worker with CE-34878-0) and retry `AppInstallPkg(dest)`; 3) BGFT
-  storage install. If all fail, the `/data/pkg/` copy remains and the
-  UI/Telegram give Package Installer instructions with the rcs.
+  caller-provided 1 MiB heap). BGFT accepts any subdirectory under
+  `/user/data/` (FPKGi installs from `/user/data/FPKGi/Downloads/`),
+  so **no `/data/pkg/` copy is made** — the former stream copy
+  doubled disk use on every install and gated BGFT behind a
+  successful copy. Start + poll progress (64-bit native progress
+  ABI, `static_assert` size 64) until complete or 15 min. Unregister
+  the task unless it timed out. This succeeded live on console
+  (Dec 2026, then from a `/data/pkg/` copy; direct-from-downloads
+  re-verification pending — see `docs/qa-matrix.md`).
+- The two-stage chain in `download_manager`'s `InstallLoop`:
+  1) `AppInstallPkg(path)` (kept: cheap, and works if a firmware
+  permits it); 2) BGFT storage install on the same file. If both
+  fail, the file remains at its original path and the UI/Telegram
+  explain retrying Install or using Move file... (a rename, zero
+  copy) to `/data/pkg/` for Package Installer, with the rcs. A
+  legacy `/data/pkg/` copy from an older build is used read-only
+  only when the original file is gone.
 - Installs run **only** on the download manager's install worker
   thread: installation can block for minutes and must never run on
   the UI, engine, or resolve threads. `Jobs()` (UI thread) only enqueues

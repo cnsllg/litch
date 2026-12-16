@@ -5,6 +5,17 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Automatic install no longer copies the package to `/data/pkg/`: after the
+  refused `AppInstallPkg` attempt, the BGFT storage task registers directly
+  on the downloaded file's physical path. This removes a full extra copy of
+  every package (disk space and write time) and ungates BGFT from copy
+  success. On failure the file remains in the download folder; the manual
+  fallback is Move file... (rename) to `/data/pkg/` + Package Installer.
+  Console re-verification of the direct BGFT path is pending.
+
 ## [1.0.1] - 2026-12-15
 
 ### Added
