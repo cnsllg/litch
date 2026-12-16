@@ -104,6 +104,15 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
       console** (Dec 12, 2026) — House pkg installed via BGFT after both
       AppInstallPkg attempts returned 0x80020012; job status `installed`.
       This is the automatic-install path going forward.
+- [ ] No-copy BGFT addendum (Dec 2026): BGFT storage accepts any
+      subdirectory under `/user/data/` (evidenced by FPKGi installing
+      from `/user/data/FPKGi/Downloads/`), so Litch now registers the
+      BGFT task directly on the original file's physical path
+      (`/data/...` -> `/user/data/...`) and the former `/data/pkg/`
+      stream copy is removed. The copy doubled disk use on every
+      install and gated BGFT behind a successful copy. Console
+      re-verification of the direct path is pending — see
+      `docs/qa-matrix.md`.
 
 ## S3 — MediaFire resolver from the PS4
 - [x] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):
@@ -146,5 +155,5 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
 |---|---|---|
 | Toolchain | S1 | Stock OpenOrbis (ps4-kit rejected: not standalone) |
 | UI render backend | S1 | OpenOrbis-sample VideoOut rasterizer + system FreeType |
-| Install path | S2 | BGFT storage task (`AppInstallPkg` refused `0x80020012`); `/data/pkg` copy + Package Installer fallback |
+| Install path | S2 | BGFT storage task directly on the original file (`AppInstallPkg` refused `0x80020012`); no `/data/pkg` copy (manual fallback: Move file... + Package Installer) |
 | Host resolvers | Phase 6 | Direct-link-first: MediaFire handler + generic direct resolver |
