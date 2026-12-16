@@ -10,7 +10,6 @@
 #include <thread>
 
 #include "app/logger.h"
-#include "platform/util_fs.h"
 
 #if defined(__PS4__)
 #include <orbis/AppInstUtil.h>
@@ -105,56 +104,6 @@ InstallOutcome InstallPkgFile(const std::string& path) {
     log.Warn("pkg install: AppInstUtil unavailable on this platform");
 #endif
     return out;
-}
-
-bool CopyPkgToFallbackDir(const std::string& path, std::string* destOut) {
-    size_t slash = path.find_last_of('/');
-    std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
-    if (base.empty()) return false;
-    const std::string dest = "/data/pkg/" + base;
-    if (!util::EnsureDir("/data/pkg")) return false;
-
-    FILE* in = fopen(path.c_str(), "rb");
-    if (!in) return false;
-    FILE* outFile = fopen(dest.c_str(), "wb");
-    if (!outFile) {
-        fclose(in);
-        return false;
-    }
-    // Heap, not stack: this runs on the install worker thread whose
-    // stack is far smaller than 1 MiB (a stack buffer here crashed
-    // with CE-34878-0 right after AppInstallPkg failed, Phase 7).
-    const size_t kChunkSize = 1u << 20;
-    unsigned char* buffer = (unsigned char*)malloc(kChunkSize);
-    if (!buffer) {
-        fclose(in);
-        fclose(outFile);
-        remove(dest.c_str());
-        return false;
-    }
-    app::GetLogger().Info("pkg install: copying fallback %s -> %s", path.c_str(), dest.c_str());
-    bool ok = true;
-    while (true) {
-        size_t n = fread(buffer, 1, kChunkSize, in);
-        if (n > 0 && fwrite(buffer, 1, n, outFile) != n) {
-            ok = false;
-            break;
-        }
-        if (n < kChunkSize) {
-            if (ferror(in)) ok = false;
-            break;
-        }
-    }
-    free(buffer);
-    if (ok && fflush(outFile) != 0) ok = false;
-    fclose(in);
-    if (fclose(outFile) != 0) ok = false;
-    if (!ok) {
-        remove(dest.c_str());
-        return false;
-    }
-    if (destOut) *destOut = dest;
-    return true;
 }
 
 bool AppExistsByTitleId(const std::string& titleId) {

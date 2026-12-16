@@ -25,11 +25,6 @@ struct InstallOutcome {
 // then install. Every step's return code is logged.
 InstallOutcome InstallPkgFile(const std::string& path);
 
-// Streaming copy of path into /data/pkg/<basename> (GoldHEN Package
-// Installer fallback). Streams in fixed chunks; safe for multi-GB
-// files. On success *destOut receives the destination path.
-bool CopyPkgToFallbackDir(const std::string& path, std::string* destOut);
-
 struct BgftOutcome {
     int32_t initRc = 0;
     int32_t registerRc = 0;

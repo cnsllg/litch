@@ -48,4 +48,10 @@ std::string Base64Decode(const std::string& input);
 // [A-Za-z0-9._\- ] -> '_', no leading dots/spaces. Empty -> "download".
 std::string SanitizeFilename(const std::string& input);
 
+// Map an app-view path to the physical storage path the BGFT install
+// service expects: "/data/<rest>" -> "/user/data/<rest>" (an already
+// physical "/user/data/<rest>" passes through). Returns false for
+// paths outside /data with no physical equivalent.
+bool ToStoragePath(const std::string& appPath, std::string* out);
+
 }  // namespace litch::util

@@ -1042,71 +1042,83 @@ void DownloadManager::InstallLoop() {
             AddJobEventLocked(task.jobId, "install started");
         }
 
-        installer::InstallOutcome outcome = installer::InstallPkgFile(task.path);
+        // Install from the original file only: no /data/pkg copy is made.
+        // A legacy fallback copy is used read-only when the original file
+        // is gone but a copy from an older build remains in /data/pkg.
+        std::string installPath = task.path;
+        if (!util::FileExists(installPath)) {
+            size_t slash = task.path.find_last_of('/');
+            std::string baseName =
+                slash == std::string::npos ? task.path : task.path.substr(slash + 1);
+            std::string legacy = "/data/pkg/" + baseName;
+            if (!baseName.empty() && util::FileExists(legacy)) {
+                installPath = legacy;
+                log.Info("install: original file missing, using existing /data/pkg copy %s",
+                         legacy.c_str());
+            }
+        }
+
+        installer::InstallOutcome outcome = installer::InstallPkgFile(installPath);
         bool ok = outcome.installRc == 0;
 
         std::string status = ok ? "installed" : "install_failed";
         std::string errorText;
         if (!ok) {
-            std::string dest;
-            if (installer::CopyPkgToFallbackDir(task.path, &dest)) {
-                // Spike S2 second variable: some firmware paths only
-                // accept packages located in /data/pkg. Retry once
-                // from the fallback copy before giving up.
-                log.Info("install: retrying AppInstallPkg from fallback path %s", dest.c_str());
-                installer::InstallOutcome retry = installer::InstallPkgFile(dest);
-                if (retry.installRc == 0) {
+            // BGFT storage task directly on the original file (physical
+            // /user/data path required). BGFT accepts any subdirectory
+            // under /user/data, so no copy into /data/pkg is needed.
+            std::string storagePath;
+            if (util::ToStoragePath(installPath, &storagePath)) {
+                size_t slashPos = installPath.find_last_of('/');
+                std::string baseName = slashPos == std::string::npos
+                                           ? installPath
+                                           : installPath.substr(slashPos + 1);
+                log.Info("install: trying BGFT storage install from %s", storagePath.c_str());
+                installer::BgftOutcome bgft = installer::BgftInstallStoragePkg(
+                    storagePath, baseName, outcome.titleId);
+                if (bgft.completed) {
                     ok = true;
                     status = "installed";
                     errorText.clear();
-                    log.Info("install: retry from /data/pkg succeeded for %s", task.path.c_str());
-                    remove(dest.c_str());
+                    log.Info("install: BGFT succeeded for %s", installPath.c_str());
                 } else {
-                    // Third path: BGFT storage task (the mechanism other
-                    // homebrew installers use). Physical path required.
-                    std::string storagePath = "/user/data/" + dest.substr(6);
-                    size_t slashPos = task.path.find_last_of('/');
-                    std::string baseName =
-                        slashPos == std::string::npos ? task.path : task.path.substr(slashPos + 1);
-                    log.Info("install: trying BGFT storage install from %s", storagePath.c_str());
-                    installer::BgftOutcome bgft = installer::BgftInstallStoragePkg(
-                        storagePath, baseName, outcome.titleId);
-                    if (bgft.completed) {
-                        ok = true;
-                        status = "installed";
-                        errorText.clear();
-                        log.Info("install: BGFT succeeded for %s", task.path.c_str());
-                        remove(dest.c_str());
-                    } else {
-                        errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
-                                    ", retry from /data/pkg " + Hex32(retry.installRc) +
-                                    ", BGFT register " + Hex32(bgft.registerRc) + " start " +
-                                    Hex32(bgft.startRc) + " progress error " +
-                                    Hex32(bgft.progressError) +
-                                    "). File copied to " + dest +
-                                    " - install it from GoldHEN Package Installer.";
-                    }
+                    errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
+                                ", BGFT init " + Hex32(bgft.initRc) + " register " +
+                                Hex32(bgft.registerRc) + " start " + Hex32(bgft.startRc) +
+                                " progress " + Hex32(bgft.progressError) +
+                                (bgft.registerRc == (int32_t)0x80990086
+                                     ? ", a BGFT task already exists - check Notifications > "
+                                       "Downloads"
+                                     : "") +
+                                "). File remains at " + installPath +
+                                " - retry Install, or Move file... it to /data/pkg and install "
+                                "from GoldHEN Package Installer.";
                 }
             } else {
-                errorText =
-                    "Automatic install failed (" + Hex32(outcome.installRc) + ").";
+                errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
+                            "). File is not under /data, so BGFT storage install is "
+                            "unavailable. File remains at " +
+                            installPath +
+                            " - retry Install, or Move file... it to /data/pkg and install "
+                            "from GoldHEN Package Installer.";
             }
             if (!ok) {
-                log.Warn("install failed for %s rc=%s (init %s prepare %s): %s", task.path.c_str(),
-                         Hex32(outcome.installRc).c_str(), Hex32(outcome.initializeRc).c_str(),
-                         Hex32(outcome.prepareRc).c_str(), errorText.c_str());
+                log.Warn("install failed for %s rc=%s (init %s prepare %s): %s",
+                         installPath.c_str(), Hex32(outcome.installRc).c_str(),
+                         Hex32(outcome.initializeRc).c_str(), Hex32(outcome.prepareRc).c_str(),
+                         errorText.c_str());
             }
         }
         {
             // Fill sizes from the file itself (before any post-install
             // delete below): a job restored as install_failed may have
             // total==0, which would render as "installed 0B" + empty bar.
-            long long installedSize = util::FileSize(task.path);
+            long long installedSize = util::FileSize(installPath);
             std::string iconSource;
             if (ok && outcome.titleKnown) {
-                std::string base = task.path;
+                std::string base = installPath;
                 std::string fname = base.substr(base.find_last_of('/') + 1);
-                iconSource = ResolveIconSource(outcome.titleId, task.path, fname);
+                iconSource = ResolveIconSource(outcome.titleId, installPath, fname);
                 if (db_) {
                     db_->SetPkgIdentity(task.jobId, outcome.contentId, outcome.titleId);
                 }
@@ -1134,11 +1146,11 @@ void DownloadManager::InstallLoop() {
             if (!ok) lastError_ = errorText;
         }
         if (ok && settings_.delete_pkg_after_install) {
-            if (remove(task.path.c_str()) == 0) {
-                log.Info("install: deleted pkg after install: %s", task.path.c_str());
+            if (remove(installPath.c_str()) == 0) {
+                log.Info("install: deleted pkg after install: %s", installPath.c_str());
                 AddJobEvent(task.jobId, "pkg deleted after install");
             } else {
-                log.Warn("install: could not delete pkg after install: %s", task.path.c_str());
+                log.Warn("install: could not delete pkg after install: %s", installPath.c_str());
                 AddJobEvent(task.jobId, "could not delete pkg after install");
             }
         }

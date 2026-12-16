@@ -68,6 +68,23 @@ int main() {
     CHECK(litch::util::FreeSpaceBytes(root) > 0);
     CHECK(litch::util::FreeSpaceBytes(root + "/does-not-exist") == -1);
 
+    // ToStoragePath: app-view /data path -> physical /user/data path (BGFT)
+    std::string storagePath;
+    CHECK(litch::util::ToStoragePath("/data/Litch/downloads/game.pkg", &storagePath) &&
+          storagePath == "/user/data/Litch/downloads/game.pkg");
+    CHECK(litch::util::ToStoragePath("/data/Litch/downloads/Folder a/game (2).pkg",
+                                     &storagePath) &&
+          storagePath == "/user/data/Litch/downloads/Folder a/game (2).pkg");
+    CHECK(litch::util::ToStoragePath("/data/pkg/game.pkg", &storagePath) &&
+          storagePath == "/user/data/pkg/game.pkg");
+    CHECK(litch::util::ToStoragePath("/user/data/Litch/downloads/game.pkg", &storagePath) &&
+          storagePath == "/user/data/Litch/downloads/game.pkg");
+    CHECK(!litch::util::ToStoragePath("/mnt/usb0/game.pkg", &storagePath));
+    CHECK(!litch::util::ToStoragePath("/data/", &storagePath));
+    CHECK(!litch::util::ToStoragePath("/data", &storagePath));
+    CHECK(!litch::util::ToStoragePath("", &storagePath));
+    CHECK(!litch::util::ToStoragePath("/data/Litch/../etc/game.pkg", &storagePath));
+
     // MaskSecret
     CHECK(litch::app::MaskSecret("") == "(not set)");
     CHECK(litch::app::MaskSecret("abc") == "****");

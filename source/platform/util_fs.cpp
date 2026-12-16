@@ -169,6 +169,33 @@ std::string SanitizeFilename(const std::string& input) {
     return out;
 }
 
+bool ToStoragePath(const std::string& appPath, std::string* out) {
+    if (!out) return false;
+    const std::string kDataPrefix = "/data/";
+    const std::string kPhysicalPrefix = "/user/data/";
+    if (appPath.rfind(kPhysicalPrefix, 0) == 0) {
+        if (appPath.size() <= kPhysicalPrefix.size() || appPath.back() == '/') return false;
+        *out = appPath;
+        return true;
+    }
+    if (appPath.rfind(kDataPrefix, 0) != 0) return false;
+    const std::string rest = appPath.substr(kDataPrefix.size());
+    if (rest.empty() || rest[0] == '/' || rest.back() == '/') return false;
+    // Reject ".." segments so the physical path stays under /user/data.
+    size_t segStart = 0;
+    while (segStart <= rest.size()) {
+        size_t slash = rest.find('/', segStart);
+        std::string seg = rest.substr(segStart, slash == std::string::npos
+                                                   ? std::string::npos
+                                                   : slash - segStart);
+        if (seg == "..") return false;
+        if (slash == std::string::npos) break;
+        segStart = slash + 1;
+    }
+    *out = kPhysicalPrefix + rest;
+    return true;
+}
+
 #if defined(__PS4__)
 namespace {
 
