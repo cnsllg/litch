@@ -27,7 +27,7 @@ fetch_all_deps() {
     fetch_dep openssl-3.5.0.tar.gz 344d0a79f1a9b08029b0744e2cc401a43f9c90acd1044d09a530b4885a8e9fc0 \
         https://github.com/openssl/openssl/releases/download/openssl-3.5.0/openssl-3.5.0.tar.gz
     fetch_dep zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 \
-        https://zlib.net/fossils/zlib-1.3.1.tar.gz
+        https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
     fetch_dep expat-2.7.1.tar.xz 354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30 \
         https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
     fetch_dep curl-8.12.1.tar.gz 7b40ea64947e0b440716a4d7f0b7aa56230a5341c8377d7b609649d4aea8dbcf \
