@@ -13,9 +13,9 @@
 // likely ceilings reported by users (~100-200 Mbps on 500 Mbps
 // links): HTTPS-many (the real Litch path: TLS + parallel
 // connections), HTTP-many (TLS cost isolated), HTTPS-single
-// (per-connection ceiling). The endpoint generates up to 2 GB per
-// stream; runs stop by duration, so real transfers stay well below
-// that. Results are session-only and logged to app.log.
+// (per-connection ceiling). The endpoint generates 50 MB per
+// request (its accepted maximum); streams refill until the duration
+// ends. Results are session-only and logged to app.log.
 
 namespace litch::download {
 
@@ -28,12 +28,16 @@ struct SpeedProfile {
 };
 
 inline const std::vector<SpeedProfile>& SpeedProfiles() {
+    // 50 MB per request: the endpoint rejects larger generated
+    // payloads (HTTP 403 at 100 MB+, verified Dec 2026), and
+    // StreamDiscard refills with fresh requests until the duration
+    // ends, so per-request size only sets the handshake cadence.
     static const std::vector<SpeedProfile> profiles = {
-        {"HTTPS - many connections", "https://speed.cloudflare.com/__down?bytes=2000000000", 15,
+        {"HTTPS - many connections", "https://speed.cloudflare.com/__down?bytes=50000000", 15,
          true, 0},
-        {"HTTP - many connections", "http://speed.cloudflare.com/__down?bytes=2000000000", 15, true,
+        {"HTTP - many connections", "http://speed.cloudflare.com/__down?bytes=50000000", 15, true,
          0},
-        {"HTTPS - single connection", "https://speed.cloudflare.com/__down?bytes=2000000000", 10,
+        {"HTTPS - single connection", "https://speed.cloudflare.com/__down?bytes=50000000", 10,
          false, 1},
     };
     return profiles;

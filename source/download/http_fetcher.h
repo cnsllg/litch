@@ -51,10 +51,12 @@ public:
                               const std::vector<std::string>& headers = {});
 
     // Streaming download that discards the body (speed tests): adds
-    // every received byte to counter until durationSec elapses,
-    // stopFlag is set, or the body ends. Returns false only when no
-    // bytes flowed (errorOut set); runs aborted by the duration/stop
-    // checks still report true with the counted bytes.
+    // every received byte to counter, refilling with a fresh request
+    // whenever a body completes, until durationSec elapses or
+    // stopFlag is set. HTTP error bodies are not counted. Returns
+    // false only when no bytes flowed (errorOut set); runs aborted
+    // by the duration/stop checks still report true with the counted
+    // bytes.
     bool StreamDiscard(const std::string& url, int durationSec,
                        const std::atomic<bool>* stopFlag, std::atomic<uint64_t>* counter,
                        std::string* errorOut);

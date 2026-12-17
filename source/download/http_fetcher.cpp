@@ -310,43 +310,88 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
                                 const std::atomic<bool>* stopFlag,
                                 std::atomic<uint64_t>* counter, std::string* errorOut) {
     EnsureGlobalInit();
-    CURL* c = curl_easy_init();
-    if (!c) {
-        if (errorOut) *errorOut = "HTTP initialization failed";
+    if (!counter) {
+        if (errorOut) *errorOut = "Missing byte counter";
         return false;
     }
-    DiscardSink sink{counter, stopFlag,
-                     std::chrono::steady_clock::now() +
-                         std::chrono::seconds(durationSec > 0 ? durationSec : 1)};
-    char errbuf[CURL_ERROR_SIZE] = {0};
-    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
-    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(c, CURLOPT_TIMEOUT, (long)(durationSec > 0 ? durationSec : 1) + 15L);
-    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
-    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
-    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
-    if (!caCertPath_.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath_.c_str());
-    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
-    curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
-    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
-    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, DiscardCb);
-    curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(durationSec > 0 ? durationSec : 1);
+    const uint64_t countedAtStart = counter->load(std::memory_order_relaxed);
+    std::string lastError;
+    int consecutiveFailures = 0;
 
-    app::GetLogger().Info("curl: stream start %s", util::RedactUrlPassword(url).c_str());
-    CURLcode rc = curl_easy_perform(c);
-    long http = 0;
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
-    const uint64_t counted = counter ? counter->load(std::memory_order_relaxed) : 0;
-    app::GetLogger().Info("curl: stream done rc=%d http=%ld counted=%llu", (int)rc, http,
-                          (unsigned long long)counted);
-    // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
-    std::thread([c]() { curl_easy_cleanup(c); }).detach();
-    if (counted > 0) return true;  // duration/stop aborts land here with bytes counted
-    if (errorOut) *errorOut = TranslateError(rc, http);
-    return false;
+    // Refill loop: one perform per generated payload; when a body
+    // completes before the deadline, immediately request the next
+    // one. Keeps the connection count busy for the whole duration
+    // regardless of the endpoint's per-request size cap, and rides
+    // out transient transport failures with a bounded retry streak.
+    while (std::chrono::steady_clock::now() < deadline &&
+           !(stopFlag && stopFlag->load(std::memory_order_relaxed))) {
+        CURL* c = curl_easy_init();
+        if (!c) {
+            lastError = "HTTP initialization failed";
+            break;
+        }
+        DiscardSink sink{counter, stopFlag, deadline};
+        char errbuf[CURL_ERROR_SIZE] = {0};
+        const long remaining = (long)std::chrono::duration_cast<std::chrono::seconds>(
+                                   deadline - std::chrono::steady_clock::now())
+                                   .count() +
+                               6;
+        curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
+        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, remaining);
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
+        curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+        if (!caCertPath_.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath_.c_str());
+        curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+        curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, DiscardCb);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+
+        const uint64_t beforeIter = counter->load(std::memory_order_relaxed);
+        CURLcode rc = curl_easy_perform(c);
+        long http = 0;
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+        const uint64_t delta = counter->load(std::memory_order_relaxed) - beforeIter;
+        // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
+        std::thread([c]() { curl_easy_cleanup(c); }).detach();
+
+        if (http >= 400) {
+            // Error bodies are not throughput: uncount this round.
+            if (delta > 0) counter->fetch_sub(delta, std::memory_order_relaxed);
+            lastError = TranslateError(rc, http);
+            if (++consecutiveFailures >= 5) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            continue;
+        }
+        if (rc == CURLE_OK) {
+            consecutiveFailures = 0;
+            continue;  // body completed; refill until the deadline
+        }
+        if (std::chrono::steady_clock::now() >= deadline ||
+            (stopFlag && stopFlag->load(std::memory_order_relaxed))) {
+            break;  // aborted by DiscardCb at the deadline / stop request
+        }
+        lastError = TranslateError(rc, http);
+        if (++consecutiveFailures >= 5) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+
+    const bool anyBytes = counter->load(std::memory_order_relaxed) > countedAtStart;
+    app::GetLogger().Info("curl: stream done counted=%llu any=%d error=%s",
+                          (unsigned long long)(counter->load(std::memory_order_relaxed) -
+                                               countedAtStart),
+                          anyBytes ? 1 : 0, lastError.c_str());
+    if (!anyBytes && errorOut) {
+        *errorOut = lastError.empty() ? "No data received" : lastError;
+    }
+    return anyBytes;
 }
 
 }  // namespace litch::download

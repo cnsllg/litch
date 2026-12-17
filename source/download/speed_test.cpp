@@ -86,6 +86,12 @@ void SpeedTester::WorkerLoop(int profileIndex, std::string url, int connections,
             errors[(size_t)i] = err;
             finished.fetch_add(1, std::memory_order_relaxed);
         });
+        // Stagger parallel TLS handshakes: simultaneous first-touch
+        // handshakes on the PS4 OpenSSL build showed transient
+        // rc=77/35 failures during the initial spike run.
+        if (i + 1 < connections) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
     }
 
     double peak = 0;

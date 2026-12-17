@@ -147,7 +147,8 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 
 The **Speed** tab (L1/R1 to cycle tabs) measures this console's download
 throughput against a generated-payload endpoint
-(`speed.cloudflare.com`). Received data is **discarded** — nothing is
+(`speed.cloudflare.com`, 50 MB generated per request, refilled until
+the time budget ends). Received data is **discarded** — nothing is
 written to disk — and each run stops by time (about 15 seconds), so a
 test transfers roughly 0.2–1 GB depending on your link speed.
 
