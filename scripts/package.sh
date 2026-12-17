@@ -3,7 +3,7 @@
 # and write its SHA-256 checksum.
 #
 # Usage: bash scripts/package.sh [tag]
-#   tag   release tag used in the artifact name (default: $RELEASE_TAG or v1.0.1)
+#   tag   release tag used in the artifact name (default: $RELEASE_TAG or v1.0.2)
 #         -> release/Litch-<tag>.pkg + release/Litch-<tag>.pkg.sha256
 #
 # Works on WSL2 (Windows dotnet PkgTool when available) and on Linux hosts
@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RELEASE_TAG="${1:-${RELEASE_TAG:-v1.0.1}}"
+RELEASE_TAG="${1:-${RELEASE_TAG:-v1.0.2}}"
 RELEASE_NAME="Litch-${RELEASE_TAG}"
 ARTIFACT="release/${RELEASE_NAME}.pkg"
 TOOLCHAIN="${OO_PS4_TOOLCHAIN:-$HOME/Code/ps4-toolchain}"

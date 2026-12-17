@@ -5,7 +5,7 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.2] - 2026-12-17
 
 ### Added
 - Auto updater: on start (toggle in the web form, on by default) Litch asks
@@ -24,11 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version, console firmware version, storage target, job details, and
   the tails of `aria2.log` and `app.log`. At most three per session.
 - Speed test tab: measures console download throughput in discard mode
-  (nothing written to disk) with three profiles — HTTPS many-connection
-  (your Split setting), HTTP many-connection (isolates TLS cost), and
-  HTTPS single-connection (per-connection ceiling) — against a
-  generated-payload endpoint, with live readings and per-profile
-  session results logged to `app.log`.
+  (nothing written to disk) with four profiles - HTTPS and HTTP, each
+  many-connection (your Split setting) and single-connection - downloading
+  the same large file from Debian's mirror pool, with live readings and
+  per-profile session results logged to `app.log`.
 - Download storage target: pick the disk downloads are stored on (internal
   storage or an attached USB disk) in Settings or the web form. The user
   chooses the disk only; Litch fixes the directory layout

@@ -24,7 +24,7 @@ Built for firmware 11.00 with GoldHEN.
 
 ## Install
 
-1. Download `Litch-v1.0.1.pkg` from the [Releases](../../releases) page.
+1. Download `Litch-v1.0.2.pkg` from the [Releases](../../releases) page.
 2. Copy it to the PS4 using FTP (`/data/pkg/`), a USB drive, or a PKG sender.
 3. Open GoldHEN Package Installer, install the `.pkg`, then launch Litch.
 
@@ -85,7 +85,7 @@ bash scripts/build-aria2.sh all   # one-time PS4 dependencies (cached in ~/litch
 make check-toolchain
 make clean && make                # -> build/Litch.pkg
 make -C tests/host run            # host unit tests
-bash scripts/package.sh v1.0.1    # verified release pkg + sha256 in release/
+bash scripts/package.sh v1.0.2    # verified release pkg + sha256 in release/
 ```
 
 Pushing a `v*` tag runs the GitHub Actions workflow. It builds and verifies the `.pkg`, then publishes a GitHub Release using the matching section of [CHANGELOG.md](CHANGELOG.md) as the release notes.
