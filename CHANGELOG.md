@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every package (disk space and write time) and ungates BGFT from copy
   success. On failure the file remains in the download folder; the manual
   fallback is Move file... (rename) to `/data/pkg/` + Package Installer.
-  Console re-verification of the direct BGFT path is pending.
+  Verified live on the Apollo debug package (Dec 17, 2026): BGFT registered
+  directly on `/user/data/Litch/downloads/...` and completed, with no file
+  created in `/data/pkg/`.
 
 ## [1.0.1] - 2026-12-15
 

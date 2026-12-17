@@ -373,7 +373,8 @@ not aria2, is the source of truth for jobs.
   ABI, `static_assert` size 64) until complete or 15 min. Unregister
   the task unless it timed out. This succeeded live on console
   (Dec 2026, then from a `/data/pkg/` copy; direct-from-downloads
-  re-verification pending — see `docs/qa-matrix.md`).
+  verified live Dec 17, 2026 on the Apollo debug pkg — see
+  `docs/qa-matrix.md` for scope).
 - The two-stage chain in `download_manager`'s `InstallLoop`:
   1) `AppInstallPkg(path)` (kept: cheap, and works if a firmware
   permits it); 2) BGFT storage install on the same file. If both

@@ -526,8 +526,8 @@ Stage order after a `complete` download from aria2:
    working automatic-install path. (Supersedes the original three-stage
    chain that stream-copied to `/data/pkg/` first: the copy doubled disk
    use on every install and gated BGFT behind a successful copy; direct
-   registration from the downloads path is pending console
-   re-verification — see `docs/qa-matrix.md`.)
+   registration from the downloads path verified live Dec 17, 2026 —
+   see `docs/qa-matrix.md` for scope.)
 4. **Official fallback** (if all automatic paths fail): the file remains at
    its original path and Litch shows instructions (retry Install, or Move
    file... — a rename — to `/data/pkg/` for Package Installer) with the
@@ -972,7 +972,7 @@ install finished that way (`AppExists` by title-id → `installed`).
 **Phase 7 complete & verified on console (Dec 12, 2026)**, including the
 Queue bar/size display for installed jobs after reinstall. (Post-1.0.1:
 the `/data/pkg/` copy stage was removed — BGFT now registers directly on
-the original file, §10; console re-verification pending.)
+the original file, §10; verified live Dec 17, 2026 on the Apollo debug pkg.)
 
 **Deliverable:** download from Telegram → installed (or a documented one-tap fallback).
 **Exit criteria:** a corrupt/HTML file never enters the install stage.

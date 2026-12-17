@@ -104,15 +104,22 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
       console** (Dec 12, 2026) — House pkg installed via BGFT after both
       AppInstallPkg attempts returned 0x80020012; job status `installed`.
       This is the automatic-install path going forward.
-- [ ] No-copy BGFT addendum (Dec 2026): BGFT storage accepts any
+- [x] No-copy BGFT addendum (Dec 2026): BGFT storage accepts any
       subdirectory under `/user/data/` (evidenced by FPKGi installing
       from `/user/data/FPKGi/Downloads/`), so Litch now registers the
       BGFT task directly on the original file's physical path
       (`/data/...` -> `/user/data/...`) and the former `/data/pkg/`
       stream copy is removed. The copy doubled disk use on every
-      install and gated BGFT behind a successful copy. Console
-      re-verification of the direct path is pending — see
-      `docs/qa-matrix.md`.
+      install and gated BGFT behind a successful copy.
+      *(Verified live on console Dec 17, 2026: Apollo debug pkg
+      22,806,528 B, overwrite of installed APOL00004 —
+      `AppInstallPkg` refused `0x80020012` from the downloads path,
+      BGFT Register/Start rc=0 on
+      `/user/data/Litch/downloads/...` (task 448, completed=1), no
+      file created in `/data/pkg/`, source deleted per
+      `delete_pkg_after_install`. Large/multi-GB, folder-subdir and
+      forced-failure paths remain untested live — see
+      `docs/qa-matrix.md`.)*
 
 ## S3 — MediaFire resolver from the PS4
 - [x] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):
