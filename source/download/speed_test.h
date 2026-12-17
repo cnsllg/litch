@@ -28,19 +28,21 @@ struct SpeedProfile {
 };
 
 inline const std::vector<SpeedProfile>& SpeedProfiles() {
-    // HTTPS profiles use OVH's 1 GiB proof file (no per-request cap,
-    // no rate limiting observed; it redirects http->https, so it
-    // cannot serve the plain-HTTP profiles). HTTP profiles use
-    // Cloudflare's generated payload at 25 MB per request (its
-    // accepted maximum there is ~50 MB; 100 MB+ is rejected and
-    // repeated runs are rate-limited with HTTP 429 — if a profile
-    // reports 429, wait a minute and rerun it). StreamDiscard
-    // refills with fresh requests until the duration ends.
+    // All profiles use Cloudflare's generated payload (owner
+    // decision Dec 2026: its HTTP 429 rate limit on rapid repeat
+    // runs is accepted and reported as-is). Per-request sizes stay
+    // under the endpoint's caps (HTTPS 50 MB / HTTP 25 MB accepted;
+    // 100 MB+ is rejected 403), and StreamDiscard refills with fresh
+    // requests until the duration ends. (OVH's proof file was tried
+    // first: from the target console it produced repeated TLS
+    // errors and ~4 Mbps aggregate — see AGENTS.md 7.10.)
     static const std::vector<SpeedProfile> profiles = {
-        {"HTTPS - many connections", "https://proof.ovh.net/files/1Gb.dat", 15, true, 0},
+        {"HTTPS - many connections", "https://speed.cloudflare.com/__down?bytes=50000000", 15,
+         true, 0},
         {"HTTP - many connections", "http://speed.cloudflare.com/__down?bytes=25000000", 15, true,
          0},
-        {"HTTPS - single connection", "https://proof.ovh.net/files/1Gb.dat", 10, false, 1},
+        {"HTTPS - single connection", "https://speed.cloudflare.com/__down?bytes=50000000", 10,
+         false, 1},
         {"HTTP - single connection", "http://speed.cloudflare.com/__down?bytes=25000000", 10, false,
          1},
     };

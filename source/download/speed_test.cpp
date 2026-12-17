@@ -88,10 +88,12 @@ void SpeedTester::WorkerLoop(int profileIndex, std::string url, int connections,
             finished.fetch_add(1, std::memory_order_relaxed);
         });
         // Stagger parallel TLS handshakes: simultaneous first-touch
-        // handshakes on the PS4 OpenSSL build showed transient
-        // rc=77/35 failures during the initial spike run.
+        // handshakes on the PS4 OpenSSL/curl build race (transient
+        // rc=77/35/27 failures, and one intermittent CE-34878-0
+        // crash, observed Dec 2026). 200 ms spacing keeps handshakes
+        // effectively serial while transfers still overlap.
         if (i + 1 < connections) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
     }
 
