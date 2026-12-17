@@ -285,9 +285,19 @@ int main() {
             if (errorReportsThisSession >= 3 || frame < lastErrorReportFrame + 1800) continue;
             ++errorReportsThisSession;
             lastErrorReportFrame = frame;
-            const std::string msg = litch::telegram::BuildErrorReportMessage(
-                v.filename, v.statusText, v.errorText, log.LastLines(60), 3900);
-            telegram.Notify(msg);
+            // Sent as a document (the log as a file) with a short
+            // caption: Telegram text messages would truncate the log.
+            const std::string reportPath = litch::paths::LogsDir() + "/error-report-" +
+                                           std::to_string(frame) + ".log";
+            const std::string content = litch::telegram::BuildErrorReportMessage(
+                v.filename, v.statusText, v.errorText, log.LastLines(200), 200000);
+            const std::string caption = litch::telegram::BuildErrorReportCaption(
+                v.filename, v.statusText, v.errorText);
+            if (litch::util::WriteFileAtomic(reportPath, content)) {
+                telegram.NotifyDocument(reportPath, caption);
+            } else {
+                telegram.Notify(caption);
+            }
             log.Info("error report queued for Telegram (%s %s)", v.filename.c_str(),
                      v.statusText.c_str());
         }

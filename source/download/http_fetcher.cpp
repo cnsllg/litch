@@ -295,6 +295,66 @@ FetchResult HttpFetcher::PostJson(const std::string& url, const std::string& jso
                    8u << 20, false);
 }
 
+FetchResult HttpFetcher::PostFile(const std::string& url, const std::string& fileField,
+                                  const std::string& filePath,
+                                  const std::string& fileContentType,
+                                  const std::vector<std::pair<std::string, std::string>>& fields,
+                                  int timeoutSec) {
+    EnsureGlobalInit();
+    FetchResult out;
+    CURL* c = curl_easy_init();
+    if (!c) {
+        out.error = "HTTP initialization failed";
+        return out;
+    }
+    BodySink sink{&out.body, 8u << 20, false};
+    HeaderSink hsink;
+    char errbuf[CURL_ERROR_SIZE] = {0};
+
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, (long)timeoutSec);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    if (!caCertPath_.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath_.c_str());
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, WriteCb);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &hsink);
+
+    curl_mime* mime = curl_mime_init(c);
+    curl_mimepart* part = curl_mime_addpart(mime);
+    curl_mime_name(part, fileField.c_str());
+    curl_mime_filedata(part, filePath.c_str());
+    if (!fileContentType.empty()) curl_mime_type(part, fileContentType.c_str());
+    for (const auto& [name, value] : fields) {
+        part = curl_mime_addpart(mime);
+        curl_mime_name(part, name.c_str());
+        curl_mime_data(part, value.c_str(), CURL_ZERO_TERMINATED);
+    }
+    curl_easy_setopt(c, CURLOPT_MIMEPOST, mime);
+
+    app::GetLogger().Info("curl: multipart start file=%s size=%lld", filePath.c_str(),
+                          util::FileSize(filePath));
+    CURLcode rc = curl_easy_perform(c);
+    long http = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+    out.httpCode = http;
+    out.contentType = hsink.contentType;
+    app::GetLogger().Info("curl: multipart done rc=%d http=%ld", (int)rc, http);
+    bool httpOk = (http >= 200 && http < 300);
+    out.ok = (rc == CURLE_OK && httpOk);
+    if (!out.ok) out.error = TranslateError(rc, http);
+    out.finalUrl = url;
+    curl_mime_free(mime);
+    // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
+    std::thread([c]() { curl_easy_cleanup(c); }).detach();
+    return out;
+}
+
 PreflightResult HttpFetcher::Preflight(const std::string& url,
                                        const std::vector<std::string>& headers) {
     PreflightResult out;

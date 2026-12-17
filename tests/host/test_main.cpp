@@ -393,6 +393,14 @@ int main() {
         std::string small = BuildErrorReportMessage("a.pkg", "error", "", {"only line"}, 4096);
         CHECK(small.find("only line") != std::string::npos);
         CHECK(small.find("Status: error") != std::string::npos);
+
+        // Document caption: short, capped at Telegram's 1024 limit.
+        std::string caption = BuildErrorReportCaption(
+            "game.pkg", "install_failed", std::string(3000, 'x'));
+        CHECK(caption.size() <= 1024);
+        CHECK(caption.find("@d_fordlalatina") != std::string::npos);
+        CHECK(caption.find("game.pkg") != std::string::npos);
+        CHECK(caption.find("install_failed") != std::string::npos);
     }
 
     // telegram commands (Phase 5)

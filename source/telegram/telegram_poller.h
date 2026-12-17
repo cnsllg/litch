@@ -52,6 +52,9 @@ public:
     // Queue a message for the paired chat (delivered by the poll loop;
     // dropped when no chat is paired). Safe from any thread.
     void Notify(const std::string& text);
+    // Queue a file to be sent as a document with a caption; the file is
+    // removed after the send attempt.
+    void NotifyDocument(const std::string& filePath, const std::string& caption);
 
 private:
     enum class State { kNotConfigured, kConnecting, kReady, kInvalidToken };
@@ -119,7 +122,12 @@ private:
     long long startedEpoch_ = 0;  // poller start, for the card Uptime line
     std::map<std::string, TrackedJob> tracked_;
     std::deque<PendingCard> pendingCards_;
-    std::deque<std::string> notifications_;  // guarded by stateMutex_
+    struct Outgoing {
+        std::string text;          // plain message
+        std::string documentPath;  // non-empty: send as document
+        std::string caption;
+    };
+    std::deque<Outgoing> notifications_;  // guarded by stateMutex_
 };
 
 }  // namespace litch::telegram

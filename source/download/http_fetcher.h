@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Shared HTTP client for resolvers (plan §5.3): GET/POST form/HEAD,
@@ -46,6 +47,14 @@ public:
     // JSON body (Telegram Bot API). Body is never logged.
     FetchResult PostJson(const std::string& url, const std::string& jsonBody,
                          int timeoutSec = 30);
+    // multipart/form-data POST with one file part plus text fields
+    // (Telegram sendDocument). The file is streamed by libcurl, never
+    // loaded whole into memory. The URL is not logged (it may embed a
+    // bot token; the logger redacts registered secrets anyway).
+    FetchResult PostFile(const std::string& url, const std::string& fileField,
+                         const std::string& filePath, const std::string& fileContentType,
+                         const std::vector<std::pair<std::string, std::string>>& fields,
+                         int timeoutSec = 120);
     // HEAD first; if the server rejects it (405/501/error), fall back to GET Range 0-0.
     PreflightResult Preflight(const std::string& url,
                               const std::vector<std::string>& headers = {});

@@ -482,4 +482,19 @@ std::string BuildErrorReportMessage(const std::string& filename, const std::stri
     return head + tail + foot;
 }
 
+std::string BuildErrorReportCaption(const std::string& filename, const std::string& statusText,
+                                    const std::string& errorText) {
+    const char* kMaintainer = "@d_fordlalatina";
+    const size_t kMax = 1024;
+    std::string head = "Litch error report\n" +
+                       (filename.empty() ? std::string("(unknown)") : filename) + "\n" +
+                       statusText + (errorText.empty() ? "" : ": " + errorText) + "\n\n";
+    std::string foot = "Send this log to " + std::string(kMaintainer) +
+                       " on Telegram so the bug can be identified and fixed.";
+    if (head.size() + foot.size() > kMax) {
+        head = head.substr(0, kMax - foot.size() - 5) + "...\n";
+    }
+    return head + foot;
+}
+
 }  // namespace litch::telegram

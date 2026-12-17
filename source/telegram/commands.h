@@ -76,6 +76,12 @@ std::string BuildErrorReportMessage(const std::string& filename, const std::stri
                                     const std::vector<std::string>& logLines,
                                     size_t maxChars);
 
+// Short caption for the error-report document (Telegram caps
+// captions at 1024 chars): what failed plus the forward-to-maintainer
+// instructions.
+std::string BuildErrorReportCaption(const std::string& filename, const std::string& statusText,
+                                    const std::string& errorText);
+
 enum JobSelectMode { kSelectForPause = 0, kSelectForResume = 1, kSelectForCancel = 2 };
 
 // Resolve a /pause|/resume|/cancel argument to a job index:

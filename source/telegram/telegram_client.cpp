@@ -127,6 +127,25 @@ bool TelegramClient::SendMessage(long long chatId, const std::string& text,
     return true;
 }
 
+bool TelegramClient::SendDocument(long long chatId, const std::string& filePath,
+                                  const std::string& caption, ApiResult* raw) {
+    const std::vector<std::pair<std::string, std::string>> fields = {
+        {"chat_id", std::to_string(chatId)},
+        {"caption", caption},
+        {"disable_content_type_detection", "true"},
+    };
+    download::FetchResult res = fetcher_.PostFile(UrlFor("sendDocument"), "document", filePath,
+                                                  "text/plain", fields, 180);
+    ApiResult result;
+    if (!ParseApiEnvelope(res.body, &result)) {
+        result.ok = false;
+        result.httpCode = res.httpCode;
+        result.description = res.error.empty() ? "sendDocument failed" : res.error;
+    }
+    if (raw) *raw = result;
+    return result.ok;
+}
+
 bool TelegramClient::EditMessageText(long long chatId, long long messageId,
                                      const std::string& text,
                                      const std::string& replyMarkupJson, ApiResult* raw) {

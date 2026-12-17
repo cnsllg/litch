@@ -49,6 +49,10 @@ public:
     bool SendMessage(long long chatId, const std::string& text,
                      const std::string& replyMarkupJson, long long* messageIdOut,
                      ApiResult* raw = nullptr);
+    // Upload a local file as a document with a caption (Telegram caps
+    // the caption at 1024 chars; callers truncate).
+    bool SendDocument(long long chatId, const std::string& filePath, const std::string& caption,
+                      ApiResult* raw = nullptr);
     bool EditMessageText(long long chatId, long long messageId, const std::string& text,
                          const std::string& replyMarkupJson, ApiResult* raw = nullptr);
     bool AnswerCallbackQuery(const std::string& callbackId, const std::string& text,

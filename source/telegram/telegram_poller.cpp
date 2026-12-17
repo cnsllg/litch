@@ -1,5 +1,6 @@
 #include "telegram/telegram_poller.h"
 
+#include <stdio.h>
 #include <time.h>
 
 #include <algorithm>
@@ -126,7 +127,12 @@ void TelegramPoller::Stop() {
 
 void TelegramPoller::Notify(const std::string& text) {
     std::lock_guard<std::mutex> lock(stateMutex_);
-    notifications_.push_back(text);
+    notifications_.push_back({text, "", ""});
+}
+
+void TelegramPoller::NotifyDocument(const std::string& filePath, const std::string& caption) {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    notifications_.push_back({"", filePath, caption});
 }
 
 void TelegramPoller::RequestTest(const std::string& token) {
@@ -277,14 +283,21 @@ void TelegramPoller::Loop() {
         // Deliver queued app notifications (updater events) to the
         // paired chat; nothing to send while unpaired.
         {
-            std::deque<std::string> pending;
+            std::deque<Outgoing> pending;
             {
                 std::lock_guard<std::mutex> lock(stateMutex_);
                 pending.swap(notifications_);
             }
             const long long chat = allowedChatId_.load();
-            if (chat != 0) {
-                for (const auto& text : pending) Reply(chat, text);
+            for (const auto& msg : pending) {
+                if (chat != 0 && client_) {
+                    if (msg.documentPath.empty()) {
+                        Reply(chat, msg.text);
+                    } else {
+                        client_->SendDocument(chat, msg.documentPath, msg.caption);
+                    }
+                }
+                if (!msg.documentPath.empty()) remove(msg.documentPath.c_str());
             }
         }
         bool ready = false;
@@ -589,6 +602,21 @@ void TelegramPoller::TickProgress() {
                     found = &job;
                     break;
                 }
+            }
+        }
+        if (!found && now - it->queuedEpoch >= 3) {
+            // The resolver finished with an error before any job existed
+            // (e.g. HTTP 403): surface it right away instead of waiting
+            // for the 180 s timeout.
+            std::string lastError = downloads_ ? downloads_->LastError() : "";
+            if (!lastError.empty() && lastError != it->errorSnapshot) {
+                std::string text = lastError;
+                if (text.size() > 900) text.resize(900);
+                Reply(it->chatId, text);
+                app::GetLogger().Warn("telegram: queued link from %s failed to resolve",
+                                      HostLabel(it->url).c_str());
+                it = pendingCards_.erase(it);
+                continue;
             }
         }
         if (!found) {
