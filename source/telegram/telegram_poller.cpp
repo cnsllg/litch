@@ -293,8 +293,10 @@ void TelegramPoller::Loop() {
                 if (chat != 0 && client_) {
                     if (msg.documentPath.empty()) {
                         Reply(chat, msg.text);
-                    } else {
-                        client_->SendDocument(chat, msg.documentPath, msg.caption);
+                    } else if (!client_->SendDocument(chat, msg.documentPath, msg.caption)) {
+                        // Document upload failed: at least deliver the
+                        // caption so the user knows what happened.
+                        Reply(chat, msg.caption);
                     }
                 }
                 if (!msg.documentPath.empty()) remove(msg.documentPath.c_str());
@@ -613,8 +615,20 @@ void TelegramPoller::TickProgress() {
                 std::string text = lastError;
                 if (text.size() > 900) text.resize(900);
                 Reply(it->chatId, text);
+                // Same log-document report as job failures: a resolve
+                // failure never creates a job, so the UI-side report
+                // loop cannot see it.
+                const std::string host = HostLabel(it->url);
+                const std::string content = BuildErrorReportMessage(
+                    host, "resolve_failed", lastError, app::GetLogger().LastLines(200), 200000);
+                const std::string reportPath =
+                    paths::LogsDir() + "/error-report-resolve-" + std::to_string(now) + ".log";
+                if (util::WriteFileAtomic(reportPath, content)) {
+                    NotifyDocument(reportPath, BuildErrorReportCaption(host, "resolve_failed",
+                                                                       lastError));
+                }
                 app::GetLogger().Warn("telegram: queued link from %s failed to resolve",
-                                      HostLabel(it->url).c_str());
+                                      host.c_str());
                 it = pendingCards_.erase(it);
                 continue;
             }

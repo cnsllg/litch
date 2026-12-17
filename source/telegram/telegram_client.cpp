@@ -142,6 +142,13 @@ bool TelegramClient::SendDocument(long long chatId, const std::string& filePath,
         result.httpCode = res.httpCode;
         result.description = res.error.empty() ? "sendDocument failed" : res.error;
     }
+    if (result.httpCode == 0) result.httpCode = res.httpCode;
+    if (result.ok) {
+        app::GetLogger().Info("telegram: sendDocument http=%ld ok=1", result.httpCode);
+    } else {
+        app::GetLogger().Warn("telegram: sendDocument http=%ld err=%s", result.httpCode,
+                              result.description.c_str());
+    }
     if (raw) *raw = result;
     return result.ok;
 }
