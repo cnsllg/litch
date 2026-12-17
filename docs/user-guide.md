@@ -146,12 +146,13 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 ## Speed test
 
 The **Speed** tab (L1/R1 to cycle tabs) measures this console's download
-throughput against public test endpoints (OVH's 1 GiB proof file for
-HTTPS; Cloudflare's generated payload for plain HTTP). Received data
-is **discarded** — nothing is written to disk — and each run stops by
-time (about 15 seconds), so a test transfers roughly 0.2–1 GB
-depending on your link speed. Streams refill with fresh requests
-until the time budget ends.
+throughput against Cloudflare's generated-payload endpoint
+(`speed.cloudflare.com`, 25–50 MB generated per request, refilled
+until the time budget ends). Received data is **discarded** — nothing
+is written to disk — and each run stops by time (about 15 seconds),
+so a test transfers roughly 0.2–1 GB depending on your link speed.
+Note: the endpoint rate-limits rapid repeated runs (HTTP 429); if a
+profile reports that, wait a minute and rerun it.
 
 - **HTTPS - many connections** (your Split setting): the same shape as a
   real Litch download over TLS.

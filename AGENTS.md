@@ -428,15 +428,21 @@ not aria2, is the source of truth for jobs.
 - Discard-mode throughput probe (`download/speed_test.*` +
   `HttpFetcher::StreamDiscard`): counted bytes are never written to
   disk, so the test isolates network + TLS + CPU from HDD write
-  speed. Four profiles (HTTPS/HTTP × many/single): HTTPS uses OVH's
-  1 GiB proof file (plain HTTP there redirects to HTTPS), HTTP uses
-  Cloudflare `__down` at 25 MB/request (its cap; repeated runs draw
-  HTTP 429). `StreamDiscard` refills until the duration (10–15 s)
-  ends and sets a 4 MiB socket receive buffer like aria2's default —
-  curl's default buffer made the first live run (Dec 2026)
-  window-limit every connection (~9 Mbps HTTP / ~6 Mbps HTTPS each,
-  72.6 vs 45.6 Mbps aggregate) far below real aria2 downloads, so
-  buffer parity matters for honest comparisons.
+  speed. Four profiles (HTTPS/HTTP × many/single) all use Cloudflare
+  `__down` (HTTPS 50 MB/request, HTTP 25 MB — its accepted caps;
+  100 MB+ draws 403 and rapid repeat runs draw 429, which the owner
+  accepted). OVH's proof file was tried and abandoned: from the
+  console it produced repeated TLS errors and ~4 Mbps aggregate.
+  `StreamDiscard` refills until the duration (10–15 s) ends and sets
+  a 4 MiB socket receive buffer like aria2's default — curl's
+  default buffer made the first live run window-limit every
+  connection (~9 Mbps HTTP / ~6 Mbps HTTPS each, 72.6 vs 45.6 Mbps
+  aggregate) far below real aria2 downloads, so buffer parity
+  matters for honest comparisons. **Parallel first-touch TLS
+  handshakes race on this curl/OpenSSL build** (transient
+  rc=77/35/27/DNS failures, one intermittent CE-34878-0 crash):
+  connection spawns are staggered 200 ms so handshakes stay
+  effectively serial while transfers overlap.
 - Reading results matters for the recurring "downloads cap at
   100–200 Mbps on a 500 Mbps link" reports: OpenSSL is built
   `no-asm` (`scripts/build-aria2.sh`), so AES/ChaCha run in software
