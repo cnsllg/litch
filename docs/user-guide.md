@@ -143,6 +143,16 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
   Progress edits arrive in the same chat, followed by a final
   notification (downloaded and installed, or the failure reason).
 
+## Automatic error reports
+
+When a download or install fails during a session, Litch sends a short
+error report to your paired Telegram chat: the file name, the failure
+status, and the tail of the application log. If you want a bug fixed,
+forward that message to **@d_fordlalatina** on Telegram. Reports are
+limited (one per job, at most three per session, about 30 seconds
+apart) and are never sent for jobs that already failed before Litch
+started.
+
 ## Updates
 
 Litch checks GitHub for a newer release when it starts (turn this off with
