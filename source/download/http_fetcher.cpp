@@ -1,5 +1,6 @@
 #include "download/http_fetcher.h"
 
+#include <chrono>
 #include <mutex>
 #include <thread>
 
@@ -20,6 +21,20 @@ struct BodySink {
     size_t cap;
     bool discard;
 };
+
+struct DiscardSink {
+    std::atomic<uint64_t>* counter;
+    const std::atomic<bool>* stopFlag;
+    std::chrono::steady_clock::time_point deadline;
+};
+
+size_t DiscardCb(void*, size_t size, size_t nmemb, void* userdata) {
+    auto* sink = static_cast<DiscardSink*>(userdata);
+    if (sink->stopFlag && sink->stopFlag->load(std::memory_order_relaxed)) return 0;
+    if (std::chrono::steady_clock::now() >= sink->deadline) return 0;
+    sink->counter->fetch_add((uint64_t)(size * nmemb), std::memory_order_relaxed);
+    return size * nmemb;
+}
 
 size_t WriteCb(void* ptr, size_t size, size_t nmemb, void* userdata) {
     BodySink* sink = static_cast<BodySink*>(userdata);
@@ -289,6 +304,49 @@ PreflightResult HttpFetcher::Preflight(const std::string& url,
     out.finalUrl = finalUrl;
     out.contentType = contentType;
     return out;
+}
+
+bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
+                                const std::atomic<bool>* stopFlag,
+                                std::atomic<uint64_t>* counter, std::string* errorOut) {
+    EnsureGlobalInit();
+    CURL* c = curl_easy_init();
+    if (!c) {
+        if (errorOut) *errorOut = "HTTP initialization failed";
+        return false;
+    }
+    DiscardSink sink{counter, stopFlag,
+                     std::chrono::steady_clock::now() +
+                         std::chrono::seconds(durationSec > 0 ? durationSec : 1)};
+    char errbuf[CURL_ERROR_SIZE] = {0};
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, (long)(durationSec > 0 ? durationSec : 1) + 15L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    if (!caCertPath_.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath_.c_str());
+    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, DiscardCb);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+
+    app::GetLogger().Info("curl: stream start %s", util::RedactUrlPassword(url).c_str());
+    CURLcode rc = curl_easy_perform(c);
+    long http = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+    const uint64_t counted = counter ? counter->load(std::memory_order_relaxed) : 0;
+    app::GetLogger().Info("curl: stream done rc=%d http=%ld counted=%llu", (int)rc, http,
+                          (unsigned long long)counted);
+    // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
+    std::thread([c]() { curl_easy_cleanup(c); }).detach();
+    if (counted > 0) return true;  // duration/stop aborts land here with bytes counted
+    if (errorOut) *errorOut = TranslateError(rc, http);
+    return false;
 }
 
 }  // namespace litch::download

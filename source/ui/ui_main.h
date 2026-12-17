@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/settings.h"
+#include "download/speed_test.h"
 #include "ui/job_menu.h"
 
 namespace litch::platform {
@@ -48,6 +49,7 @@ struct UiModel {
     std::string webUrlText;          // "http://<ip>:<port>/c/<token>" when web config runs
     std::vector<std::string> storageTargets;  // available download disks
                                               // ("internal", "/mnt/usbN"...)
+    litch::download::SpeedSnapshot speed;     // speed test state (Speed tab)
     std::vector<std::string> qrRows; // QR modules as '#'/' ' rows (empty = no QR)
     uint64_t frame = 0;
 };
@@ -64,6 +66,11 @@ struct UiActions {
     // the selected field (see Ui::SelectedSettingsField).
     int settingsAdjust = 0;
     bool settingsActivate = false;
+    // Speed tab: Cross runs the selected profile, or stops the
+    // running test.
+    bool speedRun = false;
+    bool speedStop = false;
+    int speedProfile = 0;
 };
 
 // Selectable Settings fields in display order (display-only rows such
@@ -101,9 +108,11 @@ private:
     void DrawActionMenu(const UiModel& model, bool dimBackground);
 
     Renderer& renderer_;
-    int tab_ = 0;      // 0 Queue, 1 Settings, 2 Log
+    int tab_ = 0;      // 0 Queue, 1 Settings, 2 Speed, 3 Log
     int selected_ = 0; // index of the selected job in Queue
     int settingsField_ = 0;  // SettingsField index on the Settings tab
+    int speedIndex_ = 0;     // selected Speed profile
+    bool lastSpeedRunning_ = false;  // running state from the last Draw()
 
     // Queue action menu state (opened with Triangle).
     bool menuOpen_ = false;

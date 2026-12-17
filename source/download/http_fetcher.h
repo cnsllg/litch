@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -47,6 +49,15 @@ public:
     // HEAD first; if the server rejects it (405/501/error), fall back to GET Range 0-0.
     PreflightResult Preflight(const std::string& url,
                               const std::vector<std::string>& headers = {});
+
+    // Streaming download that discards the body (speed tests): adds
+    // every received byte to counter until durationSec elapses,
+    // stopFlag is set, or the body ends. Returns false only when no
+    // bytes flowed (errorOut set); runs aborted by the duration/stop
+    // checks still report true with the counted bytes.
+    bool StreamDiscard(const std::string& url, int durationSec,
+                       const std::atomic<bool>* stopFlag, std::atomic<uint64_t>* counter,
+                       std::string* errorOut);
 
 private:
     std::string caCertPath_;

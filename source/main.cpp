@@ -14,6 +14,7 @@
 #include "app/logger.h"
 #include "app/settings.h"
 #include "download/download_manager.h"
+#include "download/speed_test.h"
 #include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
@@ -173,6 +174,10 @@ int main() {
     // (mount list syscall); the Settings picker cycles within it.
     std::vector<std::string> storageTargets = litch::paths::AvailableStorageTargets();
 
+    // Speed test (Speed tab): discard-mode throughput probe on its
+    // own worker threads; never touches the download queue or disk.
+    litch::download::SpeedTester speedTest(caCertPath);
+
     litch::download::EngineSnapshot snap;
     long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
     for (int i = 0; i < 100; ++i) {  // wait for engine ready, max ~5s
@@ -323,6 +328,16 @@ int main() {
                     break;
             }
         }
+        if (actions.speedStop) {
+            speedTest.Stop();
+            noticeText = "Speed test stopped";
+            noticeUntilFrame = frame + 600;
+        } else if (actions.speedRun) {
+            noticeText = speedTest.Start(actions.speedProfile, settings.split)
+                             ? "Speed test running..."
+                             : "Speed test could not start";
+            noticeUntilFrame = frame + 600;
+        }
         if (actions.menuChosen) {
             using litch::ui::JobAction;
             const std::string jobId = actions.menuJobId;
@@ -448,6 +463,7 @@ int main() {
         model.noticeText = frame < noticeUntilFrame ? noticeText : "";
         model.webUrlText = webConfig.UrlText();
         model.storageTargets = storageTargets;
+        model.speed = speedTest.Snapshot();
         model.qrRows = qrRows;
         if (telegram.AllowedChatId() != 0 && telegram.AllowedChatId() != settings.allowed_chat_id) {
             // Pairing happened on the poller thread: keep the UI-side
@@ -464,6 +480,7 @@ int main() {
     pad.StopInputThread();
     webConfig.Stop();
     telegram.Stop();
+    speedTest.Stop();
     downloads.Stop();
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");

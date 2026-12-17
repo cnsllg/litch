@@ -234,11 +234,11 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
         return a;
     }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_L1)) {
-        tab_ = (tab_ + 2) % 3;
+        tab_ = (tab_ + 3) % 4;
         app::GetLogger().Info("ui: tab -> %d", tab_);
     }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_R1)) {
-        tab_ = (tab_ + 1) % 3;
+        tab_ = (tab_ + 1) % 4;
         app::GetLogger().Info("ui: tab -> %d", tab_);
     }
     if (pad.IsPressed(ORBIS_PAD_BUTTON_OPTIONS)) a.exit = true;
@@ -269,6 +269,18 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_LEFT)) a.settingsAdjust = -1;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_RIGHT)) a.settingsAdjust = 1;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) a.settingsActivate = true;
+    } else if (tab_ == 2) {
+        const int count = (int)litch::download::SpeedProfiles().size();
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_UP) && speedIndex_ > 0) --speedIndex_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_DOWN) && speedIndex_ < count - 1) ++speedIndex_;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            a.speedProfile = speedIndex_;
+            if (lastSpeedRunning_) {
+                a.speedStop = true;
+            } else {
+                a.speedRun = true;
+            }
+        }
     }
     return a;
 }
@@ -322,6 +334,7 @@ void Ui::DrawActionMenu(const UiModel& model, bool dimBackground) {
 }
 
 void Ui::Draw(const UiModel& model) {
+    lastSpeedRunning_ = model.speed.running;
     if (menuOpen_ && tab_ == 0 && snapshotTaken_ && renderer_.HasSnapshot()) {
         // Fast path: the scene (with dim) is frozen in the snapshot;
         // only the menu panel redraws, like the Settings tab's light
@@ -337,9 +350,9 @@ void Ui::Draw(const UiModel& model) {
     // one plain status line at right (no chips/badges).
     renderer_.FillRect(0, 0, 1920, 92, kPanel);
     renderer_.DrawText(48, 20, 48, kText, "Litch");
-    const char* tabs[3] = {"Queue", "Settings", "Log"};
+    const char* tabs[4] = {"Queue", "Settings", "Speed", "Log"};
     int tx = 330;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         int w = renderer_.TextWidth(tabs[i], 32);
         renderer_.DrawText(tx, 28, 32, i == tab_ ? kText : kDim, tabs[i]);
         if (i == tab_) renderer_.FillRect(tx, 78, w, 4, kAccent);
@@ -725,6 +738,74 @@ void Ui::Draw(const UiModel& model) {
                 40, 962, 24, kDim,
                 "Pairing: send any message to your bot, read the code above, reply /pair <code>.");
         }
+    } else if (tab_ == 2) {
+        // Speed test: discard-mode throughput probe (nothing written
+        // to disk). Profiles isolate TLS cost and the per-connection
+        // ceiling; results stay for the session and are logged.
+        renderer_.DrawText(40, 130, 36, kText, "Speed test");
+        renderer_.DrawText(40, 182, 24, kDim,
+                           "Received data is discarded - nothing is written to disk.");
+        renderer_.DrawText(40, 214, 24, kDim,
+                           "Endpoint: speed.cloudflare.com (generated payload, stops by time).");
+
+        const auto& snap = model.speed;
+        char buf[256];
+        if (snap.running) {
+            snprintf(buf, sizeof(buf), "%.1f Mbps", snap.mbps);
+            renderer_.DrawText(40, 258, 64, kText, buf);
+            snprintf(buf, sizeof(buf), "%s transferred | %d connections | %.1f / %.0f s",
+                     FormatBytes((long long)snap.bytes).c_str(), snap.connections,
+                     snap.elapsedSec, snap.durationSec);
+            renderer_.DrawText(40, 340, 26, kDim, buf);
+            const int barW = 900;
+            const double frac = snap.durationSec > 0
+                                    ? snap.elapsedSec / snap.durationSec
+                                    : 0.0;
+            renderer_.FillRoundedRect(40, 382, barW, 18, 9, kSetRowBg);
+            renderer_.FillRoundedRect(40, 382, (int)(barW * (frac > 1 ? 1 : frac)), 18, 9,
+                                      kAccent);
+            renderer_.DrawText(40, 414, 24, kDim, "X: stop test");
+        } else {
+            renderer_.DrawText(40, 270, 30, kDim,
+                               "Select a test and press X to run it (about 15 seconds).");
+        }
+
+        int y = 470;
+        const auto& profiles = litch::download::SpeedProfiles();
+        for (size_t i = 0; i < profiles.size(); ++i) {
+            const bool selected = (int)i == speedIndex_;
+            renderer_.FillRoundedRect(24, y - 8, 1390, 44, 12,
+                                      selected ? kSetRowSel : kSetRowBg);
+            if (selected) renderer_.FillRect(24, y - 2, 5, 32, kAccent);
+            std::string text = profiles[i].label;
+            if (profiles[i].useSplitConnections && s) {
+                text += " x" + std::to_string(s->split);
+            }
+            if (i < snap.results.size()) {
+                const auto& r = snap.results[i];
+                if (r.ok) {
+                    snprintf(buf, sizeof(buf), " - %.1f Mbps (%s, %d conn)", r.mbps,
+                             FormatBytes((long long)r.bytes).c_str(), r.connections);
+                    text += buf;
+                } else if (!r.error.empty()) {
+                    text += " - failed: " + r.error;
+                } else {
+                    text += " - not run";
+                }
+            }
+            const bool failed = i < snap.results.size() && !snap.results[i].ok &&
+                                !snap.results[i].error.empty();
+            renderer_.DrawText(40, y, 30, failed ? kBad : kText, text);
+            y += 52;
+        }
+        if (snap.running) {
+            const int rp = snap.profileIndex >= 0 && snap.profileIndex < (int)profiles.size()
+                               ? snap.profileIndex
+                               : speedIndex_;
+            snprintf(buf, sizeof(buf), "Running: %s (peak %.1f Mbps)",
+                     profiles[(size_t)rp].label, snap.peakMbps);
+            renderer_.DrawText(40, y + 10, 24, kAccent, buf);
+        }
     } else {
         renderer_.DrawText(40, 130, 36, kText, "Log");
         int y = 190;
@@ -744,6 +825,7 @@ void Ui::Draw(const UiModel& model) {
     if (tab_ == 0) footer = "L1/R1 tab | Triangle actions | Options exit";
     if (menuOpen_) footer = "Up/Down select | X confirm | Circle back";
     if (tab_ == 1) footer = "L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit";
+    if (tab_ == 2) footer = "L1/R1 tab | Up/Down select | X run/stop test | Options exit";
     renderer_.DrawText(40, 1026, 24, kDim, footer);
 }
 

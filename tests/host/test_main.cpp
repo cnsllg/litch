@@ -11,6 +11,7 @@
 #include "app/settings.h"
 #include "installer/pkg_verify.h"
 #include "download/multipart.h"
+#include "download/speed_test.h"
 #include "platform/qr_code.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
@@ -170,6 +171,16 @@ int main() {
         CHECK(litch::util::ParseMountNames(buf, 0).empty());
         CHECK(litch::util::ParseMountNames("", 5).empty());
     }
+
+    // Speed test profiles + Mbps conversion (pure helpers)
+    CHECK(litch::download::SpeedProfiles().size() == 3);
+    CHECK(litch::download::SpeedProfiles()[0].useSplitConnections);
+    CHECK(litch::download::SpeedProfiles()[1].url[0] == 'h' &&
+          litch::download::SpeedProfiles()[1].url[4] == ':');  // http://
+    CHECK(litch::download::SpeedProfiles()[2].fixedConnections == 1);
+    CHECK(litch::download::BitsPerSecond(125000000, 2.0) == 500.0);   // 500 Mbps
+    CHECK(litch::download::BitsPerSecond(12500000, 1.0) == 100.0);    // 100 Mbps
+    CHECK(litch::download::BitsPerSecond(1000, 0.0) == 0.0);
 
     // SanitizeFilename (Phase 3)
     CHECK(litch::util::SanitizeFilename("https://x.com/a/b/Game.pkg") == "Game.pkg");
