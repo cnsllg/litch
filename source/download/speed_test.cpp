@@ -79,6 +79,7 @@ void SpeedTester::WorkerLoop(int profileIndex, std::string url, int connections,
     std::vector<std::thread> workers;
     workers.reserve((size_t)connections);
     for (int i = 0; i < connections; ++i) {
+        app::GetLogger().Info("speedtest: spawning connection %d/%d", i + 1, connections);
         workers.emplace_back([this, i, &url, &counters, &errors, &finished, durationSec]() {
             HttpFetcher fetcher(caCertPath_);
             std::string err;

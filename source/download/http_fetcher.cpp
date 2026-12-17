@@ -32,7 +32,17 @@ struct DiscardSink {
 // Mirror aria2's default socket receive buffer (4 MiB): curl's
 // default receive buffer is far smaller and makes per-connection
 // throughput window/RTT-limited in a way real downloads are not.
+// One-shot marker so a crash inside the sockopt callback (first
+// connection setup) is distinguishable in app.log from later stages.
+void LogSockOptOnce() {
+    static std::atomic<bool> logged{false};
+    if (!logged.exchange(true, std::memory_order_relaxed)) {
+        app::GetLogger().Info("curl: stream sockopt callback reached");
+    }
+}
+
 int DiscardSockOpt(void*, curl_socket_t fd, curlsocktype purpose) {
+    LogSockOptOnce();
     if (purpose == CURLSOCKTYPE_IPCXN) {
         int sz = 4 << 20;
         setsockopt((int)fd, SOL_SOCKET, SO_RCVBUF, (const char*)&sz, sizeof(sz));
@@ -368,7 +378,9 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
 
         const uint64_t beforeIter = counter->load(std::memory_order_relaxed);
+        app::GetLogger().Info("curl: stream iter start remaining=%lds", remaining);
         CURLcode rc = curl_easy_perform(c);
+        app::GetLogger().Info("curl: stream iter done rc=%d", (int)rc);
         long http = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
         const uint64_t delta = counter->load(std::memory_order_relaxed) - beforeIter;
