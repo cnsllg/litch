@@ -744,9 +744,9 @@ void Ui::Draw(const UiModel& model) {
         // ceiling; results stay for the session and are logged.
         renderer_.DrawText(40, 130, 36, kText, "Speed test");
         renderer_.DrawText(40, 182, 24, kDim,
-                           "Received data is discarded - nothing is written to disk.");
+                           "Downloads as fast as it can from a large file on Debian's mirrors.");
         renderer_.DrawText(40, 214, 24, kDim,
-                           "Endpoint: speed.cloudflare.com (generated payload, stops by time).");
+                           "Then it throws the data away. Nothing is saved to your disk.");
 
         const auto& snap = model.speed;
         char buf[256];
