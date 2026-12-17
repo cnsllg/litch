@@ -1064,16 +1064,21 @@ void DownloadManager::InstallLoop() {
         std::string status = ok ? "installed" : "install_failed";
         std::string errorText;
         if (!ok) {
-            // BGFT storage task directly on the original file (physical
-            // /user/data path required). BGFT accepts any subdirectory
-            // under /user/data, so no copy into /data/pkg is needed.
+            // BGFT storage task directly on the original file. Paths
+            // under /data map to their physical /user/data form; any
+            // other absolute path (e.g. /mnt/usb0 on exFAT) is passed
+            // through as-is for the service to accept or refuse. No
+            // copy into /data/pkg is made either way.
             std::string storagePath;
-            if (util::ToStoragePath(installPath, &storagePath)) {
+            const bool mapped = util::ToStoragePath(installPath, &storagePath);
+            if (!mapped) storagePath = installPath;
+            {
                 size_t slashPos = installPath.find_last_of('/');
                 std::string baseName = slashPos == std::string::npos
                                            ? installPath
                                            : installPath.substr(slashPos + 1);
-                log.Info("install: trying BGFT storage install from %s", storagePath.c_str());
+                log.Info("install: trying BGFT storage install from %s%s", storagePath.c_str(),
+                         mapped ? "" : " (direct path)");
                 installer::BgftOutcome bgft = installer::BgftInstallStoragePkg(
                     storagePath, baseName, outcome.titleId);
                 if (bgft.completed) {
@@ -1094,13 +1099,6 @@ void DownloadManager::InstallLoop() {
                                 " - retry Install, or Move file... it to /data/pkg and install "
                                 "from GoldHEN Package Installer.";
                 }
-            } else {
-                errorText = "Automatic install failed (" + Hex32(outcome.installRc) +
-                            "). File is not under /data, so BGFT storage install is "
-                            "unavailable. File remains at " +
-                            installPath +
-                            " - retry Install, or Move file... it to /data/pkg and install "
-                            "from GoldHEN Package Installer.";
             }
             if (!ok) {
                 log.Warn("install failed for %s rc=%s (init %s prepare %s): %s",
