@@ -9,6 +9,7 @@
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "app/settings.h"
+#include "app/updater_parse.h"
 #include "installer/pkg_verify.h"
 #include "download/multipart.h"
 #include "download/speed_test.h"
@@ -170,6 +171,38 @@ int main() {
         CHECK(names.size() == 2 && names[0] == "/user" && names[1] == "/mnt/usb0");
         CHECK(litch::util::ParseMountNames(buf, 0).empty());
         CHECK(litch::util::ParseMountNames("", 5).empty());
+    }
+
+    // Updater: version normalization/compare and release manifest parsing
+    CHECK(litch::app::NormalizeVersion("v1.2.3") == "1.2.3");
+    CHECK(litch::app::NormalizeVersion("1.2.3") == "1.2.3");
+    CHECK(litch::app::NormalizeVersion("v1.2") == "1.2");
+    CHECK(litch::app::NormalizeVersion("nightly") == "");
+    CHECK(litch::app::NormalizeVersion("v1..2") == "");
+    CHECK(litch::app::CompareVersions("1.0.1", "1.0.1") == 0);
+    CHECK(litch::app::CompareVersions("v1.0.1", "1.0.2") == -1);
+    CHECK(litch::app::CompareVersions("1.10.0", "1.9.9") == 1);
+    CHECK(litch::app::CompareVersions("1.2", "1.2.0") == 0);
+    CHECK(litch::app::CompareVersions("garbage", "0.0.0") == 0);
+    {
+        const std::string manifest =
+            "{\"tag_name\":\"v9.9.9\",\"assets\":["
+            "{\"name\":\"Litch-v9.9.9.pkg\",\"size\":123456,"
+            "\"browser_download_url\":\"https://example.com/Litch-v9.9.9.pkg\"},"
+            "{\"name\":\"Litch-v9.9.9.pkg.sha256\","
+            "\"browser_download_url\":\"https://example.com/Litch-v9.9.9.pkg.sha256\"}]}";
+        litch::app::ReleaseInfo info;
+        std::string err;
+        CHECK(litch::app::ParseLatestReleaseJson(manifest, &info, &err));
+        CHECK(info.tag == "v9.9.9" && info.version == "9.9.9");
+        CHECK(info.pkgName == "Litch-v9.9.9.pkg");
+        CHECK(info.pkgUrl == "https://example.com/Litch-v9.9.9.pkg");
+        CHECK(info.pkgSize == 123456);
+        CHECK(info.sha256Url == "https://example.com/Litch-v9.9.9.pkg.sha256");
+        CHECK(!litch::app::ParseLatestReleaseJson("{}", &info, &err) && !err.empty());
+        CHECK(!litch::app::ParseLatestReleaseJson("not json", &info, &err));
+        CHECK(!litch::app::ParseLatestReleaseJson(
+                  "{\"tag_name\":\"nightly\",\"assets\":[]}", &info, &err));
     }
 
     // Speed test profiles + Mbps conversion (pure helpers)

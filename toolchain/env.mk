@@ -19,7 +19,11 @@ endif
 # placeholder. A title-id change installs as a new app alongside the
 # old placeholder build.)
 TITLE       := Litch
-VERSION     := 1.01
+# Single version source: semver, also passed to the code as
+# -DLITCH_VERSION so the updater can compare itself with the latest
+# GitHub release tag (v1.2.3 -> 1.2.3).
+VERSION     := 1.0.1
+UPDATE_REPO := cnsllg/litch
 TITLE_ID    := LTCH00001
 CONTENT_ID  := IV0000-LTCH00001_00-LITCH00000000000
 
