@@ -342,45 +342,6 @@ int main() {
                     saveSettingsNotice("Delete pkg after install");
                     downloads.UpdateRuntimeSettings(settings);
                     break;
-                case litch::ui::kFieldUpdate: {
-                    litch::app::UpdateStatus u = updater.Snapshot();
-                    // An update package that already finished (e.g. a
-                    // restored job) is validated instead of downloading
-                    // it again.
-                    std::string existingUpdatePath;
-                    for (const auto& v : views) {
-                        if (v.filename != u.pkgName) continue;
-                        if (v.statusText == "complete") {
-                            existingUpdatePath =
-                                !v.path.empty()
-                                    ? v.path
-                                    : (v.storageRoot.empty() ? litch::paths::DownloadsDir()
-                                                            : v.storageRoot) +
-                                          (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
-                                          v.filename;
-                        }
-                        break;
-                    }
-                    if (!existingUpdatePath.empty() && !u.done) {
-                        updater.MarkDownloaded(existingUpdatePath);
-                        noticeText = "Finalizing downloaded update...";
-                    } else if (!u.done && u.available && !u.downloading) {
-                        // Download into /data/pkg like Apollo: Package
-                        // Installer sees it there after Litch closes.
-                        litch::util::EnsureDir("/data/pkg");
-                        if (downloads.AddUrlTo(u.pkgUrl, "/data/pkg")) {
-                            updater.MarkDownloading();
-                            noticeText = "Update download queued";
-                        } else {
-                            noticeText = "Could not queue the update download";
-                        }
-                    } else if (!u.checking) {
-                        updater.RequestCheck();
-                        noticeText = "Checking for updates...";
-                    }
-                    noticeUntilFrame = frame + 600;
-                    break;
-                }
                 case litch::ui::kFieldDebugUrl: {
                     char buf[1024];
                     strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
@@ -406,6 +367,38 @@ int main() {
                 default:
                     break;
             }
+        }
+        if (actions.updateDialogChoice == 1) {
+            // Startup dialog "Download it now?": queue the release pkg
+            // into /data/pkg (Apollo pattern); Package Installer
+            // installs it after Litch closes.
+            litch::app::UpdateStatus u = updater.Snapshot();
+            std::string existingUpdatePath;
+            for (const auto& v : views) {
+                if (v.filename != u.pkgName) continue;
+                if (v.statusText == "complete") {
+                    existingUpdatePath =
+                        !v.path.empty()
+                            ? v.path
+                            : (v.storageRoot.empty() ? litch::paths::DownloadsDir()
+                                                    : v.storageRoot) +
+                                  (v.subdir.empty() ? "" : "/" + v.subdir) + "/" + v.filename;
+                }
+                break;
+            }
+            if (!existingUpdatePath.empty() && !u.done) {
+                updater.MarkDownloaded(existingUpdatePath);
+                noticeText = "Finalizing downloaded update...";
+            } else if (!u.done) {
+                litch::util::EnsureDir("/data/pkg");
+                if (downloads.AddUrlTo(u.pkgUrl, "/data/pkg")) {
+                    updater.MarkDownloading();
+                    noticeText = "Update download queued";
+                } else {
+                    noticeText = "Could not queue the update download";
+                }
+            }
+            noticeUntilFrame = frame + 600;
         }
         if (actions.speedStop) {
             speedTest.Stop();

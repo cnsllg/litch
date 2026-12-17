@@ -51,7 +51,7 @@ struct UiModel {
     std::vector<std::string> storageTargets;  // available download disks
                                               // ("internal", "/mnt/usbN"...)
     litch::download::SpeedSnapshot speed;     // speed test state (Speed tab)
-    litch::app::UpdateStatus update;           // auto updater state (Settings tab)
+    litch::app::UpdateStatus update;           // auto updater state (startup dialog)
     std::vector<std::string> qrRows; // QR modules as '#'/' ' rows (empty = no QR)
     uint64_t frame = 0;
 };
@@ -73,6 +73,9 @@ struct UiActions {
     bool speedRun = false;
     bool speedStop = false;
     int speedProfile = 0;
+    // Startup update dialog: 1 = user chose Download, 2 = Later
+    // (0 = no dialog interaction this frame).
+    int updateDialogChoice = 0;
 };
 
 // Selectable Settings fields in display order (display-only rows such
@@ -85,7 +88,6 @@ enum SettingsField {
     kFieldAutoInstall,
     kFieldDeletePkg,
     kFieldStorage,
-    kFieldUpdate,
     kFieldDebugUrl,
     kFieldCount,
 };
@@ -109,6 +111,9 @@ private:
     // full-screen dim is blended first (first frame); on later frames
     // the captured snapshot already contains it.
     void DrawActionMenu(const UiModel& model, bool dimBackground);
+    // Startup update dialog (Apollo pattern). Same snapshot trick as
+    // the action menu so the scene is not re-blended every frame.
+    void DrawUpdateDialog(const UiModel& model, bool dimBackground);
 
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Speed, 3 Log
@@ -123,6 +128,13 @@ private:
     std::string menuJobId_;
     std::vector<UiJob> lastJobs_;  // snapshot from the last Draw()
     bool lastHasDebugUrl_ = false;
+
+    // Startup update dialog: 0 closed, 1 "download?" prompt,
+    // 2 "downloaded" notice. Shown once each per session.
+    int updateDialogKind_ = 0;
+    bool updatePromptShown_ = false;
+    bool updateDoneShown_ = false;
+    bool updateSnapshotTaken_ = false;
     bool snapshotTaken_ = false;  // renderer frame snapshot is valid for the open menu
 };
 

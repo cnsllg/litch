@@ -189,6 +189,19 @@ int FirstEnabledMenuIndex(const std::vector<JobMenuItem>& items) {
 
 UiActions Ui::HandleInput(const platform::Pad& pad) {
     UiActions a;
+    // Startup update dialog is modal and takes priority over everything.
+    if (updateDialogKind_ != 0) {
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            a.updateDialogChoice = updateDialogKind_ == 1 ? 1 : 0;
+            updateDialogKind_ = 0;
+            updateSnapshotTaken_ = false;
+        } else if (pad.IsPressed(ORBIS_PAD_BUTTON_CIRCLE) && updateDialogKind_ == 1) {
+            a.updateDialogChoice = 2;
+            updateDialogKind_ = 0;
+            updateSnapshotTaken_ = false;
+        }
+        return a;
+    }
     if (menuOpen_) {
         // Modal: only menu navigation works while the menu is open.
         const std::vector<JobMenuItem> items = CurrentMenuItems();
@@ -333,8 +346,41 @@ void Ui::DrawActionMenu(const UiModel& model, bool dimBackground) {
     }
 }
 
+void Ui::DrawUpdateDialog(const UiModel& model, bool dimBackground) {
+    if (dimBackground) {
+        renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
+    }
+    const int w = 1100;
+    const int h = 300;
+    const int x = (1920 - w) / 2;
+    const int y = (1080 - h) / 2;
+    renderer_.FillRoundedRect(x, y, w, h, 20, Color{0x22, 0x30, 0x48});
+    renderer_.DrawText(x + 32, y + 28, 30, kText, "Update");
+    if (updateDialogKind_ == 1) {
+        renderer_.DrawText(x + 32, y + 92, 28, kTileText,
+                           "New version v" + model.update.latestVersion + " is available.");
+        renderer_.DrawText(x + 32, y + 140, 28, kTileText, "Download it now?");
+        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, "X: Download    O: Later");
+    } else {
+        renderer_.DrawText(x + 32, y + 92, 28, kTileText, "Update downloaded.");
+        renderer_.DrawText(x + 32, y + 140, 28, kTileText,
+                           "Close Litch, then install it from GoldHEN Package Installer.");
+        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, "X: OK");
+    }
+}
+
 void Ui::Draw(const UiModel& model) {
     lastSpeedRunning_ = model.speed.running;
+    if (!menuOpen_) {
+        if (model.update.available && !model.update.downloading && !model.update.done &&
+            !updatePromptShown_) {
+            updatePromptShown_ = true;
+            updateDialogKind_ = 1;
+        } else if (model.update.done && !updateDoneShown_) {
+            updateDoneShown_ = true;
+            updateDialogKind_ = 2;
+        }
+    }
     if (menuOpen_ && tab_ == 0 && snapshotTaken_ && renderer_.HasSnapshot()) {
         // Fast path: the scene (with dim) is frozen in the snapshot;
         // only the menu panel redraws, like the Settings tab's light
@@ -673,9 +719,6 @@ void Ui::Draw(const UiModel& model) {
                 rows.push_back({"Download storage: " + storageText + "  (Left/Right)",
                                 kFieldStorage});
             }
-            rows.push_back({"Update: " + TruncateToWidth(renderer_, model.update.message, 26, 1100) +
-                                "  (X: run)",
-                            kFieldUpdate});
             std::string dbg = s->debug_url.empty()
                                   ? std::string("(not set)")
                                   : TruncateToWidth(renderer_, s->debug_url, 30, 1000);
@@ -830,6 +873,19 @@ void Ui::Draw(const UiModel& model) {
     if (tab_ == 1) footer = "L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit";
     if (tab_ == 2) footer = "L1/R1 tab | Up/Down select | X run/stop test | Options exit";
     renderer_.DrawText(40, 1026, 24, kDim, footer);
+
+    // Startup update dialog on top of everything (Apollo pattern):
+    // first frame draws + captures the scene, later frames only
+    // redraw the panel from the snapshot.
+    if (updateDialogKind_ != 0) {
+        if (updateSnapshotTaken_ && renderer_.HasSnapshot()) {
+            renderer_.RestoreFrame();
+            DrawUpdateDialog(model, false);
+        } else {
+            DrawUpdateDialog(model, true);
+            if (renderer_.CaptureFrame()) updateSnapshotTaken_ = true;
+        }
+    }
 }
 
 }  // namespace litch::ui
