@@ -395,15 +395,19 @@ not aria2, is the source of truth for jobs.
   magic/header never reach the installer (`failed_verify`).
 - Our app leaves the sandbox via GoldHEN at startup; the install service
   expects the raised credentials from the jailbreak.
-- **Never run the AppInstUtil install path on the title that is
+- **Never run the AppInstUtil/BGFT install path on the title that is
   executing** (self-update): `sceAppInstUtilAppPrepareOverwritePkg()` on
   our own title terminated the app mid-install (Dec 2026, CE-34878
-  class), and `AppExists` is always true for ourselves, so it can never
-  signal completion. The updater owns its package: it is excluded from
-  auto-install (`DownloadManager::ExcludeFromInstall`) and registered
-  with BGFT directly (`BgftRegisterPkg`, no polling); the job is marked
-  `update_ready`. The startup `install_failed` + `AppExists` detection
-  therefore skips our own title-id.
+  class), and BGFT `RegisterTaskByStorageEx` refuses it with
+  `0x80990088` (content already installed; Itemzflow works around it by
+  uninstalling first, unacceptable for the running app). Auto-install
+  and the manual Install action skip our own title-id, and so does the
+  startup `install_failed` + `AppExists` detection (`AppExists` is
+  always true for ourselves, so it can never signal completion).
+- **The updater follows Apollo Save Tool's proven model**: check
+  `releases/latest`, download the release `.pkg` into `/data/pkg`, then
+  tell the user to install it from GoldHEN Package Installer. It never
+  installs the update itself (see the self-update rule above).
 - Startup detects a manual install finished through Package Installer:
   an `install_failed` record whose title-id now passes `AppExists` is
   marked `installed`. PKG identity/title-id is persisted in `job_db`

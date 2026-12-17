@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Auto updater: on start (toggle in the web form, on by default) Litch asks
   GitHub for the latest release and shows it in Settings; pressing X on the
-  Update row downloads the release package through the normal queue, verifies
-  it is a Litch package, and registers it with the BGFT install service so
-  the system finishes installing it when Litch closes. Update notifications
-  also reach the paired Telegram chat.
+  Update row downloads the release package into `/data/pkg/` through the
+  normal queue and verifies it is a Litch package, then tells you to install
+  it from GoldHEN Package Installer (Apollo Save Tool's model - Litch never
+  installs its own update while running, which the console refuses). Update
+  notifications also reach the paired Telegram chat.
 - Speed test tab: measures console download throughput in discard mode
   (nothing written to disk) with three profiles — HTTPS many-connection
   (your Split setting), HTTP many-connection (isolates TLS cost), and

@@ -151,13 +151,13 @@ the Settings tab in the **Update** row:
 
 - `Up to date (v1.0.1)` — nothing to do.
 - `v1.0.2 available (X: download)` — press Cross to queue the update; it
-  downloads like a normal job (visible in the Queue tab).
-- `Update ready - close Litch to install` — the package was handed to the
-  console's install service; closing Litch lets the system install it.
+  downloads like a normal job into `/data/pkg/` (visible in the Queue tab).
+- `Update downloaded - install it from GoldHEN Package Installer` — done
+  downloading. Close Litch, open Package Installer, and install the file.
 
-If installation cannot be registered, Litch says so with the error codes;
-the downloaded package stays in your download folder and can be installed
-from GoldHEN Package Installer.
+Litch never installs its own update while running: the console's install
+service refuses to update the app that is currently executing. Installing
+from Package Installer is the one manual step.
 
 ## Speed test
 
