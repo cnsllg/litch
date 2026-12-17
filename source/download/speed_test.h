@@ -28,23 +28,24 @@ struct SpeedProfile {
 };
 
 inline const std::vector<SpeedProfile>& SpeedProfiles() {
-    // All profiles use Cloudflare's generated payload (owner
-    // decision Dec 2026: its HTTP 429 rate limit on rapid repeat
-    // runs is accepted and reported as-is). Per-request sizes stay
-    // under the endpoint's caps (HTTPS 50 MB / HTTP 25 MB accepted;
-    // 100 MB+ is rejected 403), and StreamDiscard refills with fresh
-    // requests until the duration ends. (OVH's proof file was tried
-    // first: from the target console it produced repeated TLS
-    // errors and ~4 Mbps aggregate — see AGENTS.md 7.10.)
+    // All profiles download the same static file from Debian's
+    // Fastly-served mirror pool (plain HTTP stays HTTP there, so the
+    // A/B is clean; bulk mirrors tolerate refill traffic without
+    // rate limits). Cloudflare __down was abandoned after its
+    // per-IP 429 window (hours, verified from a second device on
+    // the same connection) blocked every profile, and OVH's proof
+    // file produced repeated TLS errors at ~4 Mbps aggregate from
+    // the target console. See AGENTS.md 7.10.
     static const std::vector<SpeedProfile> profiles = {
-        {"HTTPS - many connections", "https://speed.cloudflare.com/__down?bytes=50000000", 15,
-         true, 0},
-        {"HTTP - many connections", "http://speed.cloudflare.com/__down?bytes=25000000", 15, true,
-         0},
-        {"HTTPS - single connection", "https://speed.cloudflare.com/__down?bytes=50000000", 10,
-         false, 1},
-        {"HTTP - single connection", "http://speed.cloudflare.com/__down?bytes=25000000", 10, false,
+        {"HTTPS - many connections",
+         "https://deb.debian.org/debian/pool/main/l/linux/linux_5.10.209.orig.tar.xz", 15, true, 0},
+        {"HTTP - many connections",
+         "http://deb.debian.org/debian/pool/main/l/linux/linux_5.10.209.orig.tar.xz", 15, true, 0},
+        {"HTTPS - single connection",
+         "https://deb.debian.org/debian/pool/main/l/linux/linux_5.10.209.orig.tar.xz", 10, false,
          1},
+        {"HTTP - single connection",
+         "http://deb.debian.org/debian/pool/main/l/linux/linux_5.10.209.orig.tar.xz", 10, false, 1},
     };
     return profiles;
 }
