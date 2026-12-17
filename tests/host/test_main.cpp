@@ -173,7 +173,7 @@ int main() {
     }
 
     // Speed test profiles + Mbps conversion (pure helpers)
-    CHECK(litch::download::SpeedProfiles().size() == 3);
+    CHECK(litch::download::SpeedProfiles().size() == 4);
     CHECK(litch::download::SpeedProfiles()[0].useSplitConnections);
     CHECK(litch::download::SpeedProfiles()[1].url[0] == 'h' &&
           litch::download::SpeedProfiles()[1].url[4] == ':');  // http://

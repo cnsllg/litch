@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <sys/socket.h>
 #include <thread>
 
 #include <curl/curl.h>
@@ -27,6 +28,17 @@ struct DiscardSink {
     const std::atomic<bool>* stopFlag;
     std::chrono::steady_clock::time_point deadline;
 };
+
+// Mirror aria2's default socket receive buffer (4 MiB): curl's
+// default receive buffer is far smaller and makes per-connection
+// throughput window/RTT-limited in a way real downloads are not.
+int DiscardSockOpt(void*, curl_socket_t fd, curlsocktype purpose) {
+    if (purpose == CURLSOCKTYPE_IPCXN) {
+        int sz = 4 << 20;
+        setsockopt((int)fd, SOL_SOCKET, SO_RCVBUF, (const char*)&sz, sizeof(sz));
+    }
+    return CURLE_OK;
+}
 
 size_t DiscardCb(void*, size_t size, size_t nmemb, void* userdata) {
     auto* sink = static_cast<DiscardSink*>(userdata);
@@ -350,6 +362,7 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
         if (!caCertPath_.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, caCertPath_.c_str());
         curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
         curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, DiscardSockOpt);
         curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, DiscardCb);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
@@ -372,6 +385,7 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
         }
         if (rc == CURLE_OK) {
             consecutiveFailures = 0;
+            lastError.clear();
             continue;  // body completed; refill until the deadline
         }
         if (std::chrono::steady_clock::now() >= deadline ||
