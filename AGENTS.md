@@ -423,6 +423,25 @@ not aria2, is the source of truth for jobs.
   detection failure there alone is not proof of a bad code — the
   format/RS/text self-check plus a real decode at version 3 is.
 
+### 7.10 Speed test (Speed tab)
+
+- Discard-mode throughput probe (`download/speed_test.*` +
+  `HttpFetcher::StreamDiscard`): counted bytes are never written to
+  disk, so the test isolates network + TLS + CPU from HDD write
+  speed. Three profiles against `speed.cloudflare.com/__down`
+  (generated payload): HTTPS-many (settings.split connections — the
+  real download shape), HTTP-many (TLS cost isolated), HTTPS-single
+  (per-connection ceiling). Runs stop by duration (10–15 s).
+- Reading results matters for the recurring "downloads cap at
+  100–200 Mbps on a 500 Mbps link" reports: OpenSSL is built
+  `no-asm` (`scripts/build-aria2.sh`), so AES/ChaCha run in software
+  on the Jaguar CPU — HTTP ≈ HTTPS exonerates Litch's stack, a large
+  HTTP≫HTTPS gap indicts it. If discard-mode is fast but real
+  downloads are not, the next suspect is segmented HDD writes
+  (`file-allocation=none`, `disk-cache=16M`), which discard mode
+  deliberately bypasses.
+- Results are logged (`speedtest: done ...`) for remote diagnosis.
+
 ## 8. Testing & verification discipline
 
 - Host tests (`make -C tests/host run`) must pass before every build

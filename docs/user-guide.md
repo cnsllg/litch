@@ -143,6 +143,34 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
   Progress edits arrive in the same chat, followed by a final
   notification (downloaded and installed, or the failure reason).
 
+## Speed test
+
+The **Speed** tab (L1/R1 to cycle tabs) measures this console's download
+throughput against a generated-payload endpoint
+(`speed.cloudflare.com`). Received data is **discarded** — nothing is
+written to disk — and each run stops by time (about 15 seconds), so a
+test transfers roughly 0.2–1 GB depending on your link speed.
+
+- **HTTPS - many connections** (your Split setting): the same shape as a
+  real Litch download over TLS.
+- **HTTP - many connections**: same test without TLS, to expose TLS
+  (encryption) cost on the console CPU.
+- **HTTPS - single connection**: the per-connection ceiling.
+
+Select a test with Up/Down and press Cross to run or stop it. Live
+speed, transferred amount, and elapsed time are shown while it runs;
+each row keeps its last result for the session, and results are also
+written to `app.log` (`speedtest: done ...`).
+
+Reading the results: if HTTP is much faster than HTTPS, TLS encryption
+on the console CPU is the bottleneck. If single-connection HTTPS is low
+but many-connection HTTPS is high, per-connection limits dominate and
+raising Split helps real downloads too. If even HTTP stays low, the
+limit is your network path (cable vs Wi-Fi, router, ISP) or the test
+endpoint — not Litch. Note the PS4's built-in Wi-Fi (especially on the
+original model) cannot reach gigabit-class speeds; a wired connection
+is needed to approach 500 Mbps and above.
+
 ## How installation works
 
 1. Download completes → Litch verifies the PKG magic and header

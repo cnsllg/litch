@@ -548,7 +548,8 @@ Stage order after a `complete` download from aria2:
 |---|---|
 | **Queue** (home) | **Final (v1.0.1):** icon grid + detail overview (extracted PKG icon, file name, progress, %, speed, completed/total size, status, per-job event log). The header shows bot status (@username / not yet paired / invalid token) and free disk space. |
 | **Job detail / options** | Details of one job + Triangle action menu (status-aware): Pause/Resume, Install/Reinstall, Retry, Move file… (directory input prefilled with `/data/pkg`; persists `moved_path`), Delete, Add from Debug URL. Delete is omitted while an install is in flight. |
-| **Settings** | Bot token (masked), `getMe` test status, pairing chat + 6-digit code with countdown, split & concurrency, auto-install, delete-pkg-after-install, Debug URL, web configuration QR code + address. Pixeldrain/USB items were dropped. |
+| **Settings** | Bot token (masked), `getMe` test status, pairing chat + 6-digit code with countdown, split & concurrency, auto-install, delete-pkg-after-install, download storage target (disk picker), Debug URL, web configuration QR code + address. Pixeldrain/USB items were dropped. |
+| **Speed** | Discard-mode throughput test (nothing written to disk): HTTPS-many (Split connections), HTTP-many (TLS cost isolated), HTTPS-single (per-connection ceiling) against a generated-payload endpoint; live Mbps + per-profile session results, also logged. Added post-1.0.1 to diagnose "capped at 100–200 Mbps" reports from the code side. |
 | **Log** | Latest (redacted) log lines (last 22 lines) for diagnosis without a PC. |
 
 ### 11.2 Pad controls (proposed, final at implementation)
