@@ -8,6 +8,8 @@
 #include <string.h>
 
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "app/job_db.h"
@@ -171,6 +173,13 @@ int main() {
     }
     std::string noticeText;
     uint64_t noticeUntilFrame = 0;
+    // Automatic error reports to the paired Telegram chat: one per job,
+    // rate-limited, only for failures that happen in this session (a
+    // restored job is seeded on first sight and never reported).
+    std::unordered_map<std::string, std::string> lastJobStatus;
+    std::unordered_set<std::string> reportedJobs;
+    uint64_t lastErrorReportFrame = 0;
+    int errorReportsThisSession = 0;
     // Available download disks, refreshed ~1x/sec in the UI loop
     // (mount list syscall); the Settings picker cycles within it.
     std::vector<std::string> storageTargets = litch::paths::AvailableStorageTargets();
@@ -253,6 +262,34 @@ int main() {
                 if (msg.empty()) break;
                 if (telegram.Running()) telegram.Notify(msg);
             }
+        }
+
+        // Error reports: a job that newly turns into a terminal failure
+        // sends the log tail to the paired chat with instructions to
+        // forward it to the maintainer. At most 3 per session, one every
+        // ~30 seconds, never for jobs that were already failed at start.
+        for (const auto& v : views) {
+            auto it = lastJobStatus.find(v.id);
+            if (it == lastJobStatus.end()) {
+                lastJobStatus[v.id] = v.statusText;
+                continue;
+            }
+            const std::string prev = it->second;
+            it->second = v.statusText;
+            auto isFail = [](const std::string& st) {
+                return st == "error" || st == "failed_verify" || st == "install_failed";
+            };
+            if (!isFail(v.statusText) || isFail(prev)) continue;
+            if (reportedJobs.count(v.id) != 0) continue;
+            reportedJobs.insert(v.id);
+            if (errorReportsThisSession >= 3 || frame < lastErrorReportFrame + 1800) continue;
+            ++errorReportsThisSession;
+            lastErrorReportFrame = frame;
+            const std::string msg = litch::telegram::BuildErrorReportMessage(
+                v.filename, v.statusText, v.errorText, log.LastLines(60), 3900);
+            telegram.Notify(msg);
+            log.Info("error report queued for Telegram (%s %s)", v.filename.c_str(),
+                     v.statusText.c_str());
         }
 
         auto saveSettingsNotice = [&](const char* what) {

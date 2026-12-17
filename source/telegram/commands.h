@@ -67,6 +67,15 @@ std::string FormatFinalMessage(const TelegramJobInfo& job);
 std::string FormatStatusList(const std::vector<TelegramJobInfo>& jobs);
 std::string FormatHelpText();
 
+// Automatic error report (sent to the paired chat when a download or
+// install fails): a short caption naming the job/status plus the tail
+// of app.log, truncated to maxChars (Telegram's 4096-char message
+// limit), and instructions to forward it to the maintainer handle.
+std::string BuildErrorReportMessage(const std::string& filename, const std::string& statusText,
+                                    const std::string& errorText,
+                                    const std::vector<std::string>& logLines,
+                                    size_t maxChars);
+
 enum JobSelectMode { kSelectForPause = 0, kSelectForResume = 1, kSelectForCancel = 2 };
 
 // Resolve a /pause|/resume|/cancel argument to a job index:

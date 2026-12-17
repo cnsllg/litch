@@ -453,4 +453,33 @@ int SelectJobIndex(const std::string& arg, const std::vector<TelegramJobInfo>& j
     return (int)jobs.size() - 1;  // cancel defaults to the newest job
 }
 
+std::string BuildErrorReportMessage(const std::string& filename, const std::string& statusText,
+                                    const std::string& errorText,
+                                    const std::vector<std::string>& logLines,
+                                    size_t maxChars) {
+    const char* kMaintainer = "@d_fordlalatina";
+    std::string head = "Litch error report\n";
+    head += "File: " + (filename.empty() ? std::string("(unknown)") : filename) + "\n";
+    head += "Status: " + statusText;
+    if (!errorText.empty()) head += " - " + errorText;
+    head += "\n\n";
+    std::string foot = "\n\nSend this log to " + std::string(kMaintainer) +
+                       " on Telegram so the bug can be identified and fixed.";
+    if (maxChars <= head.size() + foot.size() + 16) maxChars = head.size() + foot.size() + 16;
+
+    // Newest log lines last; keep as many whole trailing lines as fit.
+    std::string tail;
+    bool truncated = false;
+    for (auto it = logLines.rbegin(); it != logLines.rend(); ++it) {
+        const std::string line = *it + "\n";
+        if (head.size() + line.size() + tail.size() + foot.size() > maxChars) {
+            truncated = true;
+            break;
+        }
+        tail = line + tail;
+    }
+    if (truncated) tail = "...\n" + tail;
+    return head + tail + foot;
+}
+
 }  // namespace litch::telegram
