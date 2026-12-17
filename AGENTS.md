@@ -395,6 +395,15 @@ not aria2, is the source of truth for jobs.
   magic/header never reach the installer (`failed_verify`).
 - Our app leaves the sandbox via GoldHEN at startup; the install service
   expects the raised credentials from the jailbreak.
+- **Never run the AppInstUtil install path on the title that is
+  executing** (self-update): `sceAppInstUtilAppPrepareOverwritePkg()` on
+  our own title terminated the app mid-install (Dec 2026, CE-34878
+  class), and `AppExists` is always true for ourselves, so it can never
+  signal completion. The updater owns its package: it is excluded from
+  auto-install (`DownloadManager::ExcludeFromInstall`) and registered
+  with BGFT directly (`BgftRegisterPkg`, no polling); the job is marked
+  `update_ready`. The startup `install_failed` + `AppExists` detection
+  therefore skips our own title-id.
 - Startup detects a manual install finished through Package Installer:
   an `install_failed` record whose title-id now passes `AppExists` is
   marked `installed`. PKG identity/title-id is persisted in `job_db`
