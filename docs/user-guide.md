@@ -143,6 +143,22 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
   Progress edits arrive in the same chat, followed by a final
   notification (downloaded and installed, or the failure reason).
 
+## Updates
+
+Litch checks GitHub for a newer release when it starts (turn this off with
+**Check for Litch updates on start** in the web form). The result appears on
+the Settings tab in the **Update** row:
+
+- `Up to date (v1.0.1)` — nothing to do.
+- `v1.0.2 available (X: download)` — press Cross to queue the update; it
+  downloads like a normal job (visible in the Queue tab).
+- `Update ready - close Litch to install` — the package was handed to the
+  console's install service; closing Litch lets the system install it.
+
+If installation cannot be registered, Litch says so with the error codes;
+the downloaded package stays in your download folder and can be installed
+from GoldHEN Package Installer.
+
 ## Speed test
 
 The **Speed** tab (L1/R1 to cycle tabs) measures this console's download
