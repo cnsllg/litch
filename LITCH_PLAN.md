@@ -210,7 +210,11 @@ sampling with latched button edges), a dedicated **resolve worker thread**, a
 single **install worker thread** (the only thread that calls the installer),
 and a **web config server thread** (reads snapshots, queues pending settings
 for the UI thread). The UI thread owns the live `Settings` struct and all
-`job_db` writes. `AGENTS.md` §5 is authoritative for the shipped model.
+`job_db` writes. Post-1.0.1 additions: an **updater thread** (blocking
+GitHub version check + BGFT registration for self-updates, own status
+under a mutex) and a **speed-test worker** (discard-mode throughput
+threads, nothing written to disk). `AGENTS.md` §5 is authoritative for
+the shipped model.
 
 ### 5.3 Modules (mapped to the folder structure)
 
@@ -234,7 +238,9 @@ for the UI thread). The UI thread owns the live `Settings` struct and all
 | `source/installer/pkg_installer.*` | `AppInstallPkg`, BGFT storage task on the original file (no copy), `AppExists` check | libSceAppInstUtil, libSceBgft |
 | `source/storage/paths.*` | `/data/Litch/...` paths, create folders | `util_fs` |
 | `source/ui/*` | `ui_main` Queue/Settings/Log screens, `job_menu` status-aware action items, renderer (VideoOut + FreeType + frame snapshot) | renderer, pad, ime |
-| `source/platform/*` | `pad` (5 ms sampling thread), `ime` (UTF-16), `util_fs`, `net_compat` (NetInit + DNS shim + getentropy), `sandbox` (GoldHEN syscall 500), `qr_code`, `ps4_syscall.h` | PS4 SDK |
+| `source/app/updater.*`, `updater_parse.*` | update check (GitHub release manifest, semver compare), update download state, Telegram notifications | `http_fetcher`, `cJSON`, `pkg_verify` |
+| `source/download/speed_test.*` | discard-mode throughput test (HTTPS/HTTP × many/single profiles), live Mbps snapshot | `http_fetcher` |
+| `source/platform/*` | `pad` (5 ms sampling thread), `ime` (UTF-16), `util_fs`, `net_compat` (NetInit + DNS shim + getentropy), `sandbox` (GoldHEN syscall 500), `qr_code`, `system_info` (firmware version), `ps4_syscall.h` | PS4 SDK |
 
 The complete folder structure is in the project's `README.md`.
 
@@ -266,6 +272,7 @@ An example schema is available in `config/config.example.json` (no real values).
 | `download.storage_target` | `internal` | Download disk choice: `internal` (`/data/Litch/downloads`) or `/mnt/usbN` (`/mnt/usbN/Litch/downloads`). Disk picker only — no free-form path. `download.dir` is written alongside as the resolved folder (legacy configs migrate from it). |
 | `download.auto_install` | yes | Install automatically after verification passes |
 | `download.delete_pkg_after_install` | no | Delete the pkg file after successful install |
+| `update.check_on_start` | yes | Check GitHub for a newer Litch release at startup (dialog offers the download; install stays manual via Package Installer) |
 | `debug.debug_url` | default Apollo test package | Manual test link used by the Queue Triangle menu |
 
 ### 6.3 Security rules (implementation checklist)
@@ -1113,7 +1120,8 @@ aggregate speed, uptime, total). Host suite: 245 checks, 0 failures.
 - [x] Telegram reply parser (`getUpdates` batch containing message + callback_query)
       and command parsing.
 - [x] QR encoder structure, multipart ordering, PKG header verification, UI
-      job-menu mapping, BGFT storage-path mapping — 254 checks total via
+      job-menu mapping, BGFT storage-path mapping, updater manifest/version
+      compare, error-report composition - 327 checks total via
       `make -C tests/host run`.
 
 ### 15.2 Console integration tests (required matrix)

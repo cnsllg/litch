@@ -38,7 +38,7 @@ Host is Windows + WSL2 (Ubuntu). Build the PS4 app from WSL2 only.
 bash scripts/build-aria2.sh all     # OpenSSL, zlib, expat, curl, libaria2
 
 # Host unit tests (platform-independent modules) — must stay green
-make -C tests/host run              # 245 checks and counting
+make -C tests/host run              # 327 checks and counting
 
 # PS4 app
 make check-toolchain                 # verifies toolchain + dependencies
@@ -83,17 +83,20 @@ source/
                       -> NetInit -> downloads -> telegram -> web config
                       -> UI loop -> clean stop (restore sandbox)
   app/                settings (config.json), job_db (jobs.json), logger (redact),
-                      web_config_server (LAN form, per-launch URL token)
+                      web_config_server (LAN form, per-launch URL token),
+                      updater + updater_parse (GitHub release check, version compare)
   download/           aria2_engine (libaria2 thread), download_manager
                       (queue policy, resolve worker, install worker, job_db sync),
-                      http_fetcher (libcurl client), multipart detection
+                      http_fetcher (libcurl client), multipart detection,
+                      speed_test (discard-mode throughput, Speed tab)
   resolver/           result contract + dispatch, direct_link, mediafire(+_parse)
   installer/          pkg_verify (magic/header), pkg_installer (AppInstallPkg,
-                      /data/pkg fallback, BGFT storage task)
+                      BGFT storage task, AppExists)
   telegram/           client / parse / poller / commands
   storage/            paths (/data/Litch/...) — no PS4 SDK deps
   platform/           pad, ime, util_fs, net_compat (NetInit, DNS shim),
-                      sandbox (GoldHEN syscall 500), qr_code
+                      sandbox (GoldHEN syscall 500), qr_code,
+                      system_info (firmware version)
   ui/                 renderer (VideoOut + FreeType + frame snapshot),
                       ui_main (tabs), job_menu (status -> action items)
   third_party/cJSON   vendored 1.7.18 (see third_party/README.md)
@@ -119,6 +122,10 @@ Threading model (never violate):
 7. **Web config server thread** — accepts LAN requests, reads snapshots,
    queues pending settings for the UI thread; never mutates `Settings`
    or writes `config.json`.
+8. **Updater thread** (`app/updater.*`) — blocking GitHub version check
+   and BGFT registration for self-updates; owns only its own status
+   under a mutex. Job/status marking stays on the UI thread, and the
+   update package is downloaded through the normal queue.
 
 UI ⇄ engine communication goes through command queues + mutex-guarded
 snapshots. Job state lives in `job_db` (our JSON, atomic writes) — it,

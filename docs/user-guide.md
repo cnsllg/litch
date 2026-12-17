@@ -17,6 +17,9 @@ files live only on your console.
 - [Adding downloads](#adding-downloads)
 - [Pad controls](#pad-controls)
 - [Telegram commands](#telegram-commands)
+- [Automatic error reports](#automatic-error-reports)
+- [Updates](#updates)
+- [Speed test](#speed-test)
 - [How installation works](#how-installation-works)
 - [Settings reference](#settings-reference)
 - [Files on the console](#files-on-the-console)
@@ -242,7 +245,7 @@ All runtime data lives in `/data/Litch/`:
 |---|---|
 | `config.json` | Your configuration, including the bot token. Never share this file. |
 | `jobs.json` | Persistent job queue (origin URLs, status, attempts). |
-| `downloads/` | Downloaded files (folder jobs go to `downloads/<folder>/`). |
+| `downloads/` | Downloaded files (folder jobs go to `downloads/<folder>/`). With a USB storage target selected, downloads live on that disk under `<usb mount>/Litch/downloads/` instead; everything in this table stays internal. |
 | `cacert.pem` | Copy of the bundled CA certificate used for TLS. |
 | `logs/app.log` | Application log (secrets redacted). |
 | `logs/aria2.log` | Download engine log. |

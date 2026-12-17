@@ -10,8 +10,10 @@ Built for firmware 11.00 with GoldHEN.
 - Accepts direct `.pkg` links, MediaFire files (including password-protected ones), and MediaFire folders.
 - Installs verified packages automatically through BGFT directly on the downloaded file (no extra copy). If that fails, the file remains in the download folder; move it to `/data/pkg/` from the Triangle menu for GoldHEN Package Installer.
 - Stores downloads on internal storage or an attached USB disk (your choice in Settings); packages install in place from either disk.
+- Checks GitHub for updates when it starts and offers to download them into `/data/pkg/` (then install from GoldHEN Package Installer).
+- Sends the log as a Telegram document when a download or install fails, with instructions to forward it to the maintainer.
 - Shows a QR code in Settings so you can set it up from your phone.
-- Includes Queue, Settings, and Log tabs on the PS4.
+- Includes Queue, Settings, Speed, and Log tabs on the PS4 (Speed measures your console's throughput with nothing written to disk).
 - Uses your own Telegram bot token. No credentials are built into the app.
 
 ## Requirements

@@ -9,12 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Auto updater: on start (toggle in the web form, on by default) Litch asks
-  GitHub for the latest release and shows it in Settings; pressing X on the
-  Update row downloads the release package into `/data/pkg/` through the
-  normal queue and verifies it is a Litch package, then tells you to install
-  it from GoldHEN Package Installer (Apollo Save Tool's model - Litch never
-  installs its own update while running, which the console refuses). Update
-  notifications also reach the paired Telegram chat.
+  GitHub for the latest release and, when a newer one exists, shows a
+  startup dialog ("New version available. Download it now?", Apollo Save
+  Tool's model). Downloading goes through the normal queue into
+  `/data/pkg/` and the package is verified as a Litch package; a second
+  dialog then tells you to install it from GoldHEN Package Installer.
+  Litch never installs its own update while running (the console refuses:
+  the AppInstUtil path terminates the app and BGFT answers
+  `0x80990088`). Update notifications also reach the paired Telegram chat.
+- Automatic error reports: when a download, resolve, or install fails,
+  Litch sends the application log to the paired Telegram chat as a
+  `.log` document with a caption (file name, status, and instructions to
+  forward it to `@d_fordlalatina`). The report includes the Litch
+  version, console firmware version, storage target, job details, and
+  the tails of `aria2.log` and `app.log`. At most three per session.
 - Speed test tab: measures console download throughput in discard mode
   (nothing written to disk) with three profiles — HTTPS many-connection
   (your Split setting), HTTP many-connection (isolates TLS cost), and

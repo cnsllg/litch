@@ -18,9 +18,16 @@
   "download": {
     "max_concurrent": 3,
     "split": 8,
+    "storage_target": "internal",
+    "_storage_note": "Which disk downloads are stored on: 'internal' or a USB mountpoint like '/mnt/usb0' (pick it in Settings). 'dir' below is derived from it and kept in sync for older builds.",
     "dir": "/data/Litch/downloads",
     "auto_install": true,
     "delete_pkg_after_install": false
+  },
+
+  "update": {
+    "check_on_start": true,
+    "_note": "Ask GitHub for a newer Litch release at startup; the dialog offers the download, install stays manual via GoldHEN Package Installer."
   },
 
   "debug": {
