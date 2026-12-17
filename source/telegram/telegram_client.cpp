@@ -137,6 +137,7 @@ bool TelegramClient::SendDocument(long long chatId, const std::string& filePath,
     download::FetchResult res = fetcher_.PostFile(UrlFor("sendDocument"), "document", filePath,
                                                   "text/plain", fields, 180);
     ApiResult result;
+    result.body = res.body;
     if (!ParseApiEnvelope(res.body, &result)) {
         result.ok = false;
         result.httpCode = res.httpCode;

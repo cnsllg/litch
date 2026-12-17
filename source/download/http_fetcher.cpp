@@ -325,22 +325,50 @@ FetchResult HttpFetcher::PostFile(const std::string& url, const std::string& fil
     curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
     curl_easy_setopt(c, CURLOPT_HEADERDATA, &hsink);
 
-    // Text fields first, file part last (matches the order that works
-    // against the Telegram Bot API).
-    curl_mime* mime = curl_mime_init(c);
-    for (const auto& [name, value] : fields) {
-        curl_mimepart* part = curl_mime_addpart(mime);
-        curl_mime_name(part, name.c_str());
-        curl_mime_data(part, value.c_str(), CURL_ZERO_TERMINATED);
+    // The multipart body is built by hand instead of curl_mime: this
+    // libcurl build produced a request the Telegram edge rejected with
+    // an empty HTTP 400, while the identical form works from a PC
+    // client. Report files are small (bounded below), so in-memory is
+    // fine and the bytes are fully deterministic.
+    const size_t kMaxFileBytes = 8u << 20;
+    std::string fileData;
+    if (!util::ReadFile(filePath, &fileData)) {
+        out.error = "cannot read the file to upload";
+        curl_easy_cleanup(c);
+        return out;
     }
-    curl_mimepart* filePart = curl_mime_addpart(mime);
-    curl_mime_name(filePart, fileField.c_str());
-    curl_mime_filedata(filePart, filePath.c_str());
-    if (!fileContentType.empty()) curl_mime_type(filePart, fileContentType.c_str());
-    curl_easy_setopt(c, CURLOPT_MIMEPOST, mime);
+    if (fileData.size() > kMaxFileBytes) {
+        out.error = "file too large to upload";
+        curl_easy_cleanup(c);
+        return out;
+    }
+    const std::string boundary = "------------------------litchformboundary";
+    std::string body;
+    for (const auto& [name, value] : fields) {
+        body += "--" + boundary + "\r\n";
+        body += "Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n";
+        body += value + "\r\n";
+    }
+    size_t slash = filePath.find_last_of('/');
+    const std::string baseName = slash == std::string::npos ? filePath : filePath.substr(slash + 1);
+    body += "--" + boundary + "\r\n";
+    body += "Content-Disposition: form-data; name=\"" + fileField + "\"; filename=\"" +
+            baseName + "\"\r\n";
+    if (!fileContentType.empty()) body += "Content-Type: " + fileContentType + "\r\n";
+    body += "\r\n";
+    body += fileData;
+    body += "\r\n--" + boundary + "--\r\n";
 
-    app::GetLogger().Info("curl: multipart start file=%s size=%lld", filePath.c_str(),
-                          util::FileSize(filePath));
+    struct curl_slist* hlist = nullptr;
+    hlist = curl_slist_append(hlist, ("Content-Type: multipart/form-data; boundary=" + boundary).c_str());
+    hlist = curl_slist_append(hlist, "Expect:");
+    curl_easy_setopt(c, CURLOPT_HTTPHEADER, hlist);
+    curl_easy_setopt(c, CURLOPT_POST, 1L);
+    curl_easy_setopt(c, CURLOPT_POSTFIELDS, body.data());
+    curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)body.size());
+
+    app::GetLogger().Info("curl: multipart start file=%s size=%zu", filePath.c_str(),
+                          fileData.size());
     CURLcode rc = curl_easy_perform(c);
     long http = 0;
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
@@ -351,7 +379,7 @@ FetchResult HttpFetcher::PostFile(const std::string& url, const std::string& fil
     out.ok = (rc == CURLE_OK && httpOk);
     if (!out.ok) out.error = TranslateError(rc, http);
     out.finalUrl = url;
-    curl_mime_free(mime);
+    curl_slist_free_all(hlist);
     // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
     std::thread([c]() { curl_easy_cleanup(c); }).detach();
     return out;
