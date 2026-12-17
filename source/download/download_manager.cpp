@@ -227,8 +227,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             const std::string filePath =
                 !rec.moved_path.empty() ? rec.moved_path : recDir + "/" + rec.filename;
             if (rec.status == "complete" || rec.status == "installed" ||
-                rec.status == "install_failed" || rec.status == "failed_verify" ||
-                rec.status == "update_ready") {
+                rec.status == "install_failed" || rec.status == "failed_verify") {
                 // Terminal views are not re-added to the engine, so fill
                 // size from disk or the Queue row reads "complete 0B".
                 long long onDisk = util::FileSize(filePath);
@@ -396,7 +395,13 @@ void DownloadManager::Enqueue(ResolveTask task) {
     qCv_.notify_one();
 }
 
-bool DownloadManager::AddUrl(const std::string& url) {
+bool DownloadManager::AddUrl(const std::string& url) { return AddUrlInternal(url, ""); }
+
+bool DownloadManager::AddUrlTo(const std::string& url, const std::string& dir) {
+    return AddUrlInternal(url, dir);
+}
+
+bool DownloadManager::AddUrlInternal(const std::string& url, const std::string& dir) {
     {
         std::lock_guard<std::mutex> lock(qMutex_);
         if (workerStop_) return false;
@@ -413,7 +418,9 @@ bool DownloadManager::AddUrl(const std::string& url) {
         std::lock_guard<std::mutex> lock(mutex_);
         for (auto it = views_.begin(); it != views_.end(); ++it) {
             if (it->originUrl != url) continue;
-            if (it->statusText == "cancelled") {
+            // "update_ready" is a legacy status from an earlier updater
+            // build; drop such a record and recreate the job fresh.
+            if (it->statusText == "cancelled" || it->statusText == "update_ready") {
                 const std::string staleId = it->id;
                 views_.erase(it);
                 if (db_ && db_->Remove(staleId)) db_->Save();
@@ -438,7 +445,7 @@ bool DownloadManager::AddUrl(const std::string& url) {
             return false;
         }
     }
-    Enqueue({"", url, "", ""});
+    Enqueue({"", url, "", "", dir});
     return true;
 }
 
@@ -851,8 +858,11 @@ std::vector<JobView> DownloadManager::Jobs() {
                 v.statusText = dbStatus;
             }
             if (db_ && db_->UpdateStatus(v.id, dbStatus)) db_->Save();
+            // Never auto-install Litch itself: the AppInstUtil path on the
+            // running title terminates the app (Dec 2026). The updater
+            // leaves the package in /data/pkg for Package Installer.
             if (dbStatus == "complete" && settings_.auto_install &&
-                externalInstall_.count(v.filename) == 0) {
+                v.titleId != LITCH_TITLE_ID) {
                 std::string instPath =
                     !s.path.empty()
                         ? s.path
@@ -973,8 +983,8 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : views_) {
         if (v.id != jobId) continue;
-        if (externalInstall_.count(v.filename) != 0) {
-            AddJobEventLocked(jobId, "install is handled by the updater");
+        if (v.titleId == LITCH_TITLE_ID) {
+            AddJobEventLocked(jobId, "cannot install Litch while it is running - use Package Installer");
             return false;
         }
         if (v.statusText != "complete" && v.statusText != "installed" &&
@@ -999,23 +1009,6 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
 
 void DownloadManager::LogJobEvent(const std::string& jobId, const std::string& text) {
     AddJobEvent(jobId, text);
-}
-
-void DownloadManager::ExcludeFromInstall(const std::string& filename) {
-    if (filename.empty()) return;
-    std::lock_guard<std::mutex> lock(mutex_);
-    externalInstall_.insert(filename);
-}
-
-bool DownloadManager::MarkJobStatus(const std::string& jobId, const std::string& status) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& v : views_) {
-        if (v.id != jobId) continue;
-        v.statusText = status;
-        if (db_ && db_->UpdateStatus(jobId, status)) db_->Save();
-        return true;
-    }
-    return false;
 }
 
 bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& destDirIn,

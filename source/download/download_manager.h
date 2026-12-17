@@ -88,12 +88,10 @@ public:
     // Append a line to a job's event log from outside the manager
     // (e.g. the UI move flow's pre-checks).
     void LogJobEvent(const std::string& jobId, const std::string& text);
-    // Keep a file name out of the normal install path: the auto updater
-    // owns its package (BGFT self-update), and the AppInstUtil path must
-    // never run on the title that is currently executing.
-    void ExcludeFromInstall(const std::string& filename);
-    // Set a job's status in the view and job_db (updater handoff).
-    bool MarkJobStatus(const std::string& jobId, const std::string& status);
+    // Queue a resolve/download task whose files land in dir instead of
+    // the configured download storage (the updater downloads into
+    // /data/pkg, Apollo-style). Empty dir = the normal target.
+    bool AddUrlTo(const std::string& url, const std::string& dir);
     // Live-apply the runtime-affecting settings (auto-install toggles
     // and the download storage target). The new target applies to
     // jobs created after the change; split/concurrency stay
@@ -112,6 +110,7 @@ private:
                                   // tasks); empty = current target
     };
 
+    bool AddUrlInternal(const std::string& url, const std::string& dir);
     void WorkerLoop();
     void ProcessTask(const ResolveTask& task);
     // Append a timestamped line to a job's event log. The Locked
@@ -158,7 +157,6 @@ private:
 
     std::mutex mutex_;
     std::vector<JobView> views_;
-    std::unordered_set<std::string> externalInstall_;  // guarded by mutex_
     std::string lastError_;
     int jobSeq_ = 0;
 };

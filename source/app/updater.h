@@ -7,12 +7,14 @@
 #include <string>
 #include <thread>
 
-// Auto updater orchestration (network + BGFT; the pure manifest and
+// Auto updater orchestration (network only; the pure manifest and
 // version helpers live in app/updater_parse.*). The worker thread does
-// the blocking HTTP check and the BGFT registration; the UI thread only
-// reads Snapshot() and triggers requests. The update package downloads
-// through the normal DownloadManager queue (it is a regular direct-link
-// job), so progress shows on the Queue tab like any download.
+// the blocking GitHub check; the UI thread reads Snapshot() and
+// triggers requests. Update model (Apollo Save Tool's proven pattern):
+// check -> download the release .pkg into /data/pkg -> tell the user to
+// install it from GoldHEN Package Installer. Litch never installs its
+// own update while running (AppInstUtil on the running title
+// terminates the app; BGFT refuses it with 0x80990088).
 namespace litch::app {
 
 struct UpdateStatus {
@@ -20,10 +22,7 @@ struct UpdateStatus {
     std::string latestVersion;  // normalized ("1.0.2"); empty until known
     bool available = false;     // latest > running version
     bool downloading = false;   // update pkg queued/downloading
-    bool ready = false;         // downloaded + handed to the worker
-    bool registered = false;    // BGFT accepted the update task
-    bool handedOff = false;     // terminal: registered, or manual-install
-                                // instructions issued (job -> update_ready)
+    bool done = false;          // update pkg present in /data/pkg
     std::string message;        // one-line status for UI/Telegram
     std::string pkgName;        // release asset file name
     std::string pkgUrl;         // release asset URL
@@ -40,12 +39,10 @@ public:
     void Stop();   // join the worker (drops pending tasks)
 
     void RequestCheck();
-    void RequestRegister(const std::string& pkgPath);  // after a verified download
-    void RetryRegister();  // re-attempt BGFT for the last package
-    // Clear the handoff state when the update job is deleted, so a later
-    // check can download it again.
-    void ResetIfPkg(const std::string& filename);
     void MarkDownloading();
+    // The update package finished downloading (verified by the queue):
+    // validates that it is a Litch package and flips to done.
+    void MarkDownloaded(const std::string& pkgPath);
     void MarkDownloadFailed(const std::string& reason);
     UpdateStatus Snapshot() const;
 
@@ -53,16 +50,14 @@ public:
     std::string TakeTelegramMessage();
 
 private:
-    enum class TaskKind { Check, Register };
     struct Task {
-        TaskKind kind;
+        enum class Kind { Check, Downloaded } kind;
         std::string path;
     };
 
     void Loop();
     void DoCheck();
-    void DoRegister(const std::string& path);
-    void PushTelegram(const std::string& text);
+    void DoDownloaded(const std::string& path);
     void SetStatus(const UpdateStatus& next);
 
     std::string caCertPath_;
@@ -72,7 +67,6 @@ private:
     std::condition_variable cv_;
     std::deque<Task> tasks_;
     UpdateStatus status_;
-    std::string pendingPkgPath_;  // last package handed to RequestRegister
     std::string latestVersionNotified_;  // avoid repeating "available" notices
     std::deque<std::string> telegramOut_;
 };

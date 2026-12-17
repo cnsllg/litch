@@ -171,7 +171,6 @@ int main() {
     }
     std::string noticeText;
     uint64_t noticeUntilFrame = 0;
-    std::string updateMarked;  // update pkg already flipped to update_ready
     // Available download disks, refreshed ~1x/sec in the UI loop
     // (mount list syscall); the Settings picker cycles within it.
     std::vector<std::string> storageTargets = litch::paths::AvailableStorageTargets();
@@ -225,38 +224,28 @@ int main() {
 
         std::vector<litch::download::JobView> views = downloads.Jobs();
 
-        // Update lifecycle: the update package is a normal queue job;
-        // when it finishes (and passes PKG verification), hand it to the
-        // updater worker for BGFT registration. Failed/cancelled update
-        // downloads reset the updater state.
+        // Update lifecycle (Apollo pattern): the update package is a
+        // normal queue job downloaded into /data/pkg; when it finishes,
+        // the updater validates it and tells the user to install it from
+        // Package Installer. Failed/cancelled downloads reset the state.
         {
             litch::app::UpdateStatus ust = updater.Snapshot();
-            if (!ust.pkgName.empty() && (ust.downloading || ust.ready)) {
+            if (!ust.pkgName.empty() && ust.downloading) {
                 for (const auto& v : views) {
                     if (v.filename != ust.pkgName) continue;
-                    if (v.statusText == "complete" && ust.downloading) {
+                    if (v.statusText == "complete") {
                         std::string path =
                             !v.path.empty()
                                 ? v.path
                                 : (v.storageRoot.empty() ? litch::paths::DownloadsDir()
                                                         : v.storageRoot) +
                                       (v.subdir.empty() ? "" : "/" + v.subdir) + "/" + v.filename;
-                        updater.RequestRegister(path);
-                    } else if ((v.statusText == "error" || v.statusText == "failed_verify" ||
-                                v.statusText == "cancelled") &&
-                               ust.downloading) {
+                        updater.MarkDownloaded(path);
+                    } else if (v.statusText == "error" || v.statusText == "failed_verify" ||
+                               v.statusText == "cancelled") {
                         updater.MarkDownloadFailed(v.statusText);
                     }
                     break;
-                }
-            }
-            if (ust.handedOff && !ust.pkgName.empty() && updateMarked != ust.pkgName) {
-                for (const auto& v : views) {
-                    if (v.filename == ust.pkgName) {
-                        downloads.MarkJobStatus(v.id, "update_ready");
-                        updateMarked = ust.pkgName;
-                        break;
-                    }
                 }
             }
             while (true) {
@@ -355,13 +344,13 @@ int main() {
                     break;
                 case litch::ui::kFieldUpdate: {
                     litch::app::UpdateStatus u = updater.Snapshot();
-                    // A finished update package already on disk (e.g.
-                    // restored update_ready job) is re-registered
-                    // instead of downloaded again.
+                    // An update package that already finished (e.g. a
+                    // restored job) is validated instead of downloading
+                    // it again.
                     std::string existingUpdatePath;
                     for (const auto& v : views) {
                         if (v.filename != u.pkgName) continue;
-                        if (v.statusText == "complete" || v.statusText == "update_ready") {
+                        if (v.statusText == "complete") {
                             existingUpdatePath =
                                 !v.path.empty()
                                     ? v.path
@@ -372,24 +361,20 @@ int main() {
                         }
                         break;
                     }
-                    if (!existingUpdatePath.empty() && !u.handedOff) {
-                        updater.RequestRegister(existingUpdatePath);
-                        noticeText = "Retrying update registration...";
-                    } else if (u.available && !u.downloading && !u.ready && !u.handedOff) {
-                        // The updater owns this package: keep it out of
-                        // the normal install path (AppInstUtil on our own
-                        // running title terminates the app).
-                        downloads.ExcludeFromInstall(u.pkgName);
-                        if (downloads.AddUrl(u.pkgUrl)) {
+                    if (!existingUpdatePath.empty() && !u.done) {
+                        updater.MarkDownloaded(existingUpdatePath);
+                        noticeText = "Finalizing downloaded update...";
+                    } else if (!u.done && u.available && !u.downloading) {
+                        // Download into /data/pkg like Apollo: Package
+                        // Installer sees it there after Litch closes.
+                        litch::util::EnsureDir("/data/pkg");
+                        if (downloads.AddUrlTo(u.pkgUrl, "/data/pkg")) {
                             updater.MarkDownloading();
                             noticeText = "Update download queued";
                         } else {
                             noticeText = "Could not queue the update download";
                         }
-                    } else if (u.ready && !u.handedOff) {
-                        updater.RetryRegister();
-                        noticeText = "Retrying update registration...";
-                    } else if (!u.checking && !u.handedOff) {
+                    } else if (!u.checking) {
                         updater.RequestCheck();
                         noticeText = "Checking for updates...";
                     }
@@ -494,7 +479,6 @@ int main() {
                 }
                 case JobAction::Delete:
                     downloads.CancelJob(jobId);
-                    updater.ResetIfPkg(filename);
                     log.Info("job cancelled: %s", jobId.c_str());
                     break;
                 case JobAction::Retry:

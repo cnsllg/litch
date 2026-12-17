@@ -161,7 +161,6 @@ const char* StatusLabel(const std::string& statusText) {
     if (statusText == "waiting_install") return "Waiting for install";
     if (statusText == "installed") return "Installed";
     if (statusText == "install_failed") return "Install failed";
-    if (statusText == "update_ready") return "Update ready (installs when Litch closes)";
     if (statusText == "cancelled") return "Cancelled";
     return "Failed";
 }
@@ -228,8 +227,7 @@ TelegramCommand ParseTelegramCommand(const std::string& text) {
 bool IsTerminalStatus(const std::string& statusText) {
     return statusText == "complete" || statusText == "error" ||
            statusText == "failed_verify" || statusText == "cancelled" ||
-           statusText == "installed" || statusText == "install_failed" ||
-           statusText == "update_ready";
+           statusText == "installed" || statusText == "install_failed";
 }
 
 int JobPercent(const TelegramJobInfo& job) {
