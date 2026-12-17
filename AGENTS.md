@@ -428,11 +428,14 @@ not aria2, is the source of truth for jobs.
 - Discard-mode throughput probe (`download/speed_test.*` +
   `HttpFetcher::StreamDiscard`): counted bytes are never written to
   disk, so the test isolates network + TLS + CPU from HDD write
-  speed. Four profiles (HTTPS/HTTP × many/single) all use Cloudflare
-  `__down` (HTTPS 50 MB/request, HTTP 25 MB — its accepted caps;
-  100 MB+ draws 403 and rapid repeat runs draw 429, which the owner
-  accepted). OVH's proof file was tried and abandoned: from the
-  console it produced repeated TLS errors and ~4 Mbps aggregate.
+  speed. Four profiles (HTTPS/HTTP × many/single) all download the
+  same static file from Debian's mirror pool (`deb.debian.org`,
+  `linux_5.10.209.orig.tar.xz`, ~122 MB; plain HTTP stays HTTP
+  there, bulk mirrors tolerate refill traffic). Abandoned endpoints,
+  in order: Cloudflare `__down` (100 MB+ draws 403; after ~230 MB
+  of testing the whole home IP drew multi-hour HTTP 429, verified
+  from a second device) and OVH's proof file (repeated TLS errors
+  and ~4 Mbps aggregate from the console).
   `StreamDiscard` refills until the duration (10–15 s) ends and sets
   a 4 MiB socket receive buffer like aria2's default — curl's
   default buffer made the first live run window-limit every
