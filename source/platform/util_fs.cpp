@@ -196,6 +196,26 @@ bool ToStoragePath(const std::string& appPath, std::string* out) {
     return true;
 }
 
+std::vector<std::string> ParseMountNames(const std::string& buf, int count) {
+    // Kernel statfs layout (measured on console): stride 472 bytes,
+    // f_mntonname (88 chars, NUL-terminated) at offset 384.
+    constexpr size_t kStride = 472;
+    constexpr size_t kNameOff = 384;
+    constexpr size_t kNameLen = 88;
+    std::vector<std::string> out;
+    if (count < 0) return out;
+    for (int i = 0; i < count; ++i) {
+        const size_t off = (size_t)i * kStride + kNameOff;
+        if (off >= buf.size()) break;
+        const size_t avail = std::min(kNameLen, buf.size() - off);
+        std::string name = buf.substr(off, avail);
+        const size_t nul = name.find('\0');
+        if (nul != std::string::npos) name.resize(nul);
+        if (!name.empty() && name[0] == '/') out.push_back(name);
+    }
+    return out;
+}
+
 #if defined(__PS4__)
 namespace {
 
@@ -504,6 +524,31 @@ std::vector<std::string> DebugMountListDump(const std::string& dir) {
     free(all);
 #endif
     return lines;
+}
+
+std::vector<std::string> MountedPaths() {
+#if defined(__PS4__)
+    // Same oversized buffer as FreeSpaceViaMountList (698 mounts at
+    // the 472-byte stride on the target console; a small buffer
+    // truncates the list and corrupts the heap).
+    const size_t bufSize = 1u << 20;
+    unsigned char* all = (unsigned char*)malloc(bufSize);
+    if (!all) return {};
+    memset(all, 0, bufSize);
+    long count = platform::Ps4Syscall3(kSysGetFsStat, (long)(intptr_t)all, (long)bufSize, kMntNowait);
+    std::vector<std::string> out;
+    if (count > 0) {
+        const long maxEntries = (long)(bufSize / kKernelStatfsSize);
+        if (count > maxEntries) count = maxEntries;
+        const std::string buf(reinterpret_cast<const char*>(all),
+                              std::min(bufSize, (size_t)count * kKernelStatfsSize));
+        out = ParseMountNames(buf, (int)count);
+    }
+    free(all);
+    return out;
+#else
+    return {};
+#endif
 }
 
 }  // namespace litch::util

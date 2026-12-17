@@ -104,6 +104,28 @@ std::string ResolveIconSource(const std::string& titleId, const std::string& dow
     return "";
 }
 
+// Effective downloads dir for the settings' storage target: the
+// chosen disk when connected, internal otherwise (e.g. the selected
+// USB drive was unplugged). The choice itself stays in settings, so
+// reconnecting the drive + restart picks it up again.
+std::string EffectiveDownloadDir(const app::Settings& settings) {
+    const std::string target = paths::IsValidStorageTarget(settings.storage_target)
+                                   ? settings.storage_target
+                                   : "internal";
+    if (target != "internal") {
+        bool mounted = false;
+        for (const auto& avail : paths::AvailableStorageTargets()) {
+            if (avail == target) mounted = true;
+        }
+        if (!mounted) {
+            app::GetLogger().Warn("storage: %s not connected, using internal storage",
+                                  paths::StorageLabel(target).c_str());
+            return paths::DownloadsDir();
+        }
+    }
+    return paths::DownloadsDirForTarget(target);
+}
+
 bool IsReResolvableCode(int code) {
     // Transient / expiry-shaped failures worth a fresh resolve attempt.
     return code == 3 || code == 22 || code == 6 || code == 2 || code == 29;
@@ -120,10 +142,12 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     aria2LogPath_ = aria2LogPath;
     db_ = &db;
     jobSeq_ = (int)db.Jobs().size();
-    downloadDir_ = settings.download_dir.empty() ? paths::DownloadsDir()
-                                                 : settings.download_dir;
-    if (!engine_.Start(downloadDir_, caCertPath, aria2LogPath, settings.max_concurrent,
-                       settings.split)) {
+    downloadDir_ = EffectiveDownloadDir(settings);
+    util::EnsureDir(downloadDir_);
+    // Engine session dir stays the internal downloads folder; every
+    // job gets its own absolute dir (its disk's downloads folder).
+    if (!engine_.Start(paths::DownloadsDir(), caCertPath, aria2LogPath,
+                       settings.max_concurrent, settings.split)) {
         return false;
     }
 
@@ -180,6 +204,8 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
         }
         for (size_t idx : selected) {
             const auto& rec = records[idx];
+            const std::string root =
+                rec.storage_root.empty() ? downloadDir_ : rec.storage_root;
             JobView v;
             v.id = rec.id;
             v.originUrl = rec.origin_url;
@@ -187,8 +213,13 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             v.statusText = rec.status;
             v.createdEpoch = rec.created_at;
             v.subdir = rec.subdir;
-            const std::string recDir =
-                rec.subdir.empty() ? downloadDir_ : downloadDir_ + "/" + rec.subdir;
+            v.storageRoot = root;
+            if (rec.storage_root.empty() && db_) {
+                // Backfill once so later target switches cannot
+                // misdirect this legacy job's restore.
+                if (db_->SetStorageRoot(rec.id, root)) db_->Save();
+            }
+            const std::string recDir = rec.subdir.empty() ? root : root + "/" + rec.subdir;
             const std::string filePath =
                 !rec.moved_path.empty() ? rec.moved_path : recDir + "/" + rec.filename;
             if (rec.status == "complete" || rec.status == "installed" ||
@@ -271,7 +302,7 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                                       rec.filename.c_str());
                 continue;
             }
-            restoreTasks.push_back({rec.id, rec.origin_url, rec.filename, rec.subdir});
+            restoreTasks.push_back({rec.id, rec.origin_url, rec.filename, rec.subdir, root});
         }
     }
     for (auto& t : restoreTasks) Enqueue(t);
@@ -392,7 +423,7 @@ bool DownloadManager::AddUrl(const std::string& url) {
                 v.gidKnown = false;
                 v.status = -1;
                 if (db_ && db_->UpdateStatus(v.id, "waiting")) db_->Save();
-                Enqueue({v.id, v.originUrl, v.filename, v.subdir});
+                Enqueue({v.id, v.originUrl, v.filename, v.subdir, v.storageRoot});
                 return true;
             }
             return false;
@@ -439,6 +470,14 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     resolver::Result r = resolver::Resolve(task.url, fetcher);
     log.Info("resolve worker: fetcher returned kind=%d file=%s size=%lld items=%zu msg=%s",
              (int)r.kind, r.filename.c_str(), (long long)r.size, r.items.size(), r.message.c_str());
+
+    // This task's disk: restore tasks carry their job's own root;
+    // new jobs use the current storage target.
+    std::string jobRoot;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        jobRoot = task.storageRoot.empty() ? downloadDir_ : task.storageRoot;
+    }
 
     if (r.kind == resolver::Kind::Folder) {
         // One job per item into a shared target folder (Phase 9). Each
@@ -530,6 +569,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                             v.errorText.clear();
                             v.filename = filename;
                             v.subdir = subdir;
+                            v.storageRoot = jobRoot;
                         }
                     }
                     if (!exists) continue;
@@ -543,6 +583,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     rec.origin_url = origin;
                     rec.filename = filename;
                     rec.subdir = subdir;
+                    rec.storage_root = jobRoot;
                     rec.status = "waiting";
                     rec.attempts = 1;
                     jobId = rec.id;
@@ -552,6 +593,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     v.filename = filename;
                     v.subdir = subdir;
                     v.statusText = "waiting";
+                    v.storageRoot = jobRoot;
                     v.total = item.size;
                     v.createdEpoch = (long long)time(nullptr);
                     views_.push_back(v);
@@ -563,7 +605,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 }
             }
             if (item.size > 0) {
-                long long freeBytes = util::FreeSpaceBytes(downloadDir_);
+                long long freeBytes = util::FreeSpaceBytes(jobRoot);
                 if (freeBytes >= 0 && freeBytes < item.size) {
                     std::lock_guard<std::mutex> lock(mutex_);
                     lastError_ = "not enough free space for " + filename;
@@ -584,8 +626,9 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 !item.headers.empty() ? item.headers : r.headers;
             const int itemConnections =
                 item.maxConnections != 0 ? item.maxConnections : r.maxConnections;
-            util::EnsureDir(downloadDir_ + "/" + subdir);
-            engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections, subdir);
+            util::EnsureDir(jobRoot + "/" + subdir);
+            engine_.AddJob(jobId, item.url, filename, itemHeaders, itemConnections,
+                           jobRoot + "/" + subdir);
             AddJobEvent(jobId, "download queued");
             ++added;
         }
@@ -622,6 +665,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         rec.origin_url = task.url;
         rec.filename = filename;
         rec.subdir = task.subdir;
+        rec.storage_root = jobRoot;
         rec.status = "waiting";
         rec.attempts = 1;
         jobId = rec.id;
@@ -631,6 +675,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         v.originUrl = task.url;
         v.filename = filename;
         v.subdir = task.subdir;
+        v.storageRoot = jobRoot;
         v.statusText = "waiting";
         v.total = r.size;
         v.createdEpoch = (long long)time(nullptr);
@@ -651,6 +696,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 v.pendingReResolve = false;
                 v.statusText = "waiting";
                 v.errorText.clear();
+                v.storageRoot = jobRoot;
             }
         }
         if (!exists) {
@@ -666,7 +712,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     // Free-space precheck when the size is known (plan §12): fail friendly
     // here instead of mid-download.
     if (r.size > 0) {
-        long long freeBytes = util::FreeSpaceBytes(downloadDir_);
+        long long freeBytes = util::FreeSpaceBytes(jobRoot);
         if (freeBytes >= 0 && freeBytes < r.size) {
             std::lock_guard<std::mutex> lock(mutex_);
             lastError_ = "not enough free space for " + filename;
@@ -687,8 +733,24 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     log.Info("resolve ok: %s -> %s (%lld bytes)", util::RedactUrlPassword(task.url).c_str(),
              filename.c_str(),
              (long long)r.size);
-    if (!task.subdir.empty()) util::EnsureDir(downloadDir_ + "/" + task.subdir);
-    engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections, task.subdir);
+    const std::string jobDir = task.subdir.empty() ? jobRoot : jobRoot + "/" + task.subdir;
+    if (!util::EnsureDir(jobDir)) {
+        // Target disk gone/unwritable (e.g. USB unplugged): fail this
+        // job cleanly instead of handing aria2 a dead directory.
+        std::lock_guard<std::mutex> lock(mutex_);
+        lastError_ = "download storage unavailable: " + jobRoot;
+        AddJobEventLocked(jobId, "storage unavailable");
+        for (auto& v : views_) {
+            if (v.id == jobId) {
+                v.statusText = "error";
+                v.errorText = "download storage unavailable";
+            }
+        }
+        if (db_ && db_->UpdateStatus(jobId, "error")) db_->Save();
+        log.Warn("download storage unavailable: %s", jobDir.c_str());
+        return;
+    }
+    engine_.AddJob(jobId, r.url, filename, r.headers, r.maxConnections, jobDir);
     AddJobEvent(jobId, "download queued");
 }
 
@@ -721,7 +783,10 @@ std::vector<JobView> DownloadManager::Jobs() {
             std::string dbStatus = StatusTextFor(s.status);
             if (s.status == aria2::DOWNLOAD_COMPLETE) {
                 std::string path =
-                    !s.path.empty() ? s.path : downloadDir_ + "/" + v.filename;
+                    !s.path.empty()
+                        ? s.path
+                        : (v.storageRoot.empty() ? downloadDir_ : v.storageRoot) +
+                              (v.subdir.empty() ? "" : "/" + v.subdir) + "/" + v.filename;
                 std::string verr;
                 if (installer::VerifyPkgFile(path, &verr)) {
                     dbStatus = "complete";
@@ -766,7 +831,7 @@ std::vector<JobView> DownloadManager::Jobs() {
                     app::GetLogger().Info(
                         "re-resolve scheduled for %s (error %d attempt %d/%d)", v.filename.c_str(),
                         s.error, attempts, kMaxAttempts);
-                    Enqueue({v.id, v.originUrl, v.filename, v.subdir});
+                    Enqueue({v.id, v.originUrl, v.filename, v.subdir, v.storageRoot});
                     AddJobEventLocked(v.id, "download failed, re-resolving: " + v.errorText);
                 } else {
                     v.statusText = "error";
@@ -779,7 +844,10 @@ std::vector<JobView> DownloadManager::Jobs() {
             if (db_ && db_->UpdateStatus(v.id, dbStatus)) db_->Save();
             if (dbStatus == "complete" && settings_.auto_install) {
                 std::string instPath =
-                    !s.path.empty() ? s.path : downloadDir_ + "/" + v.filename;
+                    !s.path.empty()
+                        ? s.path
+                        : (v.storageRoot.empty() ? downloadDir_ : v.storageRoot) +
+                              (v.subdir.empty() ? "" : "/" + v.subdir) + "/" + v.filename;
                 if (EnqueueInstallLocked(v.id, instPath)) {
                     // Queued, not yet running: "installing" is set by
                     // the install worker when it picks the task up.
@@ -876,9 +944,19 @@ bool DownloadManager::EnqueueInstallLocked(const std::string& jobId, const std::
 }
 
 void DownloadManager::UpdateRuntimeSettings(const app::Settings& settings) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    settings_.auto_install = settings.auto_install;
-    settings_.delete_pkg_after_install = settings.delete_pkg_after_install;
+    std::string newDir;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        settings_.auto_install = settings.auto_install;
+        settings_.delete_pkg_after_install = settings.delete_pkg_after_install;
+        settings_.storage_target = settings.storage_target;
+        settings_.download_dir = settings.download_dir;
+        // Applies to jobs created after this change; existing jobs
+        // keep their own storageRoot (see JobRecord).
+        downloadDir_ = EffectiveDownloadDir(settings);
+        newDir = downloadDir_;
+    }
+    util::EnsureDir(newDir);
 }
 
 bool DownloadManager::RequestInstall(const std::string& jobId) {
@@ -889,9 +967,10 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
             v.statusText != "install_failed") {
             return false;
         }
+        const std::string root = v.storageRoot.empty() ? downloadDir_ : v.storageRoot;
         std::string path =
             !v.path.empty() ? v.path
-                            : downloadDir_ + (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
+                            : root + (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
                                   v.filename;
         if (!EnqueueInstallLocked(jobId, path)) return false;
         v.statusText = "waiting_install";
@@ -916,7 +995,7 @@ bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& d
         return false;
     };
 
-    std::string filename, subdir, viewPath, statusText;
+    std::string filename, subdir, viewPath, statusText, storageRoot;
     bool found = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -927,6 +1006,7 @@ bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& d
             subdir = v.subdir;
             viewPath = v.path;
             statusText = v.statusText;
+            storageRoot = v.storageRoot;
             break;
         }
     }
@@ -936,10 +1016,11 @@ bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& d
         return fail("job is busy");
     }
 
+    const std::string root = storageRoot.empty() ? downloadDir_ : storageRoot;
     const std::string src =
         !viewPath.empty()
             ? viewPath
-            : downloadDir_ + (subdir.empty() ? "" : "/" + subdir) + "/" + filename;
+            : root + (subdir.empty() ? "" : "/" + subdir) + "/" + filename;
     if (!util::FileExists(src)) return fail("file not found");
 
     std::string destDir = destDirIn;

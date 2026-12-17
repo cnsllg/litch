@@ -46,6 +46,8 @@ struct UiModel {
     std::string telegramTestStatus;  // last getMe test result for Settings
     std::string noticeText;          // transient Settings feedback line
     std::string webUrlText;          // "http://<ip>:<port>/c/<token>" when web config runs
+    std::vector<std::string> storageTargets;  // available download disks
+                                              // ("internal", "/mnt/usbN"...)
     std::vector<std::string> qrRows; // QR modules as '#'/' ' rows (empty = no QR)
     uint64_t frame = 0;
 };
@@ -73,6 +75,7 @@ enum SettingsField {
     kFieldSplit,
     kFieldAutoInstall,
     kFieldDeletePkg,
+    kFieldStorage,
     kFieldDebugUrl,
     kFieldCount,
 };

@@ -17,6 +17,7 @@ const char* kDefaultDebugUrl =
 
 Settings Defaults() {
     Settings s;
+    s.storage_target = "internal";
     s.download_dir = paths::DownloadsDir();
     s.debug_url = kDefaultDebugUrl;
     return s;
@@ -95,9 +96,12 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
     cJSON* download = cJSON_AddObjectToObject(root, "download");
     cJSON_AddNumberToObject(download, "max_concurrent", settings.max_concurrent);
     cJSON_AddNumberToObject(download, "split", settings.split);
-    const std::string dir = settings.download_dir.empty() ? paths::DownloadsDir()
-                                                           : settings.download_dir;
-    cJSON_AddStringToObject(download, "dir", dir.c_str());
+    const std::string target = paths::IsValidStorageTarget(settings.storage_target)
+                                   ? settings.storage_target
+                                   : paths::StorageTargetFromLegacyDir(settings.download_dir);
+    cJSON_AddStringToObject(download, "storage_target", target.c_str());
+    cJSON_AddStringToObject(download, "dir",
+                            paths::DownloadsDirForTarget(target).c_str());
     cJSON_AddBoolToObject(download, "auto_install", settings.auto_install);
     cJSON_AddBoolToObject(download, "delete_pkg_after_install",
                           settings.delete_pkg_after_install);
@@ -141,6 +145,17 @@ Settings LoadSettings(const std::string& configPath) {
     s.max_concurrent = (int)GetInt(download, "max_concurrent", s.max_concurrent);
     s.split = (int)GetInt(download, "split", s.split);
     s.download_dir = GetStr(download, "dir", s.download_dir);
+    // Storage target: explicit field wins; older configs without it
+    // migrate from the legacy free-form "dir" (a /mnt/usbN path keeps
+    // its disk, anything else becomes internal). download_dir is
+    // always re-resolved from the chosen target.
+    const std::string storedTarget = GetStr(download, "storage_target", "");
+    if (!storedTarget.empty()) {
+        s.storage_target = paths::IsValidStorageTarget(storedTarget) ? storedTarget : "internal";
+    } else {
+        s.storage_target = paths::StorageTargetFromLegacyDir(s.download_dir);
+    }
+    s.download_dir = paths::DownloadsDirForTarget(s.storage_target);
     s.auto_install = GetBool(download, "auto_install", s.auto_install);
     s.delete_pkg_after_install =
         GetBool(download, "delete_pkg_after_install", s.delete_pkg_after_install);

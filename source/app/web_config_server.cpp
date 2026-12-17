@@ -16,6 +16,7 @@
 
 #include "app/logger.h"
 #include "download/http_fetcher.h"
+#include "storage/paths.h"
 #include "telegram/telegram_client.h"
 
 namespace litch::app {
@@ -264,7 +265,7 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
                        "<title>Litch configuration</title><style>"
                        "body{background:#14181d;color:#e8edf2;font-family:sans-serif;margin:24px;line-height:1.5}"
                        "label{display:block;margin-top:16px;font-weight:bold}"
-                       "input[type=text],input[type=password],input[type=number]{width:100%;padding:10px;"
+                       "input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px;"
                        "margin-top:6px;background:#1e242c;color:#e8edf2;border:1px solid #3a4450;border-radius:6px}"
                        "button{background:#2563eb;color:#fff;border:0;padding:12px 22px;border-radius:6px;"
                        "margin-top:20px;font-size:16px}"
@@ -299,6 +300,27 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
     html += "<label><input type=\"checkbox\" name=\"delete_pkg_after_install\"" +
             std::string(s.delete_pkg_after_install ? " checked" : "") +
             "> Delete the .pkg file after successful install</label>";
+    {
+        // Disk picker only: disks currently mounted (plus the current
+        // choice when its disk is not connected right now).
+        std::vector<std::string> targets = snap.storageTargets;
+        bool hasCurrent = false;
+        for (const auto& t : targets) hasCurrent = hasCurrent || t == s.storage_target;
+        html += "<label>Download storage<select name=\"storage_target\">";
+        auto addOption = [&](const std::string& t, const std::string& suffix) {
+            html += "<option value=\"" + HtmlEscape(t) + "\"" +
+                    std::string(t == s.storage_target ? " selected" : "") + ">" +
+                    HtmlEscape(paths::StorageLabel(t) + suffix) + "</option>";
+        };
+        addOption("internal", "");
+        for (const auto& t : targets) {
+            if (t != "internal") addOption(t, "");
+        }
+        if (!hasCurrent && s.storage_target != "internal") {
+            addOption(s.storage_target, " (not connected)");
+        }
+        html += "</select></label>";
+    }
     html += "<label>Debug URL<input type=\"text\" name=\"debug_url\" value=\"" +
             HtmlEscape(s.debug_url) + "\"></label>";
     html += "<button type=\"submit\">Save settings</button></form>";
@@ -478,6 +500,15 @@ void WebConfigServer::HandleConnection(int fd) {
         if (error.empty()) {
             next.auto_install = hasField("auto_install");
             next.delete_pkg_after_install = hasField("delete_pkg_after_install");
+            if (hasField("storage_target")) {
+                const std::string t = Trim(field("storage_target"));
+                if (!paths::IsValidStorageTarget(t)) {
+                    error = "Invalid download storage selection. Nothing was saved.";
+                } else {
+                    next.storage_target = t;
+                    next.download_dir = paths::DownloadsDirForTarget(t);
+                }
+            }
             if (hasField("debug_url")) {
                 std::string dbg = Trim(field("debug_url"));
                 if (!dbg.empty() && dbg.rfind("http://", 0) != 0 &&

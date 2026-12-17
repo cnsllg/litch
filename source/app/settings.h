@@ -12,7 +12,13 @@ struct Settings {
     std::string pixeldrain_api_key;
     int max_concurrent = 3;
     int split = 8;
-    std::string download_dir;  // empty = paths::DownloadsDir() default
+    // Download storage choice: "internal" or "/mnt/usbN" (see
+    // paths::IsValidStorageTarget). The user picks a disk, never a
+    // free-form path; download_dir below is its resolved directory.
+    std::string storage_target = "internal";
+    std::string download_dir;  // resolved from storage_target (kept in
+                               // sync on load/save; also written to
+                               // config.json "dir" for older builds)
     bool auto_install = true;
     bool delete_pkg_after_install = false;
     std::string debug_url;  // Phase 3 test URL (config "debug.debug_url", not part of the main schema)

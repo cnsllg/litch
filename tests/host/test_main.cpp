@@ -118,6 +118,59 @@ int main() {
     CHECK(!s2.auto_install && s2.delete_pkg_after_install);
     CHECK(s2.debug_url == "https://example.com/x.pkg");
 
+    // storage target: validation, resolution, labels, legacy migration
+    CHECK(litch::paths::IsValidStorageTarget("internal"));
+    CHECK(litch::paths::IsValidStorageTarget("/mnt/usb0"));
+    CHECK(litch::paths::IsValidStorageTarget("/mnt/usb7"));
+    CHECK(!litch::paths::IsValidStorageTarget("/mnt/usb8"));
+    CHECK(!litch::paths::IsValidStorageTarget("/mnt/usb10"));
+    CHECK(!litch::paths::IsValidStorageTarget("/data/Litch/downloads"));
+    CHECK(!litch::paths::IsValidStorageTarget(""));
+    CHECK(litch::paths::DownloadsDirForTarget("internal") == root + "/downloads");
+    CHECK(litch::paths::DownloadsDirForTarget("/mnt/usb2") == "/mnt/usb2/Litch/downloads");
+    CHECK(litch::paths::DownloadsDirForTarget("bogus") == root + "/downloads");
+    CHECK(litch::paths::StorageLabel("internal") == "Internal");
+    CHECK(litch::paths::StorageLabel("/mnt/usb3") == "USB 3");
+    CHECK(litch::paths::StorageTargetFromLegacyDir("/mnt/usb2/Litch/downloads") == "/mnt/usb2");
+    CHECK(litch::paths::StorageTargetFromLegacyDir("/mnt/usb2") == "/mnt/usb2");
+    CHECK(litch::paths::StorageTargetFromLegacyDir("/data/Litch/downloads") == "internal");
+    CHECK(litch::paths::StorageTargetFromLegacyDir("/data/custom") == "internal");
+    CHECK(litch::paths::StorageTargetFromLegacyDir("/mnt/usb9/x") == "internal");
+    CHECK(litch::paths::AvailableStorageTargets() ==
+          std::vector<std::string>{"internal"});  // host: no mounts
+
+    // legacy config (only the free-form dir) migrates to its disk
+    CHECK(litch::util::WriteFileAtomic(
+        cfg, "{\"download\":{\"dir\":\"/mnt/usb1/Litch/downloads\",\"auto_install\":true}}"));
+    auto sLegacy = litch::app::LoadSettings(cfg);
+    CHECK(sLegacy.storage_target == "/mnt/usb1");
+    CHECK(sLegacy.download_dir == "/mnt/usb1/Litch/downloads");
+    // explicit storage_target wins over dir
+    CHECK(litch::util::WriteFileAtomic(
+        cfg, "{\"download\":{\"dir\":\"/data/Litch/downloads\",\"storage_target\":\"/mnt/usb4\"}}"));
+    auto sExplicit = litch::app::LoadSettings(cfg);
+    CHECK(sExplicit.storage_target == "/mnt/usb4");
+    CHECK(sExplicit.download_dir == "/mnt/usb4/Litch/downloads");
+    // invalid stored target falls back to internal
+    CHECK(litch::util::WriteFileAtomic(cfg, "{\"download\":{\"storage_target\":\"/etc/passwd\"}}"));
+    auto sInvalid = litch::app::LoadSettings(cfg);
+    CHECK(sInvalid.storage_target == "internal");
+
+    // ParseMountNames: stride 472, name @384 (kernel statfs layout)
+    {
+        std::string buf(472 * 3, '\0');
+        auto putName = [&](int i, const char* n) {
+            memcpy(&buf[(size_t)i * 472 + 384], n, strlen(n));
+        };
+        putName(0, "/user");
+        putName(1, "/mnt/usb0");
+        putName(2, "");
+        auto names = litch::util::ParseMountNames(buf, 3);
+        CHECK(names.size() == 2 && names[0] == "/user" && names[1] == "/mnt/usb0");
+        CHECK(litch::util::ParseMountNames(buf, 0).empty());
+        CHECK(litch::util::ParseMountNames("", 5).empty());
+    }
+
     // SanitizeFilename (Phase 3)
     CHECK(litch::util::SanitizeFilename("https://x.com/a/b/Game.pkg") == "Game.pkg");
     CHECK(litch::util::SanitizeFilename("../evil/pkg file?.pkg") == "pkg file_.pkg");
@@ -215,6 +268,15 @@ int main() {
     litch::app::JobDb dbMoved;
     CHECK(dbMoved.Load(dbPath));
     CHECK(dbMoved.Jobs()[1].moved_path == "/data/pkg/b.pkg");
+
+    // Per-job storage root persists across save/reload (target switches
+    // must not misdirect restore of existing jobs).
+    CHECK(dbMoved.SetStorageRoot("job-2", "/mnt/usb0/Litch/downloads"));
+    CHECK(!dbMoved.SetStorageRoot("nope", "/mnt/usb0/Litch/downloads"));
+    CHECK(dbMoved.Save());
+    litch::app::JobDb dbRoot;
+    CHECK(dbRoot.Load(dbPath));
+    CHECK(dbRoot.Jobs()[1].storage_root == "/mnt/usb0/Litch/downloads");
 
     // Remove: cancelled jobs delete their record instead of lingering as
     // a terminal entry that shadows newer jobs for the same origin URL.

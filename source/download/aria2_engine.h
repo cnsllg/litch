@@ -41,12 +41,13 @@ public:
                const std::string& logFilePath, int maxConcurrent, int split);
     void Stop();  // shutdown(force) + flush control file, then join the thread
 
-    // subdir (optional): download into <session dir>/<subdir> instead
-    // of the session dir itself (folder jobs share a target folder).
-    // The directory must already exist (caller creates it).
+    // dir (optional): absolute download directory for this job,
+    // overriding the session dir (jobs may live on different disks:
+    // internal vs USB). The directory must already exist (caller
+    // creates it).
     bool AddJob(const std::string& jobId, const std::string& uri,
                 const std::string& filename, const std::vector<std::string>& headers,
-                int splitOverride, const std::string& subdir = "");
+                int splitOverride, const std::string& dir = "");
     void PauseJob(uint64_t gid);
     void ResumeJob(uint64_t gid);
     void RemoveJob(uint64_t gid, bool deleteFiles);

@@ -47,6 +47,7 @@ bool JobDb::Load(const std::string& path) {
             j.origin_url = GetStr(item, "origin_url");
             j.filename = GetStr(item, "filename");
             j.subdir = GetStr(item, "subdir");
+            j.storage_root = GetStr(item, "storage_root");
             j.content_id = GetStr(item, "content_id");
             j.title_id = GetStr(item, "title_id");
             j.moved_path = GetStr(item, "moved_path");
@@ -74,6 +75,8 @@ bool JobDb::Save() const {
         cJSON_AddStringToObject(o, "origin_url", j.origin_url.c_str());
         cJSON_AddStringToObject(o, "filename", j.filename.c_str());
         if (!j.subdir.empty()) cJSON_AddStringToObject(o, "subdir", j.subdir.c_str());
+        if (!j.storage_root.empty())
+            cJSON_AddStringToObject(o, "storage_root", j.storage_root.c_str());
         if (!j.content_id.empty()) cJSON_AddStringToObject(o, "content_id", j.content_id.c_str());
         if (!j.title_id.empty()) cJSON_AddStringToObject(o, "title_id", j.title_id.c_str());
         if (!j.moved_path.empty()) cJSON_AddStringToObject(o, "moved_path", j.moved_path.c_str());
@@ -124,6 +127,16 @@ bool JobDb::SetMovedPath(const std::string& id, const std::string& movedPath) {
     for (auto& j : jobs_) {
         if (j.id == id) {
             j.moved_path = movedPath;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool JobDb::SetStorageRoot(const std::string& id, const std::string& storageRoot) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.storage_root = storageRoot;
             return true;
         }
     }

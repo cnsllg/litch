@@ -59,9 +59,9 @@ int main() {
     litch::app::Settings settings = litch::app::LoadSettings(litch::paths::ConfigPath());
     log.SetSecret(settings.bot_token);
     log.SetSecret(settings.pixeldrain_api_key);
-    log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d",
+    log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d storage=%s",
              settings.allowed_chat_id, settings.max_concurrent, settings.split,
-             settings.auto_install ? 1 : 0);
+             settings.auto_install ? 1 : 0, litch::paths::StorageLabel(settings.storage_target).c_str());
 
     litch::app::JobDb jobDb;
     if (!jobDb.Load(litch::paths::JobsPath())) {
@@ -169,6 +169,9 @@ int main() {
     }
     std::string noticeText;
     uint64_t noticeUntilFrame = 0;
+    // Available download disks, refreshed ~1x/sec in the UI loop
+    // (mount list syscall); the Settings picker cycles within it.
+    std::vector<std::string> storageTargets = litch::paths::AvailableStorageTargets();
 
     litch::download::EngineSnapshot snap;
     long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
@@ -229,6 +232,23 @@ int main() {
                 settings.split = v < 1 ? 1 : (v > 16 ? 16 : v);
                 saveSettingsNotice("Split");
                 noticeText = "Split saved (applies on restart)";
+            } else if (field == litch::ui::kFieldStorage) {
+                if (!storageTargets.empty()) {
+                    int idx = -1;
+                    for (int i = 0; i < (int)storageTargets.size(); ++i) {
+                        if (storageTargets[i] == settings.storage_target) idx = i;
+                    }
+                    const int n = (int)storageTargets.size();
+                    const int next = ((idx + delta) % n + n) % n;
+                    settings.storage_target = storageTargets[next];
+                    settings.download_dir =
+                        litch::paths::DownloadsDirForTarget(settings.storage_target);
+                    saveSettingsNotice("Download storage");
+                    downloads.UpdateRuntimeSettings(settings);
+                    noticeText = "Download storage: " +
+                                 litch::paths::StorageLabel(settings.storage_target) +
+                                 " (new jobs only)";
+                }
             }
             noticeUntilFrame = frame + 600;
         };
@@ -264,6 +284,7 @@ int main() {
                     break;
                 case litch::ui::kFieldConcurrent:
                 case litch::ui::kFieldSplit:
+                case litch::ui::kFieldStorage:
                     adjustNumeric(ui.SelectedSettingsField(), 1, true);
                     break;
                 case litch::ui::kFieldAutoInstall:
@@ -404,9 +425,17 @@ int main() {
         }
         model.logLines = log.LastLines(22);
         if (frame % 60 == 0) {
-            cachedFreeBytes = litch::util::FreeSpaceBytes(litch::paths::DataRoot());
+            storageTargets = litch::paths::AvailableStorageTargets();
+            bool targetMounted = settings.storage_target == "internal";
+            for (const auto& t : storageTargets) {
+                if (t == settings.storage_target) targetMounted = true;
+            }
+            const std::string freeDir =
+                targetMounted ? settings.download_dir : litch::paths::DownloadsDir();
+            cachedFreeBytes =
+                litch::util::FreeSpaceBytes(freeDir.empty() ? litch::paths::DataRoot() : freeDir);
             webConfig.SetSnapshot({settings, telegram.StatusText(), telegram.PairCodeText(),
-                                   telegram.TestStatusText()});
+                                   telegram.TestStatusText(), storageTargets});
         }
         model.freeBytes = cachedFreeBytes;
         model.engineReady = es.ready;
@@ -418,6 +447,7 @@ int main() {
         model.telegramTestStatus = telegram.TestStatusText();
         model.noticeText = frame < noticeUntilFrame ? noticeText : "";
         model.webUrlText = webConfig.UrlText();
+        model.storageTargets = storageTargets;
         model.qrRows = qrRows;
         if (telegram.AllowedChatId() != 0 && telegram.AllowedChatId() != settings.allowed_chat_id) {
             // Pairing happened on the poller thread: keep the UI-side

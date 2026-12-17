@@ -43,6 +43,8 @@ struct JobView {
     bool pendingReResolve = false;
     long long createdEpoch = 0;  // job_db created_at (0 when unknown)
     std::string subdir;          // shared folder under downloads/ (folder jobs)
+    std::string storageRoot;     // downloads dir on this job's own disk
+                                 // (internal or /mnt/usbN/Litch/downloads)
     std::string contentId;       // parsed PKG header (complete/installed jobs)
     std::string titleId;         // parsed PKG header title segment
     std::string iconSourcePath;  // file to extract the pkg icon from (png or pkg)
@@ -86,8 +88,10 @@ public:
     // Append a line to a job's event log from outside the manager
     // (e.g. the UI move flow's pre-checks).
     void LogJobEvent(const std::string& jobId, const std::string& text);
-    // Live-apply the runtime-affecting settings (auto-install toggles).
-    // Split/concurrency/download-dir stay startup-only (engine session).
+    // Live-apply the runtime-affecting settings (auto-install toggles
+    // and the download storage target). The new target applies to
+    // jobs created after the change; split/concurrency stay
+    // startup-only (engine session).
     void UpdateRuntimeSettings(const app::Settings& settings);
 
     EngineSnapshot Snapshot() const { return engine_.Snapshot(); }
@@ -98,6 +102,8 @@ private:
         std::string url;       // origin URL to resolve
         std::string filename;  // known filename for restore tasks (keep target)
         std::string subdir;    // shared folder for folder jobs (Phase 9)
+        std::string storageRoot;  // job's own downloads dir (restore
+                                  // tasks); empty = current target
     };
 
     void WorkerLoop();

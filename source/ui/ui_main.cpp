@@ -650,10 +650,16 @@ void Ui::Draw(const UiModel& model) {
             rows.push_back({"Delete pkg after install: " + YesNo(s->delete_pkg_after_install) +
                                 "  (X: toggle)",
                             kFieldDeletePkg});
-            rows.push_back({"Download dir: " + (s->download_dir.empty()
-                                                     ? paths::DownloadsDir()
-                                                     : s->download_dir),
-                            -1});
+            {
+                std::string storageText = paths::StorageLabel(s->storage_target);
+                bool connected = s->storage_target == "internal";
+                for (const auto& t : model.storageTargets) {
+                    if (t == s->storage_target) connected = true;
+                }
+                if (!connected) storageText += " (not connected)";
+                rows.push_back({"Download storage: " + storageText + "  (Left/Right)",
+                                kFieldStorage});
+            }
             std::string dbg = s->debug_url.empty()
                                   ? std::string("(not set)")
                                   : TruncateToWidth(renderer_, s->debug_url, 30, 1000);

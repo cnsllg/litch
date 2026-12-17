@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "app/settings.h"
 
@@ -26,6 +27,7 @@ struct WebConfigSnapshot {
     std::string telegramStatus;
     std::string pairCodeText;
     std::string testStatus;
+    std::vector<std::string> storageTargets;  // available download disks
 };
 
 class WebConfigServer {

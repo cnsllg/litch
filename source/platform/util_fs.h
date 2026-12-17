@@ -54,4 +54,12 @@ std::string SanitizeFilename(const std::string& input);
 // paths outside /data with no physical equivalent.
 bool ToStoragePath(const std::string& appPath, std::string* out);
 
+// Parse mountpoint names (f_mntonname @384, stride 472) out of a raw
+// kernel statfs list buffer (getfsstat output). Pure; host-tested.
+std::vector<std::string> ParseMountNames(const std::string& buf, int count);
+
+// All currently mounted filesystem paths (getfsstat syscall 395 on
+// PS4; empty on host). Used to enumerate attached USB disks.
+std::vector<std::string> MountedPaths();
+
 }  // namespace litch::util
