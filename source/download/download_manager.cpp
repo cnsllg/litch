@@ -17,6 +17,10 @@
 #include "resolver/resolver.h"
 #include "storage/paths.h"
 
+#ifndef LITCH_TITLE_ID
+#define LITCH_TITLE_ID "LTCH00001"
+#endif
+
 namespace litch::download {
 namespace {
 
@@ -223,7 +227,8 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             const std::string filePath =
                 !rec.moved_path.empty() ? rec.moved_path : recDir + "/" + rec.filename;
             if (rec.status == "complete" || rec.status == "installed" ||
-                rec.status == "install_failed" || rec.status == "failed_verify") {
+                rec.status == "install_failed" || rec.status == "failed_verify" ||
+                rec.status == "update_ready") {
                 // Terminal views are not re-added to the engine, so fill
                 // size from disk or the Queue row reads "complete 0B".
                 long long onDisk = util::FileSize(filePath);
@@ -267,7 +272,11 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
                     titleId = info.titleId;
                     parsedSize = info.fileSize;
                 }
-                if (!titleId.empty() && installer::AppExistsByTitleId(titleId)) {
+                // Never infer "installed" for Litch itself: AppExists is
+                // always true for the running title, so a failed
+                // self-update would be marked installed wrongly.
+                const bool ownTitle = titleId == LITCH_TITLE_ID;
+                if (!titleId.empty() && !ownTitle && installer::AppExistsByTitleId(titleId)) {
                     views_.back().statusText = "installed";
                     if (parsedSize > 0) {
                         views_.back().total = parsedSize;
@@ -842,7 +851,8 @@ std::vector<JobView> DownloadManager::Jobs() {
                 v.statusText = dbStatus;
             }
             if (db_ && db_->UpdateStatus(v.id, dbStatus)) db_->Save();
-            if (dbStatus == "complete" && settings_.auto_install) {
+            if (dbStatus == "complete" && settings_.auto_install &&
+                externalInstall_.count(v.filename) == 0) {
                 std::string instPath =
                     !s.path.empty()
                         ? s.path
@@ -963,6 +973,10 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& v : views_) {
         if (v.id != jobId) continue;
+        if (externalInstall_.count(v.filename) != 0) {
+            AddJobEventLocked(jobId, "install is handled by the updater");
+            return false;
+        }
         if (v.statusText != "complete" && v.statusText != "installed" &&
             v.statusText != "install_failed") {
             return false;
@@ -985,6 +999,23 @@ bool DownloadManager::RequestInstall(const std::string& jobId) {
 
 void DownloadManager::LogJobEvent(const std::string& jobId, const std::string& text) {
     AddJobEvent(jobId, text);
+}
+
+void DownloadManager::ExcludeFromInstall(const std::string& filename) {
+    if (filename.empty()) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    externalInstall_.insert(filename);
+}
+
+bool DownloadManager::MarkJobStatus(const std::string& jobId, const std::string& status) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& v : views_) {
+        if (v.id != jobId) continue;
+        v.statusText = status;
+        if (db_ && db_->UpdateStatus(jobId, status)) db_->Save();
+        return true;
+    }
+    return false;
 }
 
 bool DownloadManager::MoveJobFile(const std::string& jobId, const std::string& destDirIn,

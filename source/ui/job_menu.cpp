@@ -28,7 +28,7 @@ std::vector<JobMenuItem> BuildJobMenuItems(const std::string& statusText, bool h
         jobItem("Delete", JobAction::Delete);
     } else if (statusText == "waiting_install") {
         jobItem("Delete", JobAction::Delete);
-    } else if (statusText == "installing") {
+    } else if (statusText == "update_ready" || statusText == "installing") {
         // Nothing actionable: the download is done and the single
         // install worker owns the job until it finishes.
     } else if (statusText == "failed_verify") {

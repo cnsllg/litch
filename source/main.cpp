@@ -171,6 +171,7 @@ int main() {
     }
     std::string noticeText;
     uint64_t noticeUntilFrame = 0;
+    std::string updateMarked;  // update pkg already flipped to update_ready
     // Available download disks, refreshed ~1x/sec in the UI loop
     // (mount list syscall); the Settings picker cycles within it.
     std::vector<std::string> storageTargets = litch::paths::AvailableStorageTargets();
@@ -247,6 +248,15 @@ int main() {
                         updater.MarkDownloadFailed(v.statusText);
                     }
                     break;
+                }
+            }
+            if (ust.registered && !ust.pkgName.empty() && updateMarked != ust.pkgName) {
+                for (const auto& v : views) {
+                    if (v.filename == ust.pkgName) {
+                        downloads.MarkJobStatus(v.id, "update_ready");
+                        updateMarked = ust.pkgName;
+                        break;
+                    }
                 }
             }
             while (true) {
@@ -346,6 +356,10 @@ int main() {
                 case litch::ui::kFieldUpdate: {
                     litch::app::UpdateStatus u = updater.Snapshot();
                     if (u.available && !u.downloading && !u.ready && !u.registered) {
+                        // The updater owns this package: keep it out of
+                        // the normal install path (AppInstUtil on our own
+                        // running title terminates the app).
+                        downloads.ExcludeFromInstall(u.pkgName);
                         if (downloads.AddUrl(u.pkgUrl)) {
                             updater.MarkDownloading();
                             noticeText = "Update download queued";
