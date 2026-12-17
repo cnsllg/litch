@@ -325,16 +325,18 @@ FetchResult HttpFetcher::PostFile(const std::string& url, const std::string& fil
     curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, HeaderCb);
     curl_easy_setopt(c, CURLOPT_HEADERDATA, &hsink);
 
+    // Text fields first, file part last (matches the order that works
+    // against the Telegram Bot API).
     curl_mime* mime = curl_mime_init(c);
-    curl_mimepart* part = curl_mime_addpart(mime);
-    curl_mime_name(part, fileField.c_str());
-    curl_mime_filedata(part, filePath.c_str());
-    if (!fileContentType.empty()) curl_mime_type(part, fileContentType.c_str());
     for (const auto& [name, value] : fields) {
-        part = curl_mime_addpart(mime);
+        curl_mimepart* part = curl_mime_addpart(mime);
         curl_mime_name(part, name.c_str());
         curl_mime_data(part, value.c_str(), CURL_ZERO_TERMINATED);
     }
+    curl_mimepart* filePart = curl_mime_addpart(mime);
+    curl_mime_name(filePart, fileField.c_str());
+    curl_mime_filedata(filePart, filePath.c_str());
+    if (!fileContentType.empty()) curl_mime_type(filePart, fileContentType.c_str());
     curl_easy_setopt(c, CURLOPT_MIMEPOST, mime);
 
     app::GetLogger().Info("curl: multipart start file=%s size=%lld", filePath.c_str(),
