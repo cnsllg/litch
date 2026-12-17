@@ -172,7 +172,7 @@ error pages, `.rar`/`.deb` archives, truncated files) are marked
 | `download.split` | Settings | Connections per file (applies on restart). |
 | `download.auto_install` | Settings | Install verified packages automatically. |
 | `download.delete_pkg_after_install` | Settings | Delete the `.pkg` after a successful install. |
-| `download.dir` | `config.json` only | Download directory (default `/data/Litch/downloads`). |
+| `download.storage_target` | Settings (Left/Right) / web form | Which disk downloads are stored on: `internal` (default, `/data/Litch/downloads`) or an attached USB disk such as `/mnt/usb0` (`/mnt/usb0/Litch/downloads`). You pick the disk; Litch owns the folder layout. Changing it applies to new downloads only — existing jobs stay on their disk. `download.dir` in `config.json` is the resolved folder, kept in sync for compatibility; edit `storage_target` instead. |
 | `debug.debug_url` | Settings (Debug URL row) | Manual test link for the Queue Triangle menu. |
 
 ## Files on the console

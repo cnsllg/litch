@@ -8,7 +8,7 @@ console; "host" means covered by `make -C tests/host run`.
 
 | Area | Status | Evidence |
 |---|---|---|
-| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 254 checks total |
+| MediaFire extraction fixtures (normal/scrambled/password/folder) | Pass (host) | `tests/host/fixtures/mediafire_*.html`, 288 checks total |
 | `job_db` save/load, corruption fallback, remove | Pass (host) | tests for round-trip, `.corrupt` backup, `Remove` |
 | `settings` parsing, masking, token/config validation | Pass (host) | Phase 8 validation tests |
 | File-name sanitization (`../`, illegal chars) | Pass (host) | `util::SanitizeFilename` tests since Phase 2 |
@@ -32,7 +32,8 @@ console; "host" means covered by `make -C tests/host run`.
 | HTML file disguised as `.pkg` | Pass (live) | `.rar` and `.deb` downloads completed the transfer, then failed the PKG magic gate as `failed_verify` and never reached the installer. |
 | Disk almost full | Code-verified | Free-space precheck per job/folder + live free-space read (265 GiB shown correctly). Full-disk live run not performed. |
 | Pkg already installed | Pass (live) | BGFT/AppInstallPkg attempts on an installed title return the already-installed response path; no corruption observed. Overwrite preparation is called when the title exists. |
-| No-copy install (BGFT from original path, no `/data/pkg` copy) | Pass (live, scoped) | Host checks (254 total, 0 failures) + validated test pkg; live on console Dec 17, 2026 with the Apollo debug pkg (22,806,528 B, overwrite): `AppInstallPkg` refused `0x80020012`, BGFT Register/Start rc=0 on `/user/data/Litch/downloads/...` (task 448, completed=1), zero copy lines in `app.log`, no new file in `/data/pkg/`, source deleted per `delete_pkg_after_install`. Not yet live-tested: multi-GB package, folder-subdir job, forced install failure (code path: file remains in downloads, no copy created). |
+| No-copy install (BGFT from original path, no `/data/pkg` copy) | Pass (live, scoped) | Host checks (288 total, 0 failures) + validated test pkgs; live on console Dec 17, 2026 with the Apollo debug pkg (22,806,528 B): internal run (overwrite) — BGFT Register/Start rc=0 on `/user/data/Litch/downloads/...` (task 448, completed=1); USB run (fresh install) — aria2 downloaded to `/mnt/usb0/Litch/downloads/` on exFAT, BGFT Register/Start rc=0 on the direct `/mnt/usb0/...` path (task 452, completed=1). Zero copy lines in both sessions, no new file in `/data/pkg/`, sources deleted per `delete_pkg_after_install`. Not yet live-tested: multi-GB package, folder-subdir job, forced install failure (code path: file remains in downloads, no copy created). |
+| Download storage target picker (internal / USB disk) | Host + build pass; console pending | `storage_target` validation/resolution/labels, legacy `download.dir` migration, per-job `storage_root` persistence, mount-name parser — host checks (288 total). Console still must verify: Settings picker cycles mounted disks, switching target applies to new jobs only, restore after restart finds jobs on their original disk, unplugged-target fallback to internal. |
 | Upgrade to a new fpkg version | Pass (live, repeatedly) | Every phase deployed over the previous install via FTP + Package Installer; `config.json` (incl. pairing) and `jobs.json` survived all upgrades. |
 
 ## 15.3 Performance & stability

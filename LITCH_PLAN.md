@@ -263,7 +263,7 @@ An example schema is available in `config/config.example.json` (no real values).
 | `hosts.pixeldrain.api_key` | no | Legacy field kept for schema compatibility; the Pixeldrain handler was removed, so it is unused |
 | `download.max_concurrent` | default 3 | Concurrent active jobs |
 | `download.split` | default 8 | Connections per file (MediaFire uses the user split) |
-| `download.dir` | `/data/Litch/downloads` | Download results folder |
+| `download.storage_target` | `internal` | Download disk choice: `internal` (`/data/Litch/downloads`) or `/mnt/usbN` (`/mnt/usbN/Litch/downloads`). Disk picker only — no free-form path. `download.dir` is written alongside as the resolved folder (legacy configs migrate from it). |
 | `download.auto_install` | yes | Install automatically after verification passes |
 | `download.delete_pkg_after_install` | no | Delete the pkg file after successful install |
 | `debug.debug_url` | default Apollo test package | Manual test link used by the Queue Triangle menu |
@@ -620,6 +620,12 @@ extra payload ships under `/app0/assets/`. `main.cpp` copies the CA bundle to
 
 There is **no `session.txt`**: aria2 `save-session`/`input-file` are not used
 (rejected in Spike S1); `jobs.json` is the authoritative resume state.
+
+With a USB download target selected, payload files live under
+`/mnt/usbN/Litch/downloads/` instead; each job persists its own
+`storage_root` in `jobs.json` so restore/install always use the job's
+disk. App state (config, jobs, logs, CA bundle) always stays in
+`/data/Litch/`.
 
 Write rules:
 

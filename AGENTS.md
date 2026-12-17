@@ -369,7 +369,9 @@ not aria2, is the source of truth for jobs.
   `/user/data/` (FPKGi installs from `/user/data/FPKGi/Downloads/`),
   so **no `/data/pkg/` copy is made** — the former stream copy
   doubled disk use on every install and gated BGFT behind a
-  successful copy. Start + poll progress (64-bit native progress
+  successful copy. Paths outside `/data` (USB downloads on
+  `/mnt/usbN`) are passed to BGFT as-is and also verified working
+  live (Dec 17, 2026). Start + poll progress (64-bit native progress
   ABI, `static_assert` size 64) until complete or 15 min. Unregister
   the task unless it timed out. This succeeded live on console
   (Dec 2026, then from a `/data/pkg/` copy; direct-from-downloads

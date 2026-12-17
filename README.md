@@ -9,6 +9,7 @@ Built for firmware 11.00 with GoldHEN.
 - Downloads `.pkg` files with aria2 using multiple connections and resume support.
 - Accepts direct `.pkg` links, MediaFire files (including password-protected ones), and MediaFire folders.
 - Installs verified packages automatically through BGFT directly on the downloaded file (no extra copy). If that fails, the file remains in the download folder; move it to `/data/pkg/` from the Triangle menu for GoldHEN Package Installer.
+- Stores downloads on internal storage or an attached USB disk (your choice in Settings); packages install in place from either disk.
 - Shows a QR code in Settings so you can set it up from your phone.
 - Includes Queue, Settings, and Log tabs on the PS4.
 - Uses your own Telegram bot token. No credentials are built into the app.

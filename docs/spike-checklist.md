@@ -119,7 +119,16 @@ Litch `job_db` + re-`addUri` (`continue=true`, `.aria2` control file)
       file created in `/data/pkg/`, source deleted per
       `delete_pkg_after_install`. Large/multi-GB, folder-subdir and
       forced-failure paths remain untested live — see
-      `docs/qa-matrix.md`.)*
+      `docs/qa-matrix.md`.)
+      *USB direct path also verified live Dec 17, 2026: with
+      `download.dir` on the exFAT drive, aria2 downloaded to
+      `/mnt/usb0/Litch/downloads/` (engine dir log proves it),
+      `AppInstallPkg` refused `0x80020012`, then BGFT
+      `RegisterTaskByStorageEx` rc=0 with the `/mnt/usb0/...` path
+      passed through directly (task 452, completed=1), zero copy
+      lines. So BGFT accepts local paths outside `/user/data/` too —
+      the download-storage target feature keeps zero-copy install on
+      every disk.*
 
 ## S3 — MediaFire resolver from the PS4
 - [x] GET a MediaFire page via the app's libcurl (modern browser UA, IPv4):

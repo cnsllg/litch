@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Download storage target: pick the disk downloads are stored on (internal
+  storage or an attached USB disk) in Settings or the web form. The user
+  chooses the disk only; Litch fixes the directory layout
+  (`/data/Litch/downloads` or `/mnt/usbN/Litch/downloads`) and each job
+  remembers its own disk, so switching targets never misdirects existing
+  jobs. Automatic install works in place from either disk (verified live
+  from USB exFAT on Dec 17, 2026).
+
 ### Changed
 - Automatic install no longer copies the package to `/data/pkg/`: after the
   refused `AppInstallPkg` attempt, the BGFT storage task registers directly
