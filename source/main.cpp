@@ -16,12 +16,14 @@
 #include "app/logger.h"
 #include "app/settings.h"
 #include "app/updater.h"
+#include "app/updater_parse.h"
 #include "download/download_manager.h"
 #include "download/speed_test.h"
 #include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
 #include "platform/sandbox.h"
+#include "platform/system_info.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
 #include "app/web_config_server.h"
@@ -66,6 +68,9 @@ int main() {
     log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d storage=%s",
              settings.allowed_chat_id, settings.max_concurrent, settings.split,
              settings.auto_install ? 1 : 0, litch::paths::StorageLabel(settings.storage_target).c_str());
+    const litch::platform::FirmwareInfo firmware = litch::platform::GetFirmwareInfo();
+    log.Info("system: litch=%s firmware='%s' swver %s", litch::app::AppVersion(),
+             firmware.version.c_str(), firmware.raw.c_str());
 
     litch::app::JobDb jobDb;
     if (!jobDb.Load(litch::paths::JobsPath())) {
@@ -289,8 +294,49 @@ int main() {
             // caption: Telegram text messages would truncate the log.
             const std::string reportPath = litch::paths::LogsDir() + "/error-report-" +
                                            std::to_string(frame) + ".log";
+            std::vector<std::string> context;
+            context.push_back(std::string("Litch: ") + litch::app::AppVersion() +
+                              " (content " + "IV0000-LTCH00001_00-LITCH00000000000" + ")");
+            context.push_back("Firmware: " +
+                              (firmware.version.empty() ? std::string("(unknown)")
+                                                        : firmware.version) +
+                              " swver " + firmware.raw);
+            context.push_back("Storage: " +
+                              litch::paths::StorageLabel(settings.storage_target) + " dir=" +
+                              settings.download_dir + " free=" +
+                              std::to_string(cachedFreeBytes) + " bytes");
+            context.push_back("Job: id=" + v.id + " attempts=" +
+                              std::to_string(jobDb.AttemptsOf(v.id)) + " gid=" +
+                              std::to_string(v.gid) + " subdir=" + v.subdir);
+            context.push_back("Origin: " + litch::util::RedactUrlPassword(v.originUrl));
+            context.push_back("Path: " + (v.path.empty() ? std::string("(unknown)") : v.path));
+            std::vector<std::string> lines;
+            auto tailLines = [](const std::string& text, size_t maxLines) {
+                std::vector<std::string> all;
+                size_t start = 0;
+                while (start <= text.size()) {
+                    size_t nl = text.find('\n', start);
+                    all.push_back(text.substr(start, nl == std::string::npos
+                                                         ? std::string::npos
+                                                         : nl - start));
+                    if (nl == std::string::npos) break;
+                    start = nl + 1;
+                }
+                if (all.size() > maxLines) all.erase(all.begin(), all.end() - maxLines);
+                return all;
+            };
+            std::string aria2Log;
+            if (litch::util::ReadFile(litch::paths::Aria2LogPath(), &aria2Log)) {
+                const auto aria2Tail = tailLines(aria2Log, 40);
+                if (!aria2Tail.empty()) {
+                    lines.push_back("----- aria2.log (last 40) -----");
+                    for (const auto& l : aria2Tail) lines.push_back(l);
+                }
+            }
+            lines.push_back("----- app.log (last 200) -----");
+            for (const auto& l : log.LastLines(200)) lines.push_back(l);
             const std::string content = litch::telegram::BuildErrorReportMessage(
-                v.filename, v.statusText, v.errorText, log.LastLines(200), 200000);
+                v.filename, v.statusText, v.errorText, context, lines, 200000);
             const std::string caption = litch::telegram::BuildErrorReportCaption(
                 v.filename, v.statusText, v.errorText);
             if (litch::util::WriteFileAtomic(reportPath, content)) {

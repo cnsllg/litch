@@ -455,6 +455,7 @@ int SelectJobIndex(const std::string& arg, const std::vector<TelegramJobInfo>& j
 
 std::string BuildErrorReportMessage(const std::string& filename, const std::string& statusText,
                                     const std::string& errorText,
+                                    const std::vector<std::string>& contextLines,
                                     const std::vector<std::string>& logLines,
                                     size_t maxChars) {
     const char* kMaintainer = "@d_fordlalatina";
@@ -462,7 +463,9 @@ std::string BuildErrorReportMessage(const std::string& filename, const std::stri
     head += "File: " + (filename.empty() ? std::string("(unknown)") : filename) + "\n";
     head += "Status: " + statusText;
     if (!errorText.empty()) head += " - " + errorText;
-    head += "\n\n";
+    head += "\n";
+    for (const auto& line : contextLines) head += line + "\n";
+    head += "\n";
     std::string foot = "\n\nSend this log to " + std::string(kMaintainer) +
                        " on Telegram so the bug can be identified and fixed.";
     if (maxChars <= head.size() + foot.size() + 16) maxChars = head.size() + foot.size() + 16;

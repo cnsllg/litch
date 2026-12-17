@@ -73,6 +73,7 @@ std::string FormatHelpText();
 // limit), and instructions to forward it to the maintainer handle.
 std::string BuildErrorReportMessage(const std::string& filename, const std::string& statusText,
                                     const std::string& errorText,
+                                    const std::vector<std::string>& contextLines,
                                     const std::vector<std::string>& logLines,
                                     size_t maxChars);
 

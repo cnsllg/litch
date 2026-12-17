@@ -382,15 +382,18 @@ int main() {
         using namespace litch::telegram;
         std::vector<std::string> logs;
         for (int i = 0; i < 200; ++i) logs.push_back("line " + std::to_string(i));
-        std::string report = BuildErrorReportMessage("game.pkg", "install_failed",
-                                                     "BGFT register 0x80990088", logs, 600);
+        std::string report =
+            BuildErrorReportMessage("game.pkg", "install_failed", "BGFT register 0x80990088",
+                                    {"Litch: 1.0.1", "Firmware: 11.00"}, logs, 600);
         CHECK(report.size() <= 600);
         CHECK(report.find("game.pkg") != std::string::npos);
         CHECK(report.find("install_failed") != std::string::npos);
         CHECK(report.find("@d_fordlalatina") != std::string::npos);
+        CHECK(report.find("Firmware: 11.00") != std::string::npos);
         CHECK(report.find("line 199") != std::string::npos);   // newest kept
         CHECK(report.find("line 0\n") == std::string::npos);   // oldest dropped
-        std::string small = BuildErrorReportMessage("a.pkg", "error", "", {"only line"}, 4096);
+        std::string small =
+            BuildErrorReportMessage("a.pkg", "error", "", {}, {"only line"}, 4096);
         CHECK(small.find("only line") != std::string::npos);
         CHECK(small.find("Status: error") != std::string::npos);
 

@@ -10,8 +10,10 @@
 #include <utility>
 
 #include "app/logger.h"
+#include "app/updater_parse.h"
 #include "download/download_manager.h"
 #include "download/http_fetcher.h"
+#include "platform/system_info.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
 #include "telegram/commands.h"
@@ -619,8 +621,16 @@ void TelegramPoller::TickProgress() {
                 // failure never creates a job, so the UI-side report
                 // loop cannot see it.
                 const std::string host = HostLabel(it->url);
+                const platform::FirmwareInfo fw = platform::GetFirmwareInfo();
+                std::vector<std::string> context;
+                context.push_back(std::string("Litch: ") + app::AppVersion());
+                context.push_back("Firmware: " +
+                                  (fw.version.empty() ? std::string("(unknown)") : fw.version) +
+                                  " swver " + fw.raw);
+                context.push_back("Origin: " + host);
                 const std::string content = BuildErrorReportMessage(
-                    host, "resolve_failed", lastError, app::GetLogger().LastLines(200), 200000);
+                    host, "resolve_failed", lastError, context, app::GetLogger().LastLines(200),
+                    200000);
                 const std::string reportPath =
                     paths::LogsDir() + "/error-report-resolve-" + std::to_string(now) + ".log";
                 if (util::WriteFileAtomic(reportPath, content)) {
