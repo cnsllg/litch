@@ -49,6 +49,10 @@ public:
     // "" or "<code> (expires in m:ss)" for the Settings screen.
     std::string PairCodeText() const;
 
+    // Queue a message for the paired chat (delivered by the poll loop;
+    // dropped when no chat is paired). Safe from any thread.
+    void Notify(const std::string& text);
+
 private:
     enum class State { kNotConfigured, kConnecting, kReady, kInvalidToken };
 
@@ -115,6 +119,7 @@ private:
     long long startedEpoch_ = 0;  // poller start, for the card Uptime line
     std::map<std::string, TrackedJob> tracked_;
     std::deque<PendingCard> pendingCards_;
+    std::deque<std::string> notifications_;  // guarded by stateMutex_
 };
 
 }  // namespace litch::telegram

@@ -673,6 +673,9 @@ void Ui::Draw(const UiModel& model) {
                 rows.push_back({"Download storage: " + storageText + "  (Left/Right)",
                                 kFieldStorage});
             }
+            rows.push_back({"Update: " + TruncateToWidth(renderer_, model.update.message, 26, 1100) +
+                                "  (X: run)",
+                            kFieldUpdate});
             std::string dbg = s->debug_url.empty()
                                   ? std::string("(not set)")
                                   : TruncateToWidth(renderer_, s->debug_url, 30, 1000);

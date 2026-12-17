@@ -300,6 +300,9 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
     html += "<label><input type=\"checkbox\" name=\"delete_pkg_after_install\"" +
             std::string(s.delete_pkg_after_install ? " checked" : "") +
             "> Delete the .pkg file after successful install</label>";
+    html += "<label><input type=\"checkbox\" name=\"update_check_on_start\"" +
+            std::string(s.update_check_on_start ? " checked" : "") +
+            "> Check for Litch updates on start</label>";
     {
         // Disk picker only: disks currently mounted (plus the current
         // choice when its disk is not connected right now).
@@ -500,6 +503,7 @@ void WebConfigServer::HandleConnection(int fd) {
         if (error.empty()) {
             next.auto_install = hasField("auto_install");
             next.delete_pkg_after_install = hasField("delete_pkg_after_install");
+            next.update_check_on_start = hasField("update_check_on_start");
             if (hasField("storage_target")) {
                 const std::string t = Trim(field("storage_target"));
                 if (!paths::IsValidStorageTarget(t)) {

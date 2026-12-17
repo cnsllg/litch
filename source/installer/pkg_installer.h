@@ -25,6 +25,23 @@ struct InstallOutcome {
 // then install. Every step's return code is logged.
 InstallOutcome InstallPkgFile(const std::string& path);
 
+struct BgftRegisterOutcome {
+    int32_t initRc = 0;
+    int32_t registerRc = 0;
+    int32_t startRc = 0;
+    int32_t taskId = -1;
+    bool started = false;           // register + start accepted
+    bool alreadyInstalled = false;  // register says already installed/installing
+    bool alreadyDownloading = false;  // register says a task exists
+};
+
+// BGFT register + start only, without progress polling: for the
+// updater, where the task may stay queued until the app closes and
+// AppExists is already true for our own title (so it cannot signal
+// completion). Serialized with the install worker's BGFT use.
+BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
+                                    const std::string& contentName);
+
 struct BgftOutcome {
     int32_t initRc = 0;
     int32_t registerRc = 0;

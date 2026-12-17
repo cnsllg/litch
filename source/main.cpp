@@ -13,6 +13,7 @@
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "app/settings.h"
+#include "app/updater.h"
 #include "download/download_manager.h"
 #include "download/speed_test.h"
 #include "platform/ime.h"
@@ -178,6 +179,14 @@ int main() {
     // own worker threads; never touches the download queue or disk.
     litch::download::SpeedTester speedTest(caCertPath);
 
+    // Auto updater: checks GitHub for a newer release (on by default),
+    // downloads the update through the normal queue, then hands the
+    // verified package to BGFT so the system installs it when Litch
+    // closes. Blocking work stays on the updater's own worker thread.
+    litch::app::Updater updater(caCertPath);
+    updater.Start();
+    if (settings.update_check_on_start) updater.RequestCheck();
+
     litch::download::EngineSnapshot snap;
     long long cachedFreeBytes = -1;  // refreshed ~1x/sec in the UI loop
     for (int i = 0; i < 100; ++i) {  // wait for engine ready, max ~5s
@@ -214,6 +223,38 @@ int main() {
         }
 
         std::vector<litch::download::JobView> views = downloads.Jobs();
+
+        // Update lifecycle: the update package is a normal queue job;
+        // when it finishes (and passes PKG verification), hand it to the
+        // updater worker for BGFT registration. Failed/cancelled update
+        // downloads reset the updater state.
+        {
+            litch::app::UpdateStatus ust = updater.Snapshot();
+            if (!ust.pkgName.empty() && (ust.downloading || ust.ready)) {
+                for (const auto& v : views) {
+                    if (v.filename != ust.pkgName) continue;
+                    if (v.statusText == "complete" && ust.downloading) {
+                        std::string path =
+                            !v.path.empty()
+                                ? v.path
+                                : (v.storageRoot.empty() ? litch::paths::DownloadsDir()
+                                                        : v.storageRoot) +
+                                      (v.subdir.empty() ? "" : "/" + v.subdir) + "/" + v.filename;
+                        updater.RequestRegister(path);
+                    } else if ((v.statusText == "error" || v.statusText == "failed_verify" ||
+                                v.statusText == "cancelled") &&
+                               ust.downloading) {
+                        updater.MarkDownloadFailed(v.statusText);
+                    }
+                    break;
+                }
+            }
+            while (true) {
+                std::string msg = updater.TakeTelegramMessage();
+                if (msg.empty()) break;
+                if (telegram.Running()) telegram.Notify(msg);
+            }
+        }
 
         auto saveSettingsNotice = [&](const char* what) {
             if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
@@ -302,6 +343,22 @@ int main() {
                     saveSettingsNotice("Delete pkg after install");
                     downloads.UpdateRuntimeSettings(settings);
                     break;
+                case litch::ui::kFieldUpdate: {
+                    litch::app::UpdateStatus u = updater.Snapshot();
+                    if (u.available && !u.downloading && !u.ready && !u.registered) {
+                        if (downloads.AddUrl(u.pkgUrl)) {
+                            updater.MarkDownloading();
+                            noticeText = "Update download queued";
+                        } else {
+                            noticeText = "Could not queue the update download";
+                        }
+                    } else if (!u.checking) {
+                        updater.RequestCheck();
+                        noticeText = "Checking for updates...";
+                    }
+                    noticeUntilFrame = frame + 600;
+                    break;
+                }
                 case litch::ui::kFieldDebugUrl: {
                     char buf[1024];
                     strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
@@ -464,6 +521,7 @@ int main() {
         model.webUrlText = webConfig.UrlText();
         model.storageTargets = storageTargets;
         model.speed = speedTest.Snapshot();
+        model.update = updater.Snapshot();
         model.qrRows = qrRows;
         if (telegram.AllowedChatId() != 0 && telegram.AllowedChatId() != settings.allowed_chat_id) {
             // Pairing happened on the poller thread: keep the UI-side
@@ -481,6 +539,7 @@ int main() {
     webConfig.Stop();
     telegram.Stop();
     speedTest.Stop();
+    updater.Stop();
     downloads.Stop();
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");

@@ -21,6 +21,7 @@ struct Settings {
                                // config.json "dir" for older builds)
     bool auto_install = true;
     bool delete_pkg_after_install = false;
+    bool update_check_on_start = true;  // ask GitHub for a newer release at startup
     std::string debug_url;  // Phase 3 test URL (config "debug.debug_url", not part of the main schema)
 };
 

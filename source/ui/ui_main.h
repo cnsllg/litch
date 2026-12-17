@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/settings.h"
+#include "app/updater.h"
 #include "download/speed_test.h"
 #include "ui/job_menu.h"
 
@@ -50,6 +51,7 @@ struct UiModel {
     std::vector<std::string> storageTargets;  // available download disks
                                               // ("internal", "/mnt/usbN"...)
     litch::download::SpeedSnapshot speed;     // speed test state (Speed tab)
+    litch::app::UpdateStatus update;           // auto updater state (Settings tab)
     std::vector<std::string> qrRows; // QR modules as '#'/' ' rows (empty = no QR)
     uint64_t frame = 0;
 };
@@ -83,6 +85,7 @@ enum SettingsField {
     kFieldAutoInstall,
     kFieldDeletePkg,
     kFieldStorage,
+    kFieldUpdate,
     kFieldDebugUrl,
     kFieldCount,
 };

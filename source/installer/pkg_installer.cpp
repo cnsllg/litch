@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <mutex>
 #include <thread>
 
 #include "app/logger.h"
@@ -119,12 +120,18 @@ bool AppExistsByTitleId(const std::string& titleId) {
 #endif
 }
 
-BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
-                                  const std::string& contentName,
-                                  const std::string& titleId) {
-    BgftOutcome out;
+namespace {
+// Serializes BGFT register/start between the install worker and the
+// updater thread (the service handles one package at a time).
+std::mutex g_bgftMutex;
+}  // namespace
+
+BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
+                                    const std::string& contentName) {
+    BgftRegisterOutcome out;
 #if defined(__PS4__)
     auto& log = app::GetLogger();
+    std::lock_guard<std::mutex> lock(g_bgftMutex);
 
     uint32_t loadRc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_BGFT);
     log.Info("bgft: LoadModuleInternal(BGFT) rc=0x%08x", (unsigned int)loadRc);
@@ -164,15 +171,15 @@ BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
 
     OrbisBgftTaskId taskId = -1;
     out.registerRc = sceBgftServiceIntDownloadRegisterTaskByStorageEx(&ex, &taskId);
+    out.taskId = (int32_t)taskId;
     log.Info("bgft: RegisterTaskByStorageEx rc=%s task=%d path=%s", Hex32(out.registerRc).c_str(),
              (int)taskId, storagePath.c_str());
     if (out.registerRc == (int32_t)0x80990088 || out.registerRc == (int32_t)0x80990015) {
-        out.completed = AppExistsByTitleId(titleId);
-        log.Info("bgft: register says already installed/installing; exists=%d completed=%d",
-                 out.completed ? 1 : 0, out.completed ? 1 : 0);
+        out.alreadyInstalled = true;
         return out;
     }
     if (out.registerRc == (int32_t)0x80990086) {
+        out.alreadyDownloading = true;
         log.Warn("bgft: a task for this package already exists (check Notifications > Downloads)");
         return out;
     }
@@ -192,6 +199,7 @@ BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
         dbg.packageSubType = ex.params.packageSubType;
         dbg.packageSize = ex.params.packageSize;
         int32_t dbgRc = sceBgftServiceIntDebugDownloadRegisterPkg(&dbg, &taskId);
+        out.taskId = (int32_t)taskId;
         log.Info("bgft: DebugRegisterPkg rc=%s task=%d", Hex32(dbgRc).c_str(), (int)taskId);
         if (dbgRc < 0) {
             out.registerRc = dbgRc;
@@ -206,6 +214,33 @@ BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
         sceBgftServiceIntDownloadUnregisterTask(taskId);
         return out;
     }
+    out.started = true;
+#else
+    (void)storagePath;
+    (void)contentName;
+    app::GetLogger().Warn("bgft: unavailable on this platform");
+#endif
+    return out;
+}
+
+BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
+                                  const std::string& contentName,
+                                  const std::string& titleId) {
+    BgftOutcome out;
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    BgftRegisterOutcome reg = BgftRegisterPkg(storagePath, contentName);
+    out.initRc = reg.initRc;
+    out.registerRc = reg.registerRc;
+    out.startRc = reg.startRc;
+    if (reg.alreadyInstalled) {
+        out.completed = AppExistsByTitleId(titleId);
+        log.Info("bgft: register says already installed/installing; exists=%d completed=%d",
+                 out.completed ? 1 : 0, out.completed ? 1 : 0);
+        return out;
+    }
+    if (!reg.started) return out;
+    const OrbisBgftTaskId taskId = (OrbisBgftTaskId)reg.taskId;
 
     // Native progress ABI is 64-bit lengths (the SDK header's 32-bit
     // fields are known-wrong; layout verified against the service ABI).

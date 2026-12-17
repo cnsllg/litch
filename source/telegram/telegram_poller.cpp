@@ -124,6 +124,11 @@ void TelegramPoller::Stop() {
     running_.store(false);
 }
 
+void TelegramPoller::Notify(const std::string& text) {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    notifications_.push_back(text);
+}
+
 void TelegramPoller::RequestTest(const std::string& token) {
     if (testBusy_.load()) return;
     if (token.empty()) {
@@ -269,6 +274,19 @@ void TelegramPoller::Loop() {
     auto& log = app::GetLogger();
     int backoffSec = 2;
     while (!stop_.load()) {
+        // Deliver queued app notifications (updater events) to the
+        // paired chat; nothing to send while unpaired.
+        {
+            std::deque<std::string> pending;
+            {
+                std::lock_guard<std::mutex> lock(stateMutex_);
+                pending.swap(notifications_);
+            }
+            const long long chat = allowedChatId_.load();
+            if (chat != 0) {
+                for (const auto& text : pending) Reply(chat, text);
+            }
+        }
         bool ready = false;
         {
             std::lock_guard<std::mutex> lock(stateMutex_);
