@@ -250,7 +250,7 @@ int main() {
                     break;
                 }
             }
-            if (ust.registered && !ust.pkgName.empty() && updateMarked != ust.pkgName) {
+            if (ust.handedOff && !ust.pkgName.empty() && updateMarked != ust.pkgName) {
                 for (const auto& v : views) {
                     if (v.filename == ust.pkgName) {
                         downloads.MarkJobStatus(v.id, "update_ready");
@@ -355,7 +355,27 @@ int main() {
                     break;
                 case litch::ui::kFieldUpdate: {
                     litch::app::UpdateStatus u = updater.Snapshot();
-                    if (u.available && !u.downloading && !u.ready && !u.registered) {
+                    // A finished update package already on disk (e.g.
+                    // restored update_ready job) is re-registered
+                    // instead of downloaded again.
+                    std::string existingUpdatePath;
+                    for (const auto& v : views) {
+                        if (v.filename != u.pkgName) continue;
+                        if (v.statusText == "complete" || v.statusText == "update_ready") {
+                            existingUpdatePath =
+                                !v.path.empty()
+                                    ? v.path
+                                    : (v.storageRoot.empty() ? litch::paths::DownloadsDir()
+                                                            : v.storageRoot) +
+                                          (v.subdir.empty() ? "" : "/" + v.subdir) + "/" +
+                                          v.filename;
+                        }
+                        break;
+                    }
+                    if (!existingUpdatePath.empty() && !u.handedOff) {
+                        updater.RequestRegister(existingUpdatePath);
+                        noticeText = "Retrying update registration...";
+                    } else if (u.available && !u.downloading && !u.ready && !u.handedOff) {
                         // The updater owns this package: keep it out of
                         // the normal install path (AppInstUtil on our own
                         // running title terminates the app).
@@ -366,7 +386,10 @@ int main() {
                         } else {
                             noticeText = "Could not queue the update download";
                         }
-                    } else if (!u.checking) {
+                    } else if (u.ready && !u.handedOff) {
+                        updater.RetryRegister();
+                        noticeText = "Retrying update registration...";
+                    } else if (!u.checking && !u.handedOff) {
                         updater.RequestCheck();
                         noticeText = "Checking for updates...";
                     }
@@ -471,6 +494,7 @@ int main() {
                 }
                 case JobAction::Delete:
                     downloads.CancelJob(jobId);
+                    updater.ResetIfPkg(filename);
                     log.Info("job cancelled: %s", jobId.c_str());
                     break;
                 case JobAction::Retry:

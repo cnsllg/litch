@@ -22,6 +22,8 @@ struct UpdateStatus {
     bool downloading = false;   // update pkg queued/downloading
     bool ready = false;         // downloaded + handed to the worker
     bool registered = false;    // BGFT accepted the update task
+    bool handedOff = false;     // terminal: registered, or manual-install
+                                // instructions issued (job -> update_ready)
     std::string message;        // one-line status for UI/Telegram
     std::string pkgName;        // release asset file name
     std::string pkgUrl;         // release asset URL
@@ -39,6 +41,10 @@ public:
 
     void RequestCheck();
     void RequestRegister(const std::string& pkgPath);  // after a verified download
+    void RetryRegister();  // re-attempt BGFT for the last package
+    // Clear the handoff state when the update job is deleted, so a later
+    // check can download it again.
+    void ResetIfPkg(const std::string& filename);
     void MarkDownloading();
     void MarkDownloadFailed(const std::string& reason);
     UpdateStatus Snapshot() const;
@@ -66,6 +72,7 @@ private:
     std::condition_variable cv_;
     std::deque<Task> tasks_;
     UpdateStatus status_;
+    std::string pendingPkgPath_;  // last package handed to RequestRegister
     std::string latestVersionNotified_;  // avoid repeating "available" notices
     std::deque<std::string> telegramOut_;
 };

@@ -45,12 +45,36 @@ void Updater::RequestCheck() {
 void Updater::RequestRegister(const std::string& pkgPath) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (status_.ready || status_.registered) return;  // one handoff per download
+        if (status_.handedOff) return;  // one handoff per download
+        pendingPkgPath_ = pkgPath;
         status_.ready = true;
         status_.message = "Update downloaded, registering...";
         tasks_.push_back({TaskKind::Register, pkgPath});
     }
     cv_.notify_one();
+}
+
+void Updater::RetryRegister() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (status_.handedOff || pendingPkgPath_.empty()) return;
+        status_.message = "Retrying update registration...";
+        tasks_.push_back({TaskKind::Register, pendingPkgPath_});
+    }
+    cv_.notify_one();
+}
+
+void Updater::ResetIfPkg(const std::string& filename) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (filename.empty() || filename != status_.pkgName) return;
+    status_.downloading = false;
+    status_.ready = false;
+    status_.registered = false;
+    status_.handedOff = false;
+    pendingPkgPath_.clear();
+    status_.message = status_.available
+                          ? "v" + status_.latestVersion + " available (X: download)"
+                          : std::string("Up to date (v") + AppVersion() + ")";
 }
 
 void Updater::MarkDownloading() {
@@ -193,21 +217,28 @@ void Updater::DoRegister(const std::string& path) {
     installer::BgftRegisterOutcome reg = installer::BgftRegisterPkg(storagePath, baseName);
     if (reg.started) {
         next.registered = true;
+        next.handedOff = true;
         next.message = "Update ready - close Litch to install";
         PushTelegram("Litch update downloaded. Close Litch and the system will finish installing "
                      "it.");
     } else if (reg.alreadyInstalled) {
-        next.registered = true;
-        next.message = "Update already registered by the system";
+        // 0x80990088/0x80990015: BGFT sees this content as already
+        // installed and refuses to register while the title runs
+        // (Itemzflow solves it by uninstalling first, which is not
+        // acceptable for the running app).
+        next.handedOff = true;
+        next.message = "Update downloaded - close Litch, then install it from Package Installer";
+        PushTelegram("Litch update downloaded, but it cannot be installed while Litch runs. "
+                     "Close Litch, then install it from GoldHEN Package Installer.");
     } else if (reg.alreadyDownloading) {
-        next.message =
-            "A BGFT task already exists - check Notifications > Downloads";
+        next.handedOff = true;
+        next.message = "A BGFT task already exists - check Notifications > Downloads";
     } else {
         char buf[128];
         snprintf(buf, sizeof(buf), " (init 0x%x register 0x%x start 0x%x)", (unsigned)reg.initRc,
                  (unsigned)reg.registerRc, (unsigned)reg.startRc);
         next.message = "Update install could not be registered" + std::string(buf);
-        next.ready = false;
+        next.ready = true;  // keep the file handoff so X can retry
     }
     log.Info("update: register done started=%d registered=%d registerRc=0x%x startRc=0x%x task=%d",
              reg.started ? 1 : 0, next.registered ? 1 : 0, (unsigned)reg.registerRc,
