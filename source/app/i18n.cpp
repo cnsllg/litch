@@ -269,9 +269,11 @@ const Entry kIndonesian[] = {
      "token here.",
      "Bot baru: di Telegram buka @BotFather, kirim /newbot, ikuti langkahnya, lalu tempel "
      "tokennya di sini."},
+    // Key keeps the HTML entities exactly as the web page passes them.
     {"Pairing: send any message to your bot, read the 6-digit code on the TV, then reply "
-     "/pair <code>.",
-     "Pairing: kirim pesan apa saja ke bot, baca kode 6 digit di TV, lalu balas /pair <kode>."},
+     "/pair &lt;code&gt;.",
+     "Pairing: kirim pesan apa saja ke bot, baca kode 6 digit di TV, lalu balas /pair "
+     "&lt;kode&gt;."},
     {"Litch web configuration", "Konfigurasi web Litch"},
     {"Open the web address shown on the PS4 Settings screen (QR code) to configure Litch "
      "from this phone.",
