@@ -80,14 +80,16 @@ struct UiActions {
 
 // Selectable Settings fields in display order (display-only rows such
 // as Chat ID / pairing code are not fields).
+// Must match the display order in Ui::Draw exactly: Up/Down navigation
+// walks this enum by ±1, so a mismatch makes the selection skip rows.
 enum SettingsField {
     kFieldToken = 0,
     kFieldTest,
     kFieldConcurrent,
     kFieldSplit,
+    kFieldStorage,
     kFieldAutoInstall,
     kFieldDeletePkg,
-    kFieldStorage,
     kFieldDebugUrl,
     kFieldCount,
 };
