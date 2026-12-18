@@ -821,82 +821,94 @@ void Ui::Draw(const UiModel& model) {
         }
     } else if (tab_ == 2) {
         // Speed test: discard-mode throughput probe (nothing written
-        // to disk). Profiles isolate TLS cost and the per-connection
-        // ceiling; results stay for the session and are logged.
+        // to disk). Same row system as Settings: label left, result at
+        // a fixed tab stop, one hint line for the selected row.
         renderer_.DrawText(40, 130, 36, kText, "Speed test");
-        renderer_.DrawText(40, 182, 24, kDim,
-                           "Downloads as fast as it can from a large file on Debian's mirrors.");
-        renderer_.DrawText(40, 214, 24, kDim,
-                           "Then it throws the data away. Nothing is saved to your disk.");
+        renderer_.DrawText(40, 178, 24, kDim,
+                           "Downloads from Debian's mirrors as fast as it can and then");
+        renderer_.DrawText(40, 210, 24, kDim, "throws the data away. Nothing is saved to disk.");
 
         const auto& snap = model.speed;
         char buf[256];
         if (snap.running) {
             snprintf(buf, sizeof(buf), "%.1f Mbps", snap.mbps);
-            renderer_.DrawText(40, 258, 64, kText, buf);
-            snprintf(buf, sizeof(buf), "%s transferred | %d connections | %.1f / %.0f s",
+            renderer_.DrawText(40, 252, 64, kText, buf);
+            snprintf(buf, sizeof(buf),
+                     "%s  |  %d connections  |  %.0f / %.0f s  |  peak %.1f Mbps",
                      FormatBytes((long long)snap.bytes).c_str(), snap.connections,
-                     snap.elapsedSec, snap.durationSec);
-            renderer_.DrawText(40, 340, 26, kDim, buf);
+                     snap.elapsedSec, snap.durationSec, snap.peakMbps);
+            renderer_.DrawText(40, 332, 24, kDim, buf);
             const int barW = 900;
-            const double frac = snap.durationSec > 0
-                                    ? snap.elapsedSec / snap.durationSec
-                                    : 0.0;
-            renderer_.FillRoundedRect(40, 382, barW, 18, 9, kSetRowBg);
-            renderer_.FillRoundedRect(40, 382, (int)(barW * (frac > 1 ? 1 : frac)), 18, 9,
+            const double frac = snap.durationSec > 0 ? snap.elapsedSec / snap.durationSec : 0.0;
+            renderer_.FillRoundedRect(40, 372, barW, 14, 7, kSetRowBg);
+            renderer_.FillRoundedRect(40, 372, (int)(barW * (frac > 1 ? 1 : frac)), 14, 7,
                                       kAccent);
-            renderer_.DrawText(40, 414, 24, kDim, "X: stop test");
         } else {
-            renderer_.DrawText(40, 270, 30, kDim,
-                               "Select a test and press X to run it (about 15 seconds).");
+            renderer_.DrawText(40, 262, 30, kDim,
+                               "Select a test with Up/Down and press X to run it.");
         }
 
-        int y = 470;
+        const int kRowX = 24;
+        const int kRowW = 1390;
+        const int kLabelX = 52;
+        const int kValueX = 560;
+        const int kValueMaxW = kRowX + kRowW - 32 - kValueX;
+        int y = 440;
         const auto& profiles = litch::download::SpeedProfiles();
         for (size_t i = 0; i < profiles.size(); ++i) {
             const bool selected = (int)i == speedIndex_;
-            renderer_.FillRoundedRect(24, y - 8, 1390, 44, 12,
+            renderer_.FillRoundedRect(kRowX, y - 8, kRowW, 44, 12,
                                       selected ? kSetRowSel : kSetRowBg);
-            if (selected) renderer_.FillRect(24, y - 2, 5, 32, kAccent);
-            std::string text = profiles[i].label;
+            if (selected) renderer_.FillRect(kRowX, y - 2, 5, 32, kAccent);
+            std::string label = profiles[i].label;
             if (profiles[i].useSplitConnections && s) {
-                text += " x" + std::to_string(s->split);
+                label += " x" + std::to_string(s->split);
             }
-            if (i < snap.results.size()) {
-                const auto& r = snap.results[i];
-                if (r.ok) {
-                    snprintf(buf, sizeof(buf), " - %.1f Mbps (%s, %d conn)", r.mbps,
-                             FormatBytes((long long)r.bytes).c_str(), r.connections);
-                    text += buf;
-                } else if (!r.error.empty()) {
-                    text += " - failed: " + r.error;
-                } else {
-                    text += " - not run";
-                }
-            }
+            renderer_.DrawText(kLabelX, y, 30, selected ? kText : kTileText, label);
+
+            std::string value = "Not run";
+            Color valueColor = kDim;
+            const bool runningThis = snap.running && snap.profileIndex == (int)i;
             const bool failed = i < snap.results.size() && !snap.results[i].ok &&
                                 !snap.results[i].error.empty();
-            renderer_.DrawText(40, y, 30, failed ? kBad : kText, text);
-            y += 52;
+            if (runningThis) {
+                value = "Running...";
+                valueColor = kAccent;
+            } else if (failed) {
+                value = "Failed: " + snap.results[i].error;
+                valueColor = kBad;
+            } else if (i < snap.results.size() && snap.results[i].ok) {
+                snprintf(buf, sizeof(buf), "%.1f Mbps  |  %s  |  %d conn",
+                         snap.results[i].mbps,
+                         FormatBytes((long long)snap.results[i].bytes).c_str(),
+                         snap.results[i].connections);
+                value = buf;
+                valueColor = kText;
+            }
+            renderer_.DrawText(kValueX, y, 30, valueColor,
+                               TruncateToWidth(renderer_, value, 30, kValueMaxW));
+            y += 50;
         }
-        if (snap.running) {
-            const int rp = snap.profileIndex >= 0 && snap.profileIndex < (int)profiles.size()
-                               ? snap.profileIndex
-                               : speedIndex_;
-            snprintf(buf, sizeof(buf), "Running: %s (peak %.1f Mbps)",
-                     profiles[(size_t)rp].label, snap.peakMbps);
-            renderer_.DrawText(40, y + 10, 24, kAccent, buf);
-        }
+        renderer_.DrawText(kLabelX, y + 4, 24, kAccent,
+                           snap.running ? "X: stop test"
+                                        : "X: run selected test (10-15 seconds)");
     } else {
+        // Log: one line per entry, truncated to the screen width, with
+        // warnings and errors called out by color.
         renderer_.DrawText(40, 130, 36, kText, "Log");
-        int y = 190;
+        renderer_.DrawText(40, 178, 24, kDim,
+                           "Latest application log lines (secrets are redacted).");
+        int y = 224;
         for (const auto& l : model.logLines) {
-            if (y > 990) break;
-            renderer_.DrawText(40, y, 24, kText, l);
-            y += 32;
+            if (y > 986) break;
+            Color c = kText;
+            if (l.find("[WARN]") != std::string::npos) c = kWarn;
+            if (l.find("[ERROR]") != std::string::npos) c = kBad;
+            renderer_.DrawText(40, y, 22, c, TruncateToWidth(renderer_, l, 22, 1840));
+            y += 30;
         }
         if (model.logLines.empty()) {
-            renderer_.DrawText(40, 200, 28, kDim, "(empty)");
+            renderer_.DrawText(40, 224, 26, kDim, "(empty)");
         }
     }
 
