@@ -1,5 +1,6 @@
 #include "app/updater.h"
 
+#include "app/i18n.h"
 #include "app/logger.h"
 #include "app/updater_parse.h"
 #include "download/http_fetcher.h"
@@ -141,8 +142,9 @@ void Updater::DoCheck() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (latestVersionNotified_ != info.version) {
             latestVersionNotified_ = info.version;
-            telegramOut_.push_back("Litch update v" + info.version +
-                                   " is available. Open Litch > Settings > Update to download it.");
+            telegramOut_.push_back(
+                TF("Litch update v%s is available. Open Litch to download it.",
+                   info.version.c_str()));
         }
     } else {
         next.available = false;
@@ -180,9 +182,9 @@ void Updater::DoDownloaded(const std::string& path) {
     log.Info("update: package ready at %s (title %s)", path.c_str(), info.titleId.c_str());
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        telegramOut_.push_back(
+        telegramOut_.push_back(T(
             "Litch update downloaded to /data/pkg. Close Litch, then install it from GoldHEN "
-            "Package Installer.");
+            "Package Installer."));
     }
     SetStatus(next);
 }

@@ -1,5 +1,7 @@
 #include "telegram/commands.h"
 
+#include "app/i18n.h"
+
 #include <stdlib.h>
 
 #include <cJSON.h>
@@ -153,16 +155,16 @@ std::string ProgressBar12(double frac) {
 }
 
 const char* StatusLabel(const std::string& statusText) {
-    if (statusText == "active") return "Downloading";
-    if (statusText == "waiting") return "Waiting";
-    if (statusText == "paused") return "Paused";
-    if (statusText == "complete") return "Complete";
-    if (statusText == "installing") return "Installing";
-    if (statusText == "waiting_install") return "Waiting for install";
-    if (statusText == "installed") return "Installed";
-    if (statusText == "install_failed") return "Install failed";
-    if (statusText == "cancelled") return "Cancelled";
-    return "Failed";
+    if (statusText == "active") return app::T("Downloading");
+    if (statusText == "waiting") return app::T("Waiting");
+    if (statusText == "paused") return app::T("Paused");
+    if (statusText == "complete") return app::T("Complete");
+    if (statusText == "installing") return app::T("Installing");
+    if (statusText == "waiting_install") return app::T("Waiting for install");
+    if (statusText == "installed") return app::T("Installed");
+    if (statusText == "install_failed") return app::T("Install failed");
+    if (statusText == "cancelled") return app::T("Cancelled");
+    return app::T("Failed");
 }
 
 std::string PrintJson(cJSON* obj) {
@@ -246,15 +248,15 @@ std::string BuildJobKeyboardJson(const std::string& jobId, const std::string& st
     if (statusText == "installing" || statusText == "waiting_install") {
         // Install already queued/running: pause/cancel would race the
         // install worker, so only refresh makes sense here.
-        AddButton(row, "Status", "status:" + jobId);
+        AddButton(row, app::T("Status"), "status:" + jobId);
     } else {
         if (statusText == "paused") {
-            AddButton(row, "Resume", "resume:" + jobId);
+            AddButton(row, app::T("Resume"), "resume:" + jobId);
         } else {
-            AddButton(row, "Pause", "pause:" + jobId);
+            AddButton(row, app::T("Pause"), "pause:" + jobId);
         }
-        AddButton(row, "Cancel", "cancel:" + jobId);
-        AddButton(row, "Status", "status:" + jobId);
+        AddButton(row, app::T("Cancel"), "cancel:" + jobId);
+        AddButton(row, app::T("Status"), "status:" + jobId);
     }
     cJSON_AddItemToArray(keyboard, row);
     cJSON_AddItemToObject(root, "inline_keyboard", keyboard);
@@ -264,24 +266,24 @@ std::string BuildJobKeyboardJson(const std::string& jobId, const std::string& st
 std::string FormatJobCard(const TelegramJobInfo& job) {
     std::string name = job.filename.empty() ? job.id : job.filename;
     if (job.statusText == "complete") {
-        return "Download complete\n" + name + "\n" + FormatBytes(job.total);
+        return std::string(app::T("Download complete")) + "\n" + name + "\n" + FormatBytes(job.total);
     }
     if (job.statusText == "error" || job.statusText == "failed_verify") {
         std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
-        return "Download failed\n" + name + "\n" + reason;
+        return std::string(app::T("Download failed")) + "\n" + name + "\n" + reason;
     }
     if (job.statusText == "cancelled") {
-        return "Cancelled\n" + name;
+        return std::string(app::T("Cancelled")) + "\n" + name;
     }
     if (job.statusText == "installing") {
-        return "Installing\n" + name;
+        return std::string(app::T("Installing")) + "\n" + name;
     }
     if (job.statusText == "installed") {
-        return "Installed\n" + name + "\n" + FormatBytes(job.total);
+        return std::string(app::T("Installed")) + "\n" + name + "\n" + FormatBytes(job.total);
     }
     if (job.statusText == "install_failed") {
         std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
-        return "Install failed\n" + name + "\n" + reason;
+        return std::string(app::T("Install failed")) + "\n" + name + "\n" + reason;
     }
     // Progress card: owner template (Dec 2026) written in English per
     // repo language policy and adapted to the data Litch actually
@@ -297,7 +299,7 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     std::string out = name + "\n";
     auto addLine = [&out](const std::string& line) { out += line + "\n"; };
 
-    out += "🙂 User  ";
+    out += std::string("🙂 ") + app::T("User") + "  ";
     if (!job.senderLabel.empty()) {
         if (job.senderLabel[0] != '@' &&
             job.senderLabel.find(' ') == std::string::npos) {
@@ -309,12 +311,12 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
 
     char line[512];
     if (job.total > 0) {
-        snprintf(line, sizeof(line), "💡 Status  %s.. (%.2f%%)", verb, pct);
+        snprintf(line, sizeof(line), "💡 %s  %s.. (%.2f%%)", app::T("Status"), verb, pct);
     } else {
-        snprintf(line, sizeof(line), "💡 Status  %s..", verb);
+        snprintf(line, sizeof(line), "💡 %s  %s..", app::T("Status"), verb);
     }
     addLine(line);
-    addLine("⚡️ Progress  " + ProgressBar12(frac));
+    addLine(std::string("⚡️ ") + app::T("Progress") + "  " + ProgressBar12(frac));
 
     long long elapsed = 0;
     if (job.nowEpoch > 0 && job.createdEpoch > 0 && job.nowEpoch >= job.createdEpoch) {
@@ -326,16 +328,17 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     } else if (job.total > 0 && job.done >= job.total) {
         etaText = FormatCardDuration(0);
     }
-    addLine("☀️ Time / ETA  " + FormatCardDuration(elapsed) + " / " + etaText);
-    addLine("🌱 Downloaded  " + FormatCompactBytes(job.done) + " / " +
-            (job.total > 0 ? FormatCompactBytes(job.total) : std::string("--")));
+    addLine(std::string("☀️ ") + app::T("Time / ETA") + "  " + FormatCardDuration(elapsed) +
+            " / " + etaText);
+    addLine(std::string("🌱 ") + app::T("Downloaded") + "  " + FormatCompactBytes(job.done) +
+            " / " + (job.total > 0 ? FormatCompactBytes(job.total) : std::string("--")));
 
     const std::string host = HostFromUrl(job.originUrl);
-    if (!host.empty()) addLine("⬇️ Download from  " + host);
-    addLine("⚡️ Speed  " +
+    if (!host.empty()) addLine(std::string("⬇️ ") + app::T("Download from") + "  " + host);
+    addLine(std::string("⚡️ ") + app::T("Speed") + "  " +
             (job.speed > 0 ? FormatCompactBytes(job.speed) + "/s" : std::string("-")));
-    addLine("🪐 Engine  aria2 1.37.0");
-    std::string mode = "🎀 Mode  #Download";
+    addLine(std::string("🪐 ") + app::T("Engine") + "  aria2 1.37.0");
+    std::string mode = std::string("🎀 ") + app::T("Mode") + "  #Download";
     std::string tag = HostTag(host);
     if (!tag.empty()) mode += " #" + tag;
     addLine(mode);
@@ -343,18 +346,22 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
     const bool hasSystem = job.freeDiskBytes >= 0 || job.aggregateSpeed >= 0 ||
                            job.uptimeSeconds >= 0 || job.totalDownloadedBytes >= 0;
     if (hasSystem) {
-        out += "\n🏠 Status System\n";
+        out += std::string("\n🏠 ") + app::T("Status System") + "\n";
         if (job.freeDiskBytes >= 0) {
-            addLine("🎀 Free disk  " + FormatCompactBytes(job.freeDiskBytes));
+            addLine(std::string("🎀 ") + app::T("Free disk") + "  " +
+                    FormatCompactBytes(job.freeDiskBytes));
         }
         if (job.aggregateSpeed >= 0) {
-            addLine("⬇️ Download  " + FormatCompactBytes(job.aggregateSpeed) + "/s");
+            addLine(std::string("⬇️ ") + app::T("Download") + "  " +
+                    FormatCompactBytes(job.aggregateSpeed) + "/s");
         }
         if (job.uptimeSeconds >= 0) {
-            addLine("☀️ Uptime  " + FormatCardDuration(job.uptimeSeconds));
+            addLine(std::string("☀️ ") + app::T("Uptime") + "  " +
+                    FormatCardDuration(job.uptimeSeconds));
         }
         if (job.totalDownloadedBytes >= 0) {
-            addLine("⬇️ Total download  " + FormatCompactBytes(job.totalDownloadedBytes));
+            addLine(std::string("⬇️ ") + app::T("Total download") + "  " +
+                    FormatCompactBytes(job.totalDownloadedBytes));
         }
     }
     if (!out.empty() && out.back() == '\n') out.pop_back();
@@ -364,25 +371,28 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
 std::string FormatFinalMessage(const TelegramJobInfo& job) {
     std::string name = job.filename.empty() ? job.id : job.filename;
     if (job.statusText == "complete") {
-        return "Download complete: " + name + " (" + FormatBytes(job.total) + ")";
+        return app::TF("Download complete: %s (%s)", name.c_str(),
+                       FormatBytes(job.total).c_str());
     }
     if (job.statusText == "cancelled") {
-        return "Download cancelled: " + name;
+        return app::TF("Download cancelled: %s", name.c_str());
     }
     if (job.statusText == "installed") {
-        return "Download complete and installed: " + name + " (" + FormatBytes(job.total) + ")";
+        return app::TF("Download complete and installed: %s (%s)", name.c_str(),
+                       FormatBytes(job.total).c_str());
     }
     if (job.statusText == "install_failed") {
         std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
-        return "Download complete but install failed: " + name + " — " + reason;
+        return app::TF("Download complete but install failed: %s - %s", name.c_str(),
+                       reason.c_str());
     }
     std::string reason = job.errorText.empty() ? job.statusText : job.errorText;
-    return "Download failed: " + name + " — " + reason;
+    return app::TF("Download failed: %s - %s", name.c_str(), reason.c_str());
 }
 
 std::string FormatStatusList(const std::vector<TelegramJobInfo>& jobs) {
-    if (jobs.empty()) return "No jobs yet. Send a download link to add one.";
-    std::string out = "Jobs (" + std::to_string(jobs.size()) + "):";
+    if (jobs.empty()) return app::T("No jobs yet. Send a download link to add one.");
+    std::string out = app::TF("Jobs (%d):", (int)jobs.size());
     for (size_t i = 0; i < jobs.size(); ++i) {
         const TelegramJobInfo& job = jobs[i];
         std::string name = job.filename.empty() ? job.id : job.filename;
@@ -403,17 +413,18 @@ std::string FormatStatusList(const std::vector<TelegramJobInfo>& jobs) {
 }
 
 std::string FormatHelpText() {
-    return "Litch download bot\n"
-           "Send a download link (or several, one per line) and it will be "
-           "queued on the PS4.\n\n"
-           "Commands:\n"
-           "/add <url> — queue a download\n"
-           "/status — list jobs with progress\n"
-           "/pause [no|id] — pause a job (default: the downloading one)\n"
-           "/resume [no|id] — resume a paused job\n"
-           "/cancel [no|id] — cancel and delete partial files\n"
-           "/help — this text\n"
-           "Job numbers are the ones shown by /status.";
+    return app::T(
+        "Litch download bot\n"
+        "Send a download link (or several, one per line) and it will be "
+        "queued on the PS4.\n\n"
+        "Commands:\n"
+        "/add <url> - queue a download\n"
+        "/status - list jobs with progress\n"
+        "/pause [no|id] - pause a job (default: the downloading one)\n"
+        "/resume [no|id] - resume a paused job\n"
+        "/cancel [no|id] - cancel and delete partial files\n"
+        "/help - this text\n"
+        "Job numbers are the ones shown by /status.");
 }
 
 int SelectJobIndex(const std::string& arg, const std::vector<TelegramJobInfo>& jobs, int mode) {

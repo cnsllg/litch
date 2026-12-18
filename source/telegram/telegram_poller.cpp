@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "app/i18n.h"
 #include "app/logger.h"
 #include "app/updater_parse.h"
 #include "download/download_manager.h"
@@ -400,9 +401,9 @@ void TelegramPoller::HandleUpdate(const Update& update) {
             EnsurePairCodeLocked(NowEpoch());
         }
         Reply(update.chatId,
-              "This bot is not paired with a console yet.\n"
-              "A 6-digit pairing code is shown on the TV (Settings tab).\n"
-              "Send: /pair <code> within 5 minutes.");
+              app::T("This bot is not paired with a console yet.\n"
+                     "A 6-digit pairing code is shown on the TV (Settings tab).\n"
+                     "Send: /pair <code> within 5 minutes."));
         return;
     }
     if (update.chatId != allowed) return;  // silent: strangers get no response
@@ -425,8 +426,8 @@ void TelegramPoller::TryPair(long long chatId, const std::string& code) {
         // The attempted code is never logged.
         app::GetLogger().Info("telegram: pairing attempt failed from chat %lld", chatId);
         Reply(chatId,
-              "Incorrect or expired pairing code. Look at the TV screen "
-              "(Settings tab) for the current code, then send /pair <code>.");
+              app::T("Incorrect or expired pairing code. Look at the TV screen "
+                     "(Settings tab) for the current code, then send /pair <code>."));
         return;
     }
     allowedChatId_.store(chatId);
@@ -435,7 +436,7 @@ void TelegramPoller::TryPair(long long chatId, const std::string& code) {
         app::GetLogger().Warn("telegram: pairing saved in memory but config save failed");
     }
     app::GetLogger().Info("telegram: paired chat %lld", chatId);
-    Reply(chatId, "Paired! Send a download link, or /help for commands.");
+    Reply(chatId, app::T("Paired! Send a download link, or /help for commands."));
 }
 
 void TelegramPoller::HandleMessage(const Update& update) {
@@ -443,13 +444,13 @@ void TelegramPoller::HandleMessage(const Update& update) {
     const long long chatId = update.chatId;
     switch (cmd.kind) {
         case CommandKind::Start:
-            Reply(chatId, "Paired with this console.\n" + FormatHelpText());
+            Reply(chatId, app::TF("Paired with this console.\n%s", FormatHelpText().c_str()));
             return;
         case CommandKind::Help:
             Reply(chatId, FormatHelpText());
             return;
         case CommandKind::Pair:
-            Reply(chatId, "Already paired with this chat.");
+            Reply(chatId, app::T("Already paired with this chat."));
             return;
         case CommandKind::Status:
             Reply(chatId, FormatStatusList(CurrentJobs()));
@@ -463,7 +464,7 @@ void TelegramPoller::HandleMessage(const Update& update) {
             std::vector<TelegramJobInfo> jobs = CurrentJobs();
             int idx = SelectJobIndex(cmd.arg, jobs, mode);
             if (idx < 0) {
-                Reply(chatId, "Job not found. Send /status to list jobs.");
+                Reply(chatId, app::T("Job not found. Send /status to list jobs."));
                 return;
             }
             const TelegramJobInfo& job = jobs[(size_t)idx];
@@ -473,25 +474,26 @@ void TelegramPoller::HandleMessage(const Update& update) {
             std::string doneWord;
             if (mode == kSelectForPause) {
                 ok = downloads_->PauseJob(job.id);
-                verb = "pause";
-                doneWord = "Paused";
+                verb = app::T("pause");
+                doneWord = app::T("Paused");
             } else if (mode == kSelectForResume) {
                 ok = downloads_->ResumeJob(job.id);
-                verb = "resume";
-                doneWord = "Resumed";
+                verb = app::T("resume");
+                doneWord = app::T("Resumed");
             } else {
                 ok = downloads_->CancelJob(job.id);
-                verb = "cancel";
-                doneWord = "Cancelled";
+                verb = app::T("cancel");
+                doneWord = app::T("Cancelled");
                 if (ok) tracked_.erase(job.id);
             }
-            Reply(chatId, ok ? doneWord + ": " + name
-                             : "Could not " + verb + " " + name + ".");
+            Reply(chatId, ok ? app::TF("%s: %s", doneWord.c_str(), name.c_str())
+                             : app::TF("Could not %s %s.", verb.c_str(), name.c_str()));
             return;
         }
         case CommandKind::Add: {
             if (cmd.urls.empty()) {
-                Reply(chatId, "No link found. Send a URL like https://example.com/file.pkg");
+                Reply(chatId,
+                      app::T("No link found. Send a URL like https://example.com/file.pkg"));
                 return;
             }
             std::string reply;
@@ -504,15 +506,17 @@ void TelegramPoller::HandleMessage(const Update& update) {
                 pending.queuedEpoch = NowEpoch();
                 pending.errorSnapshot = downloads_->LastError();
                 pendingCards_.push_back(pending);
-                reply += added ? "Queued: " + HostLabel(url) + "\n"
-                               : "Already queued or downloading: " + HostLabel(url) + "\n";
+                reply += added ? app::TF("Queued: %s", HostLabel(url).c_str()) + "\n"
+                               : app::TF("Already queued or downloading: %s",
+                                         HostLabel(url).c_str()) +
+                                     "\n";
             }
             Reply(chatId, Trimmed(reply));
             TickProgress();  // associate a card right away when the job exists
             return;
         }
         case CommandKind::None:
-            Reply(chatId, "Send a download link, or /help for commands.");
+            Reply(chatId, app::T("Send a download link, or /help for commands."));
             return;
     }
 }
@@ -520,7 +524,7 @@ void TelegramPoller::HandleMessage(const Update& update) {
 void TelegramPoller::HandleCallback(const Update& update) {
     size_t colon = update.callbackData.find(':');
     if (colon == std::string::npos) {
-        client_->AnswerCallbackQuery(update.callbackId, "Unknown action");
+        client_->AnswerCallbackQuery(update.callbackId, app::T("Unknown action"));
         return;
     }
     const std::string action = update.callbackData.substr(0, colon);
@@ -532,19 +536,19 @@ void TelegramPoller::HandleCallback(const Update& update) {
         if (candidate.id == jobId) job = &candidate;
     }
     if (!job) {
-        client_->AnswerCallbackQuery(update.callbackId, "Job no longer exists");
+        client_->AnswerCallbackQuery(update.callbackId, app::T("Job no longer exists"));
         return;
     }
 
     std::string toast;
     if (action == "pause") {
-        toast = downloads_->PauseJob(jobId) ? "Paused" : "Could not pause";
+        toast = downloads_->PauseJob(jobId) ? app::T("Paused") : app::T("Could not pause");
     } else if (action == "resume") {
-        toast = downloads_->ResumeJob(jobId) ? "Resumed" : "Could not resume";
+        toast = downloads_->ResumeJob(jobId) ? app::T("Resumed") : app::T("Could not resume");
     } else if (action == "cancel") {
         bool ok = downloads_->CancelJob(jobId);
         if (ok) tracked_.erase(jobId);
-        toast = ok ? "Cancelled" : "Could not cancel";
+        toast = ok ? app::T("Cancelled") : app::T("Could not cancel");
     } else if (action == "status") {
         toast = FormatJobCard(*job);
         if (toast.size() > 180) {
@@ -552,7 +556,7 @@ void TelegramPoller::HandleCallback(const Update& update) {
             toast += "...";
         }
     } else {
-        toast = "Unknown action";
+        toast = app::T("Unknown action");
     }
     client_->AnswerCallbackQuery(update.callbackId, toast);
 }
@@ -575,8 +579,8 @@ void TelegramPoller::TickProgress() {
             if (!lastError.empty() && lastError != it->errorSnapshot) {
                 text = lastError;
             } else {
-                text = "Could not resolve the link from " + HostLabel(it->url) +
-                       ". Check the link and try again.";
+                text = app::TF("Could not resolve the link from %s. Check the link and try again.",
+                               HostLabel(it->url).c_str());
             }
             if (text.size() > 900) text.resize(900);
             Reply(it->chatId, text);

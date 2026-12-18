@@ -166,6 +166,91 @@ const Entry kIndonesian[] = {
     {"Speed test stopped", "Tes kecepatan dihentikan"},
     {"Speed test could not start", "Tes kecepatan tidak bisa dimulai"},
     {"Checking for updates...", "Memeriksa pembaruan..."},
+    // Telegram bot (Fase B)
+    {"Cancelled", "Dibatalkan"},
+    {"Cancel", "Batal"},
+    {"Download complete", "Unduhan selesai"},
+    {"Download failed", "Unduhan gagal"},
+    {"User", "Pengguna"},
+    {"Time / ETA", "Waktu / ETA"},
+    {"Download from", "Unduh dari"},
+    {"Engine", "Mesin"},
+    {"Mode", "Mode"},
+    {"Status System", "Status Sistem"},
+    {"Free disk", "Disk bebas"},
+    {"Download", "Unduh"},
+    {"Uptime", "Uptime"},
+    {"Total download", "Total unduhan"},
+    {"Download complete: %s (%s)", "Unduhan selesai: %s (%s)"},
+    {"Download cancelled: %s", "Unduhan dibatalkan: %s"},
+    {"Download complete and installed: %s (%s)", "Unduhan selesai dan terinstal: %s (%s)"},
+    {"Download complete but install failed: %s - %s",
+     "Unduhan selesai tetapi instalasi gagal: %s - %s"},
+    {"Download failed: %s - %s", "Unduhan gagal: %s - %s"},
+    {"No jobs yet. Send a download link to add one.",
+     "Belum ada job. Kirim link unduhan untuk menambah."},
+    {"Jobs (%d):", "Job (%d):"},
+    {"Litch download bot\n"
+     "Send a download link (or several, one per line) and it will be queued on the PS4.\n\n"
+     "Commands:\n"
+     "/add <url> - queue a download\n"
+     "/status - list jobs with progress\n"
+     "/pause [no|id] - pause a job (default: the downloading one)\n"
+     "/resume [no|id] - resume a paused job\n"
+     "/cancel [no|id] - cancel and delete partial files\n"
+     "/help - this text\n"
+     "Job numbers are the ones shown by /status.",
+     "Bot unduhan Litch\n"
+     "Kirim link unduhan (boleh beberapa, satu per baris) dan link akan diantrekan di PS4.\n\n"
+     "Perintah:\n"
+     "/add <url> - antrekan unduhan\n"
+     "/status - daftar job beserta progres\n"
+     "/pause [no|id] - jeda job (default: yang sedang mengunduh)\n"
+     "/resume [no|id] - lanjutkan job yang dijeda\n"
+     "/cancel [no|id] - batalkan dan hapus file parsial\n"
+     "/help - teks ini\n"
+     "Nomor job sama dengan yang tampil di /status."},
+    {"This bot is not paired with a console yet.\n"
+     "A 6-digit pairing code is shown on the TV (Settings tab).\n"
+     "Send: /pair <code> within 5 minutes.",
+     "Bot ini belum dipasangkan dengan konsol.\n"
+     "Kode pairing 6 digit tampil di TV (tab Pengaturan).\n"
+     "Kirim: /pair <kode> dalam 5 menit."},
+    {"Incorrect or expired pairing code. Look at the TV screen (Settings tab) for the current "
+     "code, then send /pair <code>.",
+     "Kode pairing salah atau kedaluwarsa. Lihat layar TV (tab Pengaturan) untuk kode terbaru, "
+     "lalu kirim /pair <kode>."},
+    {"Paired! Send a download link, or /help for commands.",
+     "Terpasangkan! Kirim link unduhan, atau /help untuk daftar perintah."},
+    {"Paired with this console.\n%s", "Terpasangkan dengan konsol ini.\n%s"},
+    {"Already paired with this chat.", "Sudah terpasangkan dengan chat ini."},
+    {"Job not found. Send /status to list jobs.",
+     "Job tidak ditemukan. Kirim /status untuk daftar job."},
+    {"pause", "menjeda"},
+    {"resume", "melanjutkan"},
+    {"cancel", "membatalkan"},
+    {"Resumed", "Dilanjutkan"},
+    {"%s: %s", "%s: %s"},
+    {"Could not %s %s.", "Tidak bisa %s %s."},
+    {"No link found. Send a URL like https://example.com/file.pkg",
+     "Tidak ada link. Kirim URL seperti https://example.com/file.pkg"},
+    {"Queued: %s", "Diantrekan: %s"},
+    {"Already queued or downloading: %s", "Sudah di antrean atau sedang diunduh: %s"},
+    {"Send a download link, or /help for commands.",
+     "Kirim link unduhan, atau /help untuk perintah."},
+    {"Unknown action", "Aksi tidak dikenal"},
+    {"Job no longer exists", "Job sudah tidak ada"},
+    {"Could not pause", "Tidak bisa menjeda"},
+    {"Could not resume", "Tidak bisa melanjutkan"},
+    {"Could not cancel", "Tidak bisa membatalkan"},
+    {"Could not resolve the link from %s. Check the link and try again.",
+     "Tidak bisa menyelesaikan link dari %s. Periksa link lalu coba lagi."},
+    {"Litch update v%s is available. Open Litch to download it.",
+     "Pembaruan Litch v%s tersedia. Buka Litch untuk mengunduhnya."},
+    {"Litch update downloaded to /data/pkg. Close Litch, then install it from GoldHEN "
+     "Package Installer.",
+     "Pembaruan Litch terunduh ke /data/pkg. Tutup Litch, lalu instal dari GoldHEN "
+     "Package Installer."},
 };
 
 const char* Lookup(const char* key) {
