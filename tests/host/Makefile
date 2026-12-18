@@ -7,6 +7,7 @@ CFLAGS   := -O2 -Wall -I../../source/third_party/cJSON
 BUILD  := build
 SRCS   := test_main.cpp \
           ../../source/app/settings.cpp \
+          ../../source/app/i18n.cpp \
           ../../source/app/updater_parse.cpp \
           ../../source/app/job_db.cpp \
           ../../source/app/logger.cpp \

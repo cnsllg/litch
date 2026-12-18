@@ -139,6 +139,9 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
                           settings.delete_pkg_after_install);
     cJSON* update = cJSON_AddObjectToObject(root, "update");
     cJSON_AddBoolToObject(update, "check_on_start", settings.update_check_on_start);
+    cJSON* ui = cJSON_AddObjectToObject(root, "ui");
+    cJSON_AddStringToObject(ui, "language",
+                            settings.language == "id" ? "id" : "en");
     cJSON* debug = cJSON_AddObjectToObject(root, "debug");
     cJSON_AddStringToObject(debug, "debug_url", settings.debug_url.c_str());
 
@@ -196,6 +199,9 @@ Settings LoadSettings(const std::string& configPath) {
     cJSON* update = cJSON_GetObjectItemCaseSensitive(root, "update");
     s.update_check_on_start =
         GetBool(update, "check_on_start", s.update_check_on_start);
+    cJSON* ui = cJSON_GetObjectItemCaseSensitive(root, "ui");
+    const std::string lang = GetStr(ui, "language", s.language);
+    s.language = (lang == "id") ? "id" : "en";
     cJSON* debug = cJSON_GetObjectItemCaseSensitive(root, "debug");
     s.debug_url = GetStr(debug, "debug_url", s.debug_url);
     if (s.max_concurrent < 1) s.max_concurrent = 1;

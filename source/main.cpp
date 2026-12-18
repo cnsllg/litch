@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "app/job_db.h"
+#include "app/i18n.h"
 #include "app/logger.h"
 #include "app/settings.h"
 #include "app/updater.h"
@@ -63,6 +64,11 @@ int main() {
     log.Info("=== Litch starting (Phase 3) ===");
 
     litch::app::Settings settings = litch::app::LoadSettings(litch::paths::ConfigPath());
+    {
+        litch::app::Language lang = litch::app::Language::English;
+        litch::app::ParseLanguage(settings.language, &lang);
+        litch::app::SetLanguage(lang);
+    }
     log.SetSecret(settings.bot_token);
     log.SetSecret(settings.pixeldrain_api_key);
     log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d storage=%s",
@@ -224,6 +230,11 @@ int main() {
             }
             const bool tokenChanged = next.bot_token != settings.bot_token;
             settings = next;
+            {
+                litch::app::Language lang = litch::app::Language::English;
+                litch::app::ParseLanguage(settings.language, &lang);
+                litch::app::SetLanguage(lang);
+            }
             if (!settings.bot_token.empty()) log.SetSecret(settings.bot_token);
             if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
                 log.Info("web config: settings applied from web UI");
@@ -232,7 +243,7 @@ int main() {
             }
             downloads.UpdateRuntimeSettings(settings);
             if (tokenChanged) restartTelegram();
-            noticeText = "Settings saved from web browser";
+            noticeText = litch::app::T("Settings saved from web browser");
             noticeUntilFrame = frame + 600;
         }
 
@@ -350,9 +361,9 @@ int main() {
 
         auto saveSettingsNotice = [&](const char* what) {
             if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
-                log.Info("%s saved to config", what);
+                log.Info("%s saved to config", what);  // log stays English
             }
-            noticeText = std::string(what) + " saved";
+            noticeText = litch::app::TF("%s saved", litch::app::T(what));
             noticeUntilFrame = frame + 600;
         };
         auto adjustNumeric = [&](int field, int delta, bool wrap) {
@@ -362,14 +373,14 @@ int main() {
                 if (wrap && v < 1) v = 10;
                 settings.max_concurrent = v < 1 ? 1 : (v > 10 ? 10 : v);
                 saveSettingsNotice("Max concurrent");
-                noticeText = "Max concurrent saved (applies on restart)";
+                noticeText = litch::app::T("Max concurrent saved (applies on restart)");
             } else if (field == litch::ui::kFieldSplit) {
                 int v = settings.split + delta;
                 if (wrap && v > 16) v = 1;
                 if (wrap && v < 1) v = 16;
                 settings.split = v < 1 ? 1 : (v > 16 ? 16 : v);
                 saveSettingsNotice("Split");
-                noticeText = "Split saved (applies on restart)";
+                noticeText = litch::app::T("Split saved (applies on restart)");
             } else if (field == litch::ui::kFieldStorage) {
                 if (!storageTargets.empty()) {
                     int idx = -1;
@@ -383,10 +394,19 @@ int main() {
                         litch::paths::DownloadsDirForTarget(settings.storage_target);
                     saveSettingsNotice("Download storage");
                     downloads.UpdateRuntimeSettings(settings);
-                    noticeText = "Download storage: " +
-                                 litch::paths::StorageLabel(settings.storage_target) +
-                                 " (new jobs only)";
+                    noticeText = litch::app::TF(
+                        "Download storage: %s (new jobs only)",
+                        litch::paths::StorageLabel(settings.storage_target).c_str());
                 }
+            } else if (field == litch::ui::kFieldLanguage) {
+                settings.language = settings.language == "id" ? "en" : "id";
+                litch::app::Language lang = litch::app::Language::English;
+                litch::app::ParseLanguage(settings.language, &lang);
+                litch::app::SetLanguage(lang);
+                saveSettingsNotice("Language");
+                noticeText = litch::app::TF(
+                    "Language: %s",
+                    settings.language == "id" ? "Bahasa Indonesia" : "English");
             }
             noticeUntilFrame = frame + 600;
         };
@@ -397,7 +417,7 @@ int main() {
             switch (ui.SelectedSettingsField()) {
                 case litch::ui::kFieldToken: {
                     char buf[1024] = {};
-                    if (litch::platform::ShowTextInput("Bot token", buf, sizeof(buf))) {
+                    if (litch::platform::ShowTextInput(litch::app::T("Bot token"), buf, sizeof(buf))) {
                         std::string entered = Trim(buf);
                         // Recover the token from pasted BotFather text or
                         // invisible characters before validating.
@@ -406,9 +426,9 @@ int main() {
                             entered = litch::app::NormalizeBotToken(entered);
                         }
                         if (entered.empty()) {
-                            noticeText = "Bot token unchanged";
+                            noticeText = litch::app::T("Bot token unchanged");
                         } else if (!litch::app::IsValidBotTokenFormat(entered)) {
-                            noticeText = "Invalid bot token format";
+                            noticeText = litch::app::T("Invalid bot token format");
                             log.Warn("telegram: invalid bot token format rejected at IME");
                         } else {
                             bool changed = entered != settings.bot_token;
@@ -423,12 +443,13 @@ int main() {
                 }
                 case litch::ui::kFieldTest:
                     telegram.RequestTest(settings.bot_token);
-                    noticeText = "Testing bot connection...";
+                    noticeText = litch::app::T("Testing bot connection...");
                     noticeUntilFrame = frame + 600;
                     break;
                 case litch::ui::kFieldConcurrent:
                 case litch::ui::kFieldSplit:
                 case litch::ui::kFieldStorage:
+                case litch::ui::kFieldLanguage:
                     adjustNumeric(ui.SelectedSettingsField(), 1, true);
                     break;
                 case litch::ui::kFieldAutoInstall:
@@ -445,7 +466,7 @@ int main() {
                     char buf[1024];
                     strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
                     buf[sizeof(buf) - 1] = '\0';
-                    if (litch::platform::ShowTextInput("Download URL (.pkg)", buf, sizeof(buf))) {
+                    if (litch::platform::ShowTextInput(litch::app::T("Download URL (.pkg)"), buf, sizeof(buf))) {
                         std::string entered = Trim(buf);
                         if (entered.rfind("http://", 0) != 0 && entered.rfind("https://", 0) != 0) {
                             log.Warn("ime: invalid URL ignored (must start with http:// or https://)");
@@ -487,26 +508,26 @@ int main() {
             }
             if (!existingUpdatePath.empty() && !u.done) {
                 updater.MarkDownloaded(existingUpdatePath);
-                noticeText = "Finalizing downloaded update...";
+                noticeText = litch::app::T("Finalizing downloaded update...");
             } else if (!u.done) {
                 litch::util::EnsureDir("/data/pkg");
                 if (downloads.AddUrlTo(u.pkgUrl, "/data/pkg")) {
                     updater.MarkDownloading();
-                    noticeText = "Update download queued";
+                    noticeText = litch::app::T("Update download queued");
                 } else {
-                    noticeText = "Could not queue the update download";
+                    noticeText = litch::app::T("Could not queue the update download");
                 }
             }
             noticeUntilFrame = frame + 600;
         }
         if (actions.speedStop) {
             speedTest.Stop();
-            noticeText = "Speed test stopped";
+            noticeText = litch::app::T("Speed test stopped");
             noticeUntilFrame = frame + 600;
         } else if (actions.speedRun) {
             noticeText = speedTest.Start(actions.speedProfile, settings.split)
-                             ? "Speed test running..."
-                             : "Speed test could not start";
+                             ? litch::app::T("Speed test running...")
+                             : litch::app::T("Speed test could not start");
             noticeUntilFrame = frame + 600;
         }
         if (actions.menuChosen) {
@@ -554,7 +575,7 @@ int main() {
                     char buf[1024];
                     strncpy(buf, "/data/pkg", sizeof(buf) - 1);
                     buf[sizeof(buf) - 1] = '\0';
-                    if (litch::platform::ShowTextInput("Destination directory", buf,
+                    if (litch::platform::ShowTextInput(litch::app::T("Destination directory"), buf,
                                                        sizeof(buf))) {
                         std::string dest = Trim(buf);
                         if (!dest.empty()) {

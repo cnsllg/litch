@@ -1,11 +1,13 @@
 #include "ui/job_menu.h"
 
+#include "app/i18n.h"
+
 namespace litch::ui {
 
 std::vector<JobMenuItem> BuildJobMenuItems(const std::string& statusText, bool hasDebugUrl) {
     std::vector<JobMenuItem> items;
     auto jobItem = [&items](const char* label, JobAction action) {
-        items.push_back(JobMenuItem{label, action, true});
+        items.push_back(JobMenuItem{app::T(label), action, true});
     };
 
     if (statusText == "active" || statusText == "waiting") {
@@ -44,7 +46,8 @@ std::vector<JobMenuItem> BuildJobMenuItems(const std::string& statusText, bool h
         jobItem("Delete", JobAction::Delete);
     }
 
-    items.push_back(JobMenuItem{"Add from Debug URL", JobAction::AddDebugUrl, hasDebugUrl});
+    items.push_back(
+        JobMenuItem{app::T("Add from Debug URL"), JobAction::AddDebugUrl, hasDebugUrl});
     return items;
 }
 

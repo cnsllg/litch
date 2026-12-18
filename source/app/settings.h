@@ -22,6 +22,7 @@ struct Settings {
     bool auto_install = true;
     bool delete_pkg_after_install = false;
     bool update_check_on_start = true;  // ask GitHub for a newer release at startup
+    std::string language = "en";       // UI language: "en" or "id" (app/i18n)
     std::string debug_url;  // Phase 3 test URL (config "debug.debug_url", not part of the main schema)
 };
 

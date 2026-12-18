@@ -1,5 +1,7 @@
 #include "ui/ui_main.h"
 
+#include "app/i18n.h"
+
 #include <stdio.h>
 
 #include <orbis/Pad.h>
@@ -37,7 +39,7 @@ const Color kBlack{0x00, 0x00, 0x00};
 const Color kDivider{0x2A, 0x38, 0x4C};
 
 std::string FormatBytes(long long bytes) {
-    if (bytes < 0) return "unknown";
+    if (bytes < 0) return app::T("unknown");
     char buf[64];
     if (bytes >= (1LL << 30)) {
         snprintf(buf, sizeof(buf), "%.2f GiB", bytes / 1073741824.0);
@@ -58,7 +60,7 @@ std::string FormatPercent(int64_t done, int64_t total) {
     return buf;
 }
 
-std::string YesNo(bool v) { return v ? "Yes" : "No"; }
+std::string YesNo(bool v) { return app::T(v ? "Yes" : "No"); }
 
 std::string TruncateToWidth(Renderer& r, const std::string& text, int pixelSize, int maxWidth) {
     if (r.TextWidth(text, pixelSize) <= maxWidth) return text;
@@ -144,15 +146,17 @@ std::string FileExtensionUpper(const std::string& filename) {
 }
 
 std::string JobStatusWord(const UiJob& j) {
-    if (j.statusText == "active") return "Downloading";
-    if (j.statusText == "waiting") return "Waiting";
-    if (j.statusText == "paused") return "Paused";
-    if (j.statusText == "complete") return "Complete";
-    if (j.statusText == "installing") return "Installing";
-    if (j.statusText == "waiting_install") return "Waiting for install";
-    if (j.statusText == "installed") return "Installed";
-    if (j.statusText == "install_failed") return "Install failed";
-    if (j.statusText == "error" || j.statusText == "failed_verify") return "Failed";
+    // Internal statuses stay English (job_db); only the shown word is
+    // translated.
+    if (j.statusText == "active") return app::T("Downloading");
+    if (j.statusText == "waiting") return app::T("Waiting");
+    if (j.statusText == "paused") return app::T("Paused");
+    if (j.statusText == "complete") return app::T("Complete");
+    if (j.statusText == "installing") return app::T("Installing");
+    if (j.statusText == "waiting_install") return app::T("Waiting for install");
+    if (j.statusText == "installed") return app::T("Installed");
+    if (j.statusText == "install_failed") return app::T("Install failed");
+    if (j.statusText == "error" || j.statusText == "failed_verify") return app::T("Failed");
     return j.statusText;
 }
 
@@ -327,7 +331,7 @@ void Ui::DrawActionMenu(const UiModel& model, bool dimBackground) {
     const int mtop = (1080 - mh) / 2;
     renderer_.FillRoundedRect(mx, mtop, mw, mh, 20, Color{0x22, 0x30, 0x48});
     std::string title = menuJob ? TruncateToWidth(renderer_, menuJob->filename, 26, mw - 56)
-                                : std::string("Actions");
+                                : std::string(app::T("Actions"));
     renderer_.DrawText(mx + 28, mtop + 24, 26, kText, title);
     if (menuJob) {
         renderer_.DrawText(mx + 28, mtop + 58, 20, kDim, JobStatusWord(*menuJob));
@@ -355,17 +359,19 @@ void Ui::DrawUpdateDialog(const UiModel& model, bool dimBackground) {
     const int x = (1920 - w) / 2;
     const int y = (1080 - h) / 2;
     renderer_.FillRoundedRect(x, y, w, h, 20, Color{0x22, 0x30, 0x48});
-    renderer_.DrawText(x + 32, y + 28, 30, kText, "Update");
+    renderer_.DrawText(x + 32, y + 28, 30, kText, app::T("Update"));
     if (updateDialogKind_ == 1) {
-        renderer_.DrawText(x + 32, y + 92, 28, kTileText,
-                           "New version v" + model.update.latestVersion + " is available.");
-        renderer_.DrawText(x + 32, y + 140, 28, kTileText, "Download it now?");
-        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, "X: Download    O: Later");
+        renderer_.DrawText(
+            x + 32, y + 92, 28, kTileText,
+            app::TF("New version v%s is available.", model.update.latestVersion.c_str()));
+        renderer_.DrawText(x + 32, y + 140, 28, kTileText, app::T("Download it now?"));
+        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, app::T("X: Download    O: Later"));
     } else {
-        renderer_.DrawText(x + 32, y + 92, 28, kTileText, "Update downloaded.");
-        renderer_.DrawText(x + 32, y + 140, 28, kTileText,
-                           "Close Litch, then install it from GoldHEN Package Installer.");
-        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, "X: OK");
+        renderer_.DrawText(x + 32, y + 92, 28, kTileText, app::T("Update downloaded."));
+        renderer_.DrawText(
+            x + 32, y + 140, 28, kTileText,
+            app::T("Close Litch, then install it from GoldHEN Package Installer."));
+        renderer_.DrawText(x + 32, y + h - 64, 24, kDim, app::T("X: OK"));
     }
 }
 
@@ -387,7 +393,8 @@ void Ui::Draw(const UiModel& model) {
         // navigation, instead of the whole scene every frame.
         renderer_.RestoreFrame();
         DrawActionMenu(model, false);
-        renderer_.DrawText(40, 1026, 24, kDim, "Up/Down select | X confirm | Circle back");
+        renderer_.DrawText(40, 1026, 24, kDim,
+                           app::T("Up/Down select | X confirm | Circle back"));
         return;
     }
     renderer_.Clear(kBg);
@@ -396,7 +403,7 @@ void Ui::Draw(const UiModel& model) {
     // one plain status line at right (no chips/badges).
     renderer_.FillRect(0, 0, 1920, 92, kPanel);
     renderer_.DrawText(48, 20, 48, kText, "Litch");
-    const char* tabs[4] = {"Queue", "Settings", "Speed", "Log"};
+    const char* tabs[4] = {app::T("Queue"), app::T("Settings"), app::T("Speed"), app::T("Log")};
     int tx = 330;
     for (int i = 0; i < 4; ++i) {
         int w = renderer_.TextWidth(tabs[i], 32);
@@ -405,13 +412,13 @@ void Ui::Draw(const UiModel& model) {
         tx += w + 56;
     }
     {
-        std::string engineText = model.engineFailed   ? "Engine FAILED"
-                                 : model.engineReady  ? "Engine ready"
-                                                      : "Engine starting";
+        std::string engineText = model.engineFailed   ? app::T("Engine FAILED")
+                                 : model.engineReady  ? app::T("Engine ready")
+                                                      : app::T("Engine starting");
         std::string right = engineText + "  |  " +
-                            (model.telegramStatus.empty() ? std::string("Telegram off")
+                            (model.telegramStatus.empty() ? std::string(app::T("Telegram off"))
                                                           : model.telegramStatus) +
-                            "  |  " + FormatBytes(model.freeBytes) + " free";
+                            "  |  " + app::TF("%s free", FormatBytes(model.freeBytes).c_str());
         int rw = renderer_.TextWidth(right, 24);
         renderer_.DrawText(1920 - 48 - rw, 34, 24, model.engineFailed ? kBad : kDim, right);
     }
@@ -428,7 +435,7 @@ void Ui::Draw(const UiModel& model) {
         // status is plain colored text.
         const std::string dir = s && !s->download_dir.empty() ? s->download_dir
                                                               : paths::DownloadsDir();
-        renderer_.DrawText(48, 124, 38, kText, "Downloads");
+        renderer_.DrawText(48, 124, 38, kText, app::T("Downloads"));
         {
             int downloading = 0;
             int paused = 0;
@@ -438,9 +445,8 @@ void Ui::Draw(const UiModel& model) {
                 else if (j.statusText == "paused") ++paused;
                 else if (j.statusText == "installed") ++installed;
             }
-            char summary[128];
-            snprintf(summary, sizeof(summary), "%d downloading  |  %d paused  |  %d installed",
-                     downloading, paused, installed);
+            const std::string summary = app::TF(
+                "%d downloading | %d paused | %d installed", downloading, paused, installed);
             int sw = renderer_.TextWidth(summary, 23);
             renderer_.DrawText(1920 - 48 - sw, 138, 23, kDim, summary);
         }
@@ -454,10 +460,10 @@ void Ui::Draw(const UiModel& model) {
         }
         renderer_.FillRoundedRect(leftX, panelY, leftW, panelH, 20, kPanelBg);
         renderer_.FillRoundedRect(rightX, panelY, rightW, panelH, 20, kPanelBg);
-        renderer_.DrawText(leftX + 24, panelY + 22, 20, kDim, "QUEUE");
-        renderer_.DrawText(rightX + 24, panelY + 22, 20, kDim, "OVERVIEW");
+        renderer_.DrawText(leftX + 24, panelY + 22, 20, kDim, app::T("QUEUE"));
+        renderer_.DrawText(rightX + 24, panelY + 22, 20, kDim, app::T("OVERVIEW"));
         if (model.resolving) {
-            const char* resolving = "Resolving URL...";
+            const char* resolving = app::T("Resolving URL...");
             int rw = renderer_.TextWidth(resolving, 20);
             renderer_.DrawText(leftX + leftW - 24 - rw, panelY + 22, 20, kWarn, resolving);
         }
@@ -498,11 +504,12 @@ void Ui::Draw(const UiModel& model) {
         };
 
         if (model.jobs.empty()) {
-            renderer_.DrawText(leftX + 24, panelY + 80, 28, kText, "No downloads yet.");
-            renderer_.DrawText(leftX + 24, panelY + 122, 24, kDim,
-                               "Triangle: actions / add from Debug URL (set in Settings)");
+            renderer_.DrawText(leftX + 24, panelY + 80, 28, kText, app::T("No downloads yet."));
+            renderer_.DrawText(
+                leftX + 24, panelY + 122, 24, kDim,
+                app::T("Triangle: actions / add from Debug URL (set in Settings)"));
             renderer_.DrawText(rightX + 24, panelY + 80, 24, kDim,
-                               "Select a download to see its details.");
+                               app::T("Select a download to see its details."));
         } else {
             if (selected_ >= (int)model.jobs.size()) selected_ = (int)model.jobs.size() - 1;
             if (selected_ < 0) selected_ = 0;
@@ -544,7 +551,8 @@ void Ui::Draw(const UiModel& model) {
                     statusLine = FormatPercent(j.done, j.total);
                     if (j.speed > 0) statusLine += "  |  " + FormatSpeed(j.speed);
                 } else if (j.statusText == "paused") {
-                    statusLine = "Paused  |  " + FormatPercent(j.done, j.total);
+                    statusLine = std::string(app::T("Paused")) + "  |  " +
+                                 FormatPercent(j.done, j.total);
                 } else {
                     statusLine = statusWord(j);
                 }
@@ -593,15 +601,19 @@ void Ui::Draw(const UiModel& model) {
                 bool dim;
             };
             std::vector<MetaRow> meta;
-            meta.push_back({"Downloaded", FormatBytes(j.done), false});
-            meta.push_back({"Total size", j.total > 0 ? FormatBytes(j.total) : std::string("unknown"),
+            meta.push_back({app::T("Downloaded"), FormatBytes(j.done), false});
+            meta.push_back({app::T("Total size"),
+                            j.total > 0 ? FormatBytes(j.total) : std::string(app::T("unknown")),
                             j.total <= 0});
-            meta.push_back({"Progress", FormatPercent(j.done, j.total), false});
-            meta.push_back({"Speed", j.speed > 0 ? FormatSpeed(j.speed) : std::string("-"), j.speed <= 0});
+            meta.push_back({app::T("Progress"), FormatPercent(j.done, j.total), false});
+            meta.push_back({app::T("Speed"), j.speed > 0 ? FormatSpeed(j.speed) : std::string("-"),
+                            j.speed <= 0});
             std::string eta = FormatEta(j.done, j.total, j.speed);
-            meta.push_back({"Time remaining", eta.empty() ? std::string("-") : eta, eta.empty()});
+            meta.push_back({app::T("Time remaining"), eta.empty() ? std::string("-") : eta,
+                            eta.empty()});
             std::string host = HostLabel(j.originUrl);
-            meta.push_back({"Source", host.empty() ? std::string("-") : host, host.empty()});
+            meta.push_back({app::T("Source"), host.empty() ? std::string("-") : host,
+                            host.empty()});
             if (!j.contentId.empty()) meta.push_back({"Content ID", j.contentId, true});
             if (!j.titleId.empty()) meta.push_back({"Title ID", j.titleId, true});
             {
@@ -609,7 +621,7 @@ void Ui::Draw(const UiModel& model) {
                                            ? j.path
                                            : dir + "/" + (j.subdir.empty() ? "" : j.subdir + "/") +
                                                  j.filename;
-                meta.push_back({"File", filePath, true});
+                meta.push_back({app::T("File"), filePath, true});
             }
             int my = trackY + 38;
             for (size_t mi = 0; mi < meta.size(); ++mi) {
@@ -643,7 +655,7 @@ void Ui::Draw(const UiModel& model) {
                     renderer_.FillRect(dx, logY - 10, dw, 1, kDivider);
                     renderer_.DrawText(dx, logY, 20, kDim, "LOG");
                     if (j.logLines.empty()) {
-                        renderer_.DrawText(dx, logY + 30, 20, kDim, "No log yet.");
+                        renderer_.DrawText(dx, logY + 30, 20, kDim, app::T("No log yet."));
                     } else {
                         int shown = maxLines < (int)j.logLines.size()
                                         ? maxLines
@@ -662,9 +674,11 @@ void Ui::Draw(const UiModel& model) {
         }
 
         {
-            std::string dirText = TruncateToWidth(renderer_, "Download dir: " + dir, 22, 620);
+            std::string dirText =
+                TruncateToWidth(renderer_, app::TF("Download dir: %s", dir.c_str()), 22, 620);
             renderer_.DrawText(leftX + 24, panelY + panelH - 46, 22, kDim, dirText);
-            std::string freeText = "Free space: " + FormatBytes(model.freeBytes);
+            std::string freeText =
+                app::TF("Free space: %s", FormatBytes(model.freeBytes).c_str());
             int fw = renderer_.TextWidth(freeText, 22);
             renderer_.DrawText(leftX + leftW - 24 - fw, panelY + panelH - 46, 22, kDim, freeText);
         }
@@ -692,39 +706,49 @@ void Ui::Draw(const UiModel& model) {
             };
             std::vector<Row> rows;
             rows.push_back({"TELEGRAM", "", -1, true});
-            rows.push_back({"Bot token", app::MaskSecret(s->bot_token), kFieldToken});
-            rows.push_back({"Chat ID",
-                            s->allowed_chat_id == 0 ? std::string("Not paired")
-                                                    : std::to_string(s->allowed_chat_id)});
-            rows.push_back({"Status", model.telegramStatus.empty() ? std::string("Off")
-                                                                   : model.telegramStatus});
-            rows.push_back({"Test connection",
-                            model.telegramTestStatus.empty() ? std::string("Press X to test")
-                                                             : model.telegramTestStatus,
+            rows.push_back({app::T("Bot token"), app::MaskSecret(s->bot_token), kFieldToken});
+            rows.push_back({app::T("Chat ID"),
+                            s->allowed_chat_id == 0
+                                ? std::string(app::T("Not paired"))
+                                : std::to_string(s->allowed_chat_id)});
+            rows.push_back({app::T("Status"), model.telegramStatus.empty()
+                                                  ? std::string(app::T("Off"))
+                                                  : model.telegramStatus});
+            rows.push_back({app::T("Test connection"),
+                            model.telegramTestStatus.empty()
+                                ? std::string(app::T("Press X to test"))
+                                : model.telegramTestStatus,
                             kFieldTest});
             if (!model.pairCodeText.empty()) {
-                rows.push_back({"Pairing code", model.pairCodeText, -1, false, true});
+                rows.push_back({app::T("Pairing code"), model.pairCodeText, -1, false, true});
             }
-            rows.push_back({"DOWNLOADS", "", -1, true});
-            rows.push_back({"Max concurrent", std::to_string(s->max_concurrent),
+            rows.push_back({app::T("DOWNLOADS"), "", -1, true});
+            rows.push_back({app::T("Max concurrent"), std::to_string(s->max_concurrent),
                             kFieldConcurrent});
-            rows.push_back({"Connections per file", std::to_string(s->split), kFieldSplit});
+            rows.push_back(
+                {app::T("Connections per file"), std::to_string(s->split), kFieldSplit});
             {
-                std::string storageText = paths::StorageLabel(s->storage_target);
+                const std::string label = paths::StorageLabel(s->storage_target);
+                std::string storageText = label == "Internal" ? app::T("Internal") : label;
                 bool connected = s->storage_target == "internal";
                 for (const auto& t : model.storageTargets) {
                     if (t == s->storage_target) connected = true;
                 }
-                if (!connected) storageText += " (not connected)";
-                rows.push_back({"Download storage", storageText, kFieldStorage});
+                if (!connected) storageText = app::TF("%s (not connected)", storageText.c_str());
+                rows.push_back({app::T("Download storage"), storageText, kFieldStorage});
             }
-            rows.push_back({"Auto-install", YesNo(s->auto_install), kFieldAutoInstall});
-            rows.push_back(
-                {"Delete pkg after install", YesNo(s->delete_pkg_after_install), kFieldDeletePkg});
-            rows.push_back({"TOOLS", "", -1, true});
-            rows.push_back({"Debug URL",
+            rows.push_back({app::T("Auto-install"), YesNo(s->auto_install), kFieldAutoInstall});
+            rows.push_back({app::T("Delete pkg after install"),
+                            YesNo(s->delete_pkg_after_install), kFieldDeletePkg});
+            rows.push_back({"INTERFACE", "", -1, true});
+            rows.push_back({app::T("Language"),
+                            s->language == "id" ? std::string("Bahasa Indonesia")
+                                                : std::string("English"),
+                            kFieldLanguage});
+            rows.push_back({app::T("TOOLS"), "", -1, true});
+            rows.push_back({app::T("Debug URL"),
                             s->debug_url.empty()
-                                ? std::string("Not set")
+                                ? std::string(app::T("Not set"))
                                 : TruncateToWidth(renderer_, s->debug_url, 30, 760),
                             kFieldDebugUrl});
 
@@ -756,15 +780,18 @@ void Ui::Draw(const UiModel& model) {
             // on every row.
             const char* hint = "";
             switch (settingsField_) {
-                case kFieldToken: hint = "X: edit bot token"; break;
-                case kFieldTest: hint = "X: test the bot connection"; break;
+                case kFieldToken: hint = app::T("X: edit bot token"); break;
+                case kFieldTest: hint = app::T("X: test the bot connection"); break;
                 case kFieldConcurrent:
-                    hint = "Left/Right: adjust (applies on restart)"; break;
-                case kFieldSplit: hint = "Left/Right: adjust (applies on restart)"; break;
-                case kFieldStorage: hint = "Left/Right: choose download disk (new jobs only)"; break;
-                case kFieldAutoInstall: hint = "X: toggle"; break;
-                case kFieldDeletePkg: hint = "X: toggle"; break;
-                case kFieldDebugUrl: hint = "X: edit URL"; break;
+                    hint = app::T("Left/Right: adjust (applies on restart)"); break;
+                case kFieldSplit:
+                    hint = app::T("Left/Right: adjust (applies on restart)"); break;
+                case kFieldStorage:
+                    hint = app::T("Left/Right: choose download disk (new jobs only)"); break;
+                case kFieldAutoInstall: hint = app::T("X: toggle"); break;
+                case kFieldDeletePkg: hint = app::T("X: toggle"); break;
+                case kFieldLanguage: hint = app::T("Left/Right: choose language"); break;
+                case kFieldDebugUrl: hint = app::T("X: edit URL"); break;
                 default: break;
             }
             renderer_.DrawText(kLabelX, y + 4, 24, kAccent, hint);
@@ -773,7 +800,8 @@ void Ui::Draw(const UiModel& model) {
                 renderer_.DrawText(kLabelX, y + 38, 24, kAccent,
                                    TruncateToWidth(renderer_, model.noticeText, 24, 1350));
             }
-            renderer_.DrawText(kLabelX, 988, 20, kDim, "Config: " + paths::ConfigPath());
+            renderer_.DrawText(kLabelX, 988, 20, kDim,
+                               app::TF("Config: %s", paths::ConfigPath().c_str()));
 
             // Web configuration QR (right side): scan with the phone to
             // open the config page; URL split so the token stays visible.
@@ -810,34 +838,37 @@ void Ui::Draw(const UiModel& model) {
                 // Setup help lives under the QR block, not across the list.
                 int hy = qrY + qrPx + 110;
                 renderer_.DrawText(qrX, hy, 22, kDim,
-                                   "New bot: @BotFather > /newbot,");
+                                   app::T("New bot: @BotFather > /newbot,"));
                 renderer_.DrawText(qrX, hy + 32, 22, kDim,
-                                   "then paste the token here or on the TV.");
+                                   app::T("then paste the token here or on the TV."));
                 renderer_.DrawText(qrX, hy + 76, 22, kDim,
-                                   "Pairing: message your bot, then");
+                                   app::T("Pairing: message your bot, then"));
                 renderer_.DrawText(qrX, hy + 108, 22, kDim,
-                                   "reply /pair <code shown above>.");
+                                   app::T("reply /pair <code shown above>."));
             }
         }
     } else if (tab_ == 2) {
         // Speed test: discard-mode throughput probe (nothing written
         // to disk). Same row system as Settings: label left, result at
         // a fixed tab stop, one hint line for the selected row.
-        renderer_.DrawText(40, 130, 36, kText, "Speed test");
-        renderer_.DrawText(40, 178, 24, kDim,
-                           "Downloads from Debian's mirrors as fast as it can and then");
-        renderer_.DrawText(40, 210, 24, kDim, "throws the data away. Nothing is saved to disk.");
+        renderer_.DrawText(40, 130, 36, kText, app::T("Speed test"));
+        renderer_.DrawText(
+            40, 178, 24, kDim,
+            app::T("Downloads from Debian's mirrors as fast as it can and then"));
+        renderer_.DrawText(40, 210, 24, kDim,
+                           app::T("throws the data away. Nothing is saved to disk."));
 
         const auto& snap = model.speed;
         char buf[256];
         if (snap.running) {
             snprintf(buf, sizeof(buf), "%.1f Mbps", snap.mbps);
             renderer_.DrawText(40, 252, 64, kText, buf);
-            snprintf(buf, sizeof(buf),
-                     "%s  |  %d connections  |  %.0f / %.0f s  |  peak %.1f Mbps",
-                     FormatBytes((long long)snap.bytes).c_str(), snap.connections,
-                     snap.elapsedSec, snap.durationSec, snap.peakMbps);
-            renderer_.DrawText(40, 332, 24, kDim, buf);
+            renderer_.DrawText(
+                40, 332, 24, kDim,
+                app::TF("%s  |  %d connections  |  %.0f / %.0f s  |  peak %.1f Mbps",
+                        FormatBytes((long long)snap.bytes).c_str(), snap.connections,
+                        snap.elapsedSec, snap.durationSec, snap.peakMbps)
+                    .c_str());
             const int barW = 900;
             const double frac = snap.durationSec > 0 ? snap.elapsedSec / snap.durationSec : 0.0;
             renderer_.FillRoundedRect(40, 372, barW, 14, 7, kSetRowBg);
@@ -845,7 +876,7 @@ void Ui::Draw(const UiModel& model) {
                                       kAccent);
         } else {
             renderer_.DrawText(40, 262, 30, kDim,
-                               "Select a test with Up/Down and press X to run it.");
+                               app::T("Select a test with Up/Down and press X to run it."));
         }
 
         const int kRowX = 24;
@@ -860,29 +891,27 @@ void Ui::Draw(const UiModel& model) {
             renderer_.FillRoundedRect(kRowX, y - 8, kRowW, 44, 12,
                                       selected ? kSetRowSel : kSetRowBg);
             if (selected) renderer_.FillRect(kRowX, y - 2, 5, 32, kAccent);
-            std::string label = profiles[i].label;
+            std::string label = app::T(profiles[i].label);
             if (profiles[i].useSplitConnections && s) {
                 label += " x" + std::to_string(s->split);
             }
             renderer_.DrawText(kLabelX, y, 30, selected ? kText : kTileText, label);
 
-            std::string value = "Not run";
+            std::string value = app::T("Not run");
             Color valueColor = kDim;
             const bool runningThis = snap.running && snap.profileIndex == (int)i;
             const bool failed = i < snap.results.size() && !snap.results[i].ok &&
                                 !snap.results[i].error.empty();
             if (runningThis) {
-                value = "Running...";
+                value = app::T("Running...");
                 valueColor = kAccent;
             } else if (failed) {
-                value = "Failed: " + snap.results[i].error;
+                value = app::TF("Failed: %s", snap.results[i].error.c_str());
                 valueColor = kBad;
             } else if (i < snap.results.size() && snap.results[i].ok) {
-                snprintf(buf, sizeof(buf), "%.1f Mbps  |  %s  |  %d conn",
-                         snap.results[i].mbps,
-                         FormatBytes((long long)snap.results[i].bytes).c_str(),
-                         snap.results[i].connections);
-                value = buf;
+                value = app::TF("%.1f Mbps  |  %s  |  %d conn", snap.results[i].mbps,
+                                FormatBytes((long long)snap.results[i].bytes).c_str(),
+                                snap.results[i].connections);
                 valueColor = kText;
             }
             renderer_.DrawText(kValueX, y, 30, valueColor,
@@ -890,14 +919,14 @@ void Ui::Draw(const UiModel& model) {
             y += 50;
         }
         renderer_.DrawText(kLabelX, y + 4, 24, kAccent,
-                           snap.running ? "X: stop test"
-                                        : "X: run selected test (10-15 seconds)");
+                           snap.running ? app::T("X: stop test")
+                                        : app::T("X: run selected test (10-15 seconds)"));
     } else {
         // Log: one line per entry, truncated to the screen width, with
         // warnings and errors called out by color.
-        renderer_.DrawText(40, 130, 36, kText, "Log");
+        renderer_.DrawText(40, 130, 36, kText, app::T("Log"));
         renderer_.DrawText(40, 178, 24, kDim,
-                           "Latest application log lines (secrets are redacted).");
+                           app::T("Latest application log lines (secrets are redacted)."));
         int y = 224;
         for (const auto& l : model.logLines) {
             if (y > 986) break;
@@ -908,17 +937,21 @@ void Ui::Draw(const UiModel& model) {
             y += 30;
         }
         if (model.logLines.empty()) {
-            renderer_.DrawText(40, 224, 26, kDim, "(empty)");
+            renderer_.DrawText(40, 224, 26, kDim, app::T("(empty)"));
         }
     }
 
     // Footer per tab
     renderer_.FillRect(0, 1010, 1920, 3, kDim);
-    const char* footer = "L1/R1 tab | Options exit";
-    if (tab_ == 0) footer = "L1/R1 tab | Triangle actions | Options exit";
-    if (menuOpen_) footer = "Up/Down select | X confirm | Circle back";
-    if (tab_ == 1) footer = "L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit";
-    if (tab_ == 2) footer = "L1/R1 tab | Up/Down select | X run/stop test | Options exit";
+    const char* footer = app::T("L1/R1 tab | Options exit");
+    if (tab_ == 0) footer = app::T("L1/R1 tab | Triangle actions | Options exit");
+    if (menuOpen_) footer = app::T("Up/Down select | X confirm | Circle back");
+    if (tab_ == 1) {
+        footer = app::T("L1/R1 tab | Up/Down select | X confirm | Left/Right adjust | Options exit");
+    }
+    if (tab_ == 2) {
+        footer = app::T("L1/R1 tab | Up/Down select | X run/stop test | Options exit");
+    }
     renderer_.DrawText(40, 1026, 24, kDim, footer);
 
     // Startup update dialog on top of everything (Apollo pattern):

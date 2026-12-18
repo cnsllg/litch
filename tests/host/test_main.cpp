@@ -4,8 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <set>
 #include <string>
 
+#include "app/i18n.h"
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "app/settings.h"
@@ -91,6 +93,39 @@ int main() {
     CHECK(litch::app::MaskSecret("") == "(not set)");
     CHECK(litch::app::MaskSecret("abc") == "****");
     CHECK(litch::app::MaskSecret("123456789:AAsecret") == "*****cret");
+
+    // i18n: English source lookup, Indonesian catalog, safe fallback
+    {
+        using namespace litch::app;
+        SetLanguage(Language::English);
+        CHECK(std::string(T("Queue")) == "Queue");
+        CHECK(std::string(T("no such key")) == "no such key");
+        SetLanguage(Language::Indonesian);
+        CHECK(std::string(T("Queue")) == "Antrean");
+        CHECK(std::string(T("Settings")) == "Pengaturan");
+        CHECK(std::string(T("Yes")) == "Ya");
+        CHECK(std::string(T("no such key")) == "no such key");  // falls back
+        CHECK(TF("Failed: %s", "x") == "Gagal: x");
+        CHECK(TF("%d downloading | %d paused | %d installed", 1, 2, 3) ==
+              "1 mengunduh | 2 jeda | 3 terinstal");
+        CHECK(TF("%s free", "1 MiB") == "1 MiB bebas");
+        CHECK(LanguageCode(Language::Indonesian) == "id");
+        Language parsed = Language::English;
+        CHECK(ParseLanguage("id", &parsed) && parsed == Language::Indonesian);
+        CHECK(!ParseLanguage("fr", &parsed));
+        // Catalog hygiene: unique, non-empty keys and translations.
+        int duplicates = 0;
+        int empties = 0;
+        std::set<std::string> seen;
+        for (const auto& [en, id] : CatalogEntries()) {
+            if (!seen.insert(en).second) ++duplicates;
+            if (en.empty() || id.empty()) ++empties;
+        }
+        CHECK(duplicates == 0);
+        CHECK(empties == 0);
+        CHECK(!CatalogEntries().empty());
+        SetLanguage(Language::English);  // later tests expect English labels
+    }
 
     // NormalizeBotToken: recover a token from messy pastes
     {
