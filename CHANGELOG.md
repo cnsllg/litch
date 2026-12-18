@@ -5,13 +5,32 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.3] - 2026-12-18
 
 ### Added
 - UI localization (i18n) with English and Bahasa Indonesia: the Language row
-  in Settings switches immediately. English source strings are the lookup
-  keys with safe fallback; log lines, persisted job statuses and technical
-  identifiers stay English for stable diagnostics.
+  in Settings switches immediately and covers the TV interface, the Telegram
+  bot messages and the web configuration page. English source strings are
+  the lookup keys with safe fallback; log lines, persisted job statuses and
+  technical identifiers stay English for stable diagnostics.
+
+### Changed
+- Settings page redesigned: grouped sections (Telegram, Downloads,
+  Interface, Tools), labels in a left column with values aligned at a fixed
+  tab stop, and a single action hint for the selected row instead of inline
+  hints on every row.
+- Speed tab results and Log page tidied to the same row system: aligned
+  two-column results, truncated log lines, and warnings/errors color-coded.
+
+### Fixed
+- Settings navigation skipped the Download storage row (the field order
+  differed from the display order).
+- Web configuration: bot tokens pasted together with BotFather text,
+  backticks or invisible characters are recovered before validation; a
+  rejected save keeps the typed values; 400 responses carry clearer
+  messages.
+- Web configuration pairing help stayed English in Indonesian mode
+  (catalog key did not match the HTML-escaped source string).
 
 ## [1.0.2] - 2026-12-17
 
