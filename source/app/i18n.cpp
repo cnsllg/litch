@@ -251,6 +251,55 @@ const Entry kIndonesian[] = {
      "Package Installer.",
      "Pembaruan Litch terunduh ke /data/pkg. Tutup Litch, lalu instal dari GoldHEN "
      "Package Installer."},
+    // Web configuration page (Fase C)
+    {"Litch configuration", "Konfigurasi Litch"},
+    {"Telegram status", "Status Telegram"},
+    {"Pairing code (also on TV)", "Kode pairing (juga di TV)"},
+    {"Bot test", "Tes bot"},
+    {"Bot token (currently %s)", "Token bot (saat ini %s)"},
+    {"Leave blank to keep the current token", "Kosongkan untuk mempertahankan token saat ini"},
+    {"Max concurrent downloads", "Maks. unduhan bersamaan"},
+    {"Connections per file (split)", "Koneksi per file (split)"},
+    {"Install automatically after download", "Instal otomatis setelah unduh"},
+    {"Delete the .pkg file after successful install", "Hapus file .pkg setelah instal berhasil"},
+    {"Check for Litch updates on start", "Periksa pembaruan Litch saat mulai"},
+    {"Save settings", "Simpan pengaturan"},
+    {"Test bot connection", "Uji koneksi bot"},
+    {"New bot: in Telegram open @BotFather, send /newbot, follow the steps, then paste the "
+     "token here.",
+     "Bot baru: di Telegram buka @BotFather, kirim /newbot, ikuti langkahnya, lalu tempel "
+     "tokennya di sini."},
+    {"Pairing: send any message to your bot, read the 6-digit code on the TV, then reply "
+     "/pair <code>.",
+     "Pairing: kirim pesan apa saja ke bot, baca kode 6 digit di TV, lalu balas /pair <kode>."},
+    {"Litch web configuration", "Konfigurasi web Litch"},
+    {"Open the web address shown on the PS4 Settings screen (QR code) to configure Litch "
+     "from this phone.",
+     "Buka alamat web yang tampil di layar Pengaturan PS4 (kode QR) untuk mengatur Litch "
+     "dari ponsel ini."},
+    {"Not found", "Tidak ditemukan"},
+    {"Unknown address.", "Alamat tidak dikenal."},
+    {"Saved", "Tersimpan"},
+    {"Settings saved and are being applied on the PS4 now. If the bot token changed, "
+     "Telegram reconnects automatically.",
+     "Pengaturan tersimpan dan sedang diterapkan di PS4. Bila token bot berubah, Telegram "
+     "tersambung ulang otomatis."},
+    {"Back to the form", "Kembali ke form"},
+    {"No bot token configured yet.", "Token bot belum diatur."},
+    {"Bot test failed: %s", "Tes bot gagal: %s"},
+    {"Bot test failed (HTTP %ld)", "Tes bot gagal (HTTP %ld)"},
+    {"No valid bot token found in the entered text (expected <bot id>:<35 characters> from "
+     "BotFather). Nothing was saved.",
+     "Tidak ditemukan token bot yang valid pada teks yang dimasukkan (format <id bot>:<35 "
+     "karakter> dari BotFather). Tidak ada yang disimpan."},
+    {"Max concurrent must be a number between 1 and 10. Nothing was saved.",
+     "Maks. bersamaan harus angka 1 sampai 10. Tidak ada yang disimpan."},
+    {"Split must be a number between 1 and 16. Nothing was saved.",
+     "Koneksi per file harus angka 1 sampai 16. Tidak ada yang disimpan."},
+    {"Invalid download storage selection. Nothing was saved.",
+     "Pilihan penyimpanan unduhan tidak valid. Tidak ada yang disimpan."},
+    {"Debug URL must start with http:// or https://. Nothing was saved.",
+     "Debug URL harus diawali http:// atau https://. Tidak ada yang disimpan."},
 };
 
 const char* Lookup(const char* key) {

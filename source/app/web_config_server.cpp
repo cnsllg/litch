@@ -14,6 +14,7 @@
 #include <map>
 #include <random>
 
+#include "app/i18n.h"
 #include "app/logger.h"
 #include "download/http_fetcher.h"
 #include "storage/paths.h"
@@ -261,9 +262,11 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
         snap = snapshot_;
     }
     const Settings s = draft ? *draft : snap.settings;
-    std::string html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+    std::string html = "<!DOCTYPE html><html lang=\"" +
+                       std::string(LanguageCode(GetLanguage())) +
+                       "\"><head><meta charset=\"utf-8\">"
                        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                       "<title>Litch configuration</title><style>"
+                       "<title>" + HtmlEscape(T("Litch configuration")) + "</title><style>"
                        "body{background:#14181d;color:#e8edf2;font-family:sans-serif;margin:24px;line-height:1.5}"
                        "label{display:block;margin-top:16px;font-weight:bold}"
                        "input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px;"
@@ -273,79 +276,96 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
                        ".banner{padding:10px 14px;border-radius:6px;margin:16px 0}"
                        ".ok{background:#14532d}.err{background:#7f1d1d}"
                        ".info{background:#1e242c;padding:12px 14px;border-radius:6px;margin-top:20px;font-size:14px}"
-                       "a{color:#7dd3fc}</style></head><body><h2>Litch configuration</h2>";
+                       "a{color:#7dd3fc}</style></head><body><h2>" +
+                       HtmlEscape(T("Litch configuration")) + "</h2>";
     if (!banner.empty()) {
         html += "<div class=\"banner " + std::string(bannerOk ? "ok" : "err") + "\">" +
                 HtmlEscape(banner) + "</div>";
     }
-    html += "<p>Telegram status: <b>" + HtmlEscape(snap.telegramStatus) + "</b>";
+    html += std::string("<p>") + HtmlEscape(T("Telegram status")) + ": <b>" +
+            HtmlEscape(snap.telegramStatus) + "</b>";
     if (!snap.pairCodeText.empty()) {
-        html += "<br>Pairing code (also on TV): <b>" + HtmlEscape(snap.pairCodeText) + "</b>";
+        html += std::string("<br>") + HtmlEscape(T("Pairing code (also on TV)")) + ": <b>" +
+                HtmlEscape(snap.pairCodeText) + "</b>";
     }
     if (!snap.testStatus.empty()) {
-        html += "<br>Bot test: <b>" + HtmlEscape(snap.testStatus) + "</b>";
+        html += std::string("<br>") + HtmlEscape(T("Bot test")) + ": <b>" +
+                HtmlEscape(snap.testStatus) + "</b>";
     }
     html += "</p>";
     html += "<form method=\"post\" action=\"/c/" + configToken_ + "/save\">";
-    html += "<label>Bot token (currently " + HtmlEscape(MaskSecret(s.bot_token)) + ")"
+    html += std::string("<label>") +
+            HtmlEscape(TF("Bot token (currently %s)", MaskSecret(s.bot_token).c_str())) +
             "<input type=\"password\" name=\"bot_token\" autocomplete=\"new-password\" "
-            "placeholder=\"Leave blank to keep the current token\"></label>";
-    html += "<label>Max concurrent downloads<input type=\"number\" name=\"max_concurrent\" min=\"1\" "
-            "max=\"10\" value=\"" +
-            std::to_string(s.max_concurrent) + "\"></label>";
-    html += "<label>Connections per file (split)<input type=\"number\" name=\"split\" min=\"1\" "
-            "max=\"16\" value=\"" +
-            std::to_string(s.split) + "\"></label>";
+            "placeholder=\"" + HtmlEscape(T("Leave blank to keep the current token")) +
+            "\"></label>";
+    html += std::string("<label>") + HtmlEscape(T("Max concurrent downloads")) +
+            "<input type=\"number\" name=\"max_concurrent\" min=\"1\" "
+            "max=\"10\" value=\"" + std::to_string(s.max_concurrent) + "\"></label>";
+    html += std::string("<label>") + HtmlEscape(T("Connections per file (split)")) +
+            "<input type=\"number\" name=\"split\" min=\"1\" "
+            "max=\"16\" value=\"" + std::to_string(s.split) + "\"></label>";
     html += "<label><input type=\"checkbox\" name=\"auto_install\"" +
-            std::string(s.auto_install ? " checked" : "") + "> Install automatically after download</label>";
+            std::string(s.auto_install ? " checked" : "") + "> " +
+            HtmlEscape(T("Install automatically after download")) + "</label>";
     html += "<label><input type=\"checkbox\" name=\"delete_pkg_after_install\"" +
-            std::string(s.delete_pkg_after_install ? " checked" : "") +
-            "> Delete the .pkg file after successful install</label>";
+            std::string(s.delete_pkg_after_install ? " checked" : "") + "> " +
+            HtmlEscape(T("Delete the .pkg file after successful install")) + "</label>";
     html += "<label><input type=\"checkbox\" name=\"update_check_on_start\"" +
-            std::string(s.update_check_on_start ? " checked" : "") +
-            "> Check for Litch updates on start</label>";
+            std::string(s.update_check_on_start ? " checked" : "") + "> " +
+            HtmlEscape(T("Check for Litch updates on start")) + "</label>";
     {
         // Disk picker only: disks currently mounted (plus the current
         // choice when its disk is not connected right now).
         std::vector<std::string> targets = snap.storageTargets;
         bool hasCurrent = false;
         for (const auto& t : targets) hasCurrent = hasCurrent || t == s.storage_target;
-        html += "<label>Download storage<select name=\"storage_target\">";
-        auto addOption = [&](const std::string& t, const std::string& suffix) {
+        html += std::string("<label>") + HtmlEscape(T("Download storage")) +
+                "<select name=\"storage_target\">";
+        auto addOption = [&](const std::string& t, bool connected) {
+            std::string label = t == "internal" ? T("Internal") : paths::StorageLabel(t);
+            if (!connected) label = TF("%s (not connected)", label.c_str());
             html += "<option value=\"" + HtmlEscape(t) + "\"" +
                     std::string(t == s.storage_target ? " selected" : "") + ">" +
-                    HtmlEscape(paths::StorageLabel(t) + suffix) + "</option>";
+                    HtmlEscape(label) + "</option>";
         };
-        addOption("internal", "");
+        addOption("internal", true);
         for (const auto& t : targets) {
-            if (t != "internal") addOption(t, "");
+            if (t != "internal") addOption(t, true);
         }
         if (!hasCurrent && s.storage_target != "internal") {
-            addOption(s.storage_target, " (not connected)");
+            addOption(s.storage_target, false);
         }
         html += "</select></label>";
     }
-    html += "<label>Debug URL<input type=\"text\" name=\"debug_url\" value=\"" +
-            HtmlEscape(s.debug_url) + "\"></label>";
-    html += "<button type=\"submit\">Save settings</button></form>";
-    html += "<p><a href=\"/c/" + configToken_ + "/test\">Test bot connection</a></p>";
-    html += "<div class=\"info\">New bot: in Telegram open @BotFather, send /newbot, "
-            "follow the steps, then paste the token here.<br>"
-            "Pairing: send any message to your bot, read the 6-digit code on the TV, "
-            "then reply /pair &lt;code&gt;.</div>";
+    html += std::string("<label>") + HtmlEscape(T("Debug URL")) +
+            "<input type=\"text\" name=\"debug_url\" value=\"" + HtmlEscape(s.debug_url) +
+            "\"></label>";
+    html += std::string("<button type=\"submit\">") + HtmlEscape(T("Save settings")) +
+            "</button></form>";
+    html += std::string("<p><a href=\"/c/") + configToken_ + "/test\">" +
+            HtmlEscape(T("Test bot connection")) + "</a></p>";
+    html += std::string("<div class=\"info\">") +
+            T("New bot: in Telegram open @BotFather, send /newbot, follow the steps, then "
+              "paste the token here.") +
+            "<br>" +
+            T("Pairing: send any message to your bot, read the 6-digit code on the TV, then "
+              "reply /pair &lt;code&gt;.") +
+            "</div>";
     html += "</body></html>";
     return html;
 }
 
 std::string WebConfigServer::RunBotTest(const std::string& token) {
-    if (token.empty()) return "No bot token configured yet.";
+    if (token.empty()) return T("No bot token configured yet.");
     download::HttpFetcher fetcher(caCertPath_);
     telegram::TelegramClient client(fetcher, token);
     std::string username;
     telegram::ApiResult raw;
+    // "OK" stays untranslated: the caller detects success by it.
     if (client.GetMe(&username, &raw)) return "@" + username + " OK";
-    if (!raw.description.empty()) return "Bot test failed: " + raw.description;
-    return "Bot test failed (HTTP " + std::to_string(raw.httpCode) + ")";
+    if (!raw.description.empty()) return TF("Bot test failed: %s", raw.description.c_str());
+    return TF("Bot test failed (HTTP %ld)", raw.httpCode);
 }
 
 void WebConfigServer::HandleConnection(int fd) {
@@ -427,14 +447,17 @@ void WebConfigServer::HandleConnection(int fd) {
     if (pathNoQuery == "/") {
         SendResponse(fd, 200, "OK", "text/html; charset=utf-8",
                      RenderMessagePage(
-                         "Litch web configuration",
-                         "<p>Open the web address shown on the PS4 Settings screen "
-                         "(QR code) to configure Litch from this phone.</p>"));
+                         T("Litch web configuration"),
+                         std::string("<p>") +
+                             T("Open the web address shown on the PS4 Settings screen "
+                               "(QR code) to configure Litch from this phone.") +
+                             "</p>"));
         return;
     }
     if (pathNoQuery != route && pathNoQuery.rfind(route + "/", 0) != 0) {
         SendResponse(fd, 404, "Not Found", "text/html; charset=utf-8",
-                     RenderMessagePage("Not found", "<p>Unknown address.</p>"));
+                     RenderMessagePage(T("Not found"),
+                                       std::string("<p>") + T("Unknown address.") + "</p>"));
         return;
     }
     const std::string rest = pathNoQuery.substr(route.size());
@@ -533,7 +556,7 @@ void WebConfigServer::HandleConnection(int fd) {
         if (!error.empty()) {
             app::GetLogger().Warn("web: settings save rejected: %s", error.c_str());
             SendResponse(fd, 400, "Bad Request", "text/html; charset=utf-8",
-                         RenderFormPage(error, false, &next));
+                         RenderFormPage(T(error.c_str()), false, &next));
             return;
         }
         {
@@ -543,15 +566,18 @@ void WebConfigServer::HandleConnection(int fd) {
         app::GetLogger().Info("web: settings submitted from web UI (pending apply)");
         SendResponse(fd, 200, "OK", "text/html; charset=utf-8",
                      RenderMessagePage(
-                         "Saved",
-                         "<p>Settings saved and are being applied on the PS4 now. "
-                         "If the bot token changed, Telegram reconnects automatically.</p>"
-                         "<p><a href=\"/c/" + configToken_ + "/\">Back to the form</a></p>"));
+                         T("Saved"),
+                         std::string("<p>") +
+                             T("Settings saved and are being applied on the PS4 now. If the "
+                               "bot token changed, Telegram reconnects automatically.") +
+                             "</p><p><a href=\"/c/" + configToken_ + "/\">" +
+                             T("Back to the form") + "</a></p>"));
         return;
     }
 
     SendResponse(fd, 404, "Not Found", "text/html; charset=utf-8",
-                 RenderMessagePage("Not found", "<p>Unknown address.</p>"));
+                 RenderMessagePage(T("Not found"),
+                                   std::string("<p>") + T("Unknown address.") + "</p>"));
 }
 
 }  // namespace litch::app
