@@ -59,6 +59,38 @@ bool IsValidBotTokenFormat(const std::string& token) {
     return true;
 }
 
+std::string NormalizeBotToken(const std::string& input) {
+    // Tokens are pure ASCII: any non-ASCII byte is paste noise
+    // (NBSP, zero-width space, smart quotes) and is dropped so a token
+    // split by them is rejoined. ASCII whitespace stays as a separator
+    // (removing it would glue trailing words onto the token).
+    std::string filtered;
+    for (unsigned char c : input) {
+        if (c >= 0x80) continue;
+        filtered += (char)c;
+    }
+    // First "<digits>:<url-safe run>" candidate. Earlier colons in the
+    // surrounding text (e.g. "HTTP API:") have no digit run before
+    // them, and their secret run is too short, so they are skipped.
+    for (size_t i = 0; i < filtered.size(); ++i) {
+        if (filtered[i] != ':') continue;
+        size_t start = i;
+        while (start > 0 && filtered[start - 1] >= '0' && filtered[start - 1] <= '9') --start;
+        if (start == i) continue;
+        size_t end = i + 1;
+        while (end < filtered.size()) {
+            const char c = filtered[end];
+            const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                            (c >= 'a' && c <= 'z') || c == '_' || c == '-';
+            if (!ok) break;
+            ++end;
+        }
+        if (end - (i + 1) < 30) continue;
+        return filtered.substr(start, end - start);
+    }
+    return "";
+}
+
 bool ValidateConfigJson(const std::string& jsonText, std::string* errorOut) {
     cJSON* root = cJSON_Parse(jsonText.c_str());
     if (!root) {

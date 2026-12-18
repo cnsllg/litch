@@ -55,7 +55,10 @@ private:
     bool SendAll(int fd, const std::string& data);
     void SendResponse(int fd, int statusCode, const std::string& statusText,
                       const std::string& contentType, const std::string& body);
-    std::string RenderFormPage(const std::string& banner, bool bannerOk);
+    // draft (optional): values to render instead of the snapshot ones
+    // (a rejected save keeps what the user typed for the other fields).
+    std::string RenderFormPage(const std::string& banner, bool bannerOk,
+                               const Settings* draft = nullptr);
     std::string RenderMessagePage(const std::string& title, const std::string& bodyHtml);
     std::string RunBotTest(const std::string& token);
 

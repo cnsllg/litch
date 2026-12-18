@@ -92,6 +92,24 @@ int main() {
     CHECK(litch::app::MaskSecret("abc") == "****");
     CHECK(litch::app::MaskSecret("123456789:AAsecret") == "*****cret");
 
+    // NormalizeBotToken: recover a token from messy pastes
+    {
+        const std::string tok = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
+        CHECK(litch::app::NormalizeBotToken(tok) == tok);
+        CHECK(litch::app::NormalizeBotToken(
+                  "Use this token to access the HTTP API:\n" + tok + "\nKeep it secret") == tok);
+        CHECK(litch::app::NormalizeBotToken("`" + tok + "`") == tok);
+        CHECK(litch::app::NormalizeBotToken("token: " + tok + " ok") == tok);
+        // invisible characters inside the token are dropped (NBSP, zero-width)
+        CHECK(litch::app::NormalizeBotToken("123456789:" + std::string("\xC2\xA0") +
+                                            "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw") == tok);
+        CHECK(litch::app::NormalizeBotToken(std::string("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5") +
+                                            "\xE2\x80\x8B" + "PALDsaw") == tok);
+        CHECK(litch::app::NormalizeBotToken("no token here").empty());
+        CHECK(litch::app::NormalizeBotToken("123:short").empty());
+        CHECK(litch::app::NormalizeBotToken("").empty());
+    }
+
     // settings: missing file -> default created
     const std::string cfg = root + "/config.json";
     auto s0 = litch::app::LoadSettings(cfg);

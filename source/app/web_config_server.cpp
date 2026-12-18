@@ -253,13 +253,14 @@ std::string WebConfigServer::RenderMessagePage(const std::string& title,
            HtmlEscape(title) + "</h2>" + bodyHtml + "</body></html>";
 }
 
-std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bannerOk) {
+std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bannerOk,
+                                            const Settings* draft) {
     WebConfigSnapshot snap;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         snap = snapshot_;
     }
-    const Settings& s = snap.settings;
+    const Settings s = draft ? *draft : snap.settings;
     std::string html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
                        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                        "<title>Litch configuration</title><style>"
@@ -287,7 +288,7 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
     html += "</p>";
     html += "<form method=\"post\" action=\"/c/" + configToken_ + "/save\">";
     html += "<label>Bot token (currently " + HtmlEscape(MaskSecret(s.bot_token)) + ")"
-            "<input type=\"password\" name=\"bot_token\" autocomplete=\"off\" "
+            "<input type=\"password\" name=\"bot_token\" autocomplete=\"new-password\" "
             "placeholder=\"Leave blank to keep the current token\"></label>";
     html += "<label>Max concurrent downloads<input type=\"number\" name=\"max_concurrent\" min=\"1\" "
             "max=\"10\" value=\"" +
@@ -363,7 +364,9 @@ void WebConfigServer::HandleConnection(int fd) {
         if (headerEnd != std::string::npos) break;
     }
     if (headerEnd == std::string::npos) {
-        SendResponse(fd, 400, "Bad Request", "text/plain", "Bad request");
+        SendResponse(fd, 400, "Bad Request", "text/plain",
+                     "Bad request: incomplete HTTP header (or larger than 64 KB). Reload the "
+                     "page from the PS4 screen URL and try again.");
         return;
     }
     std::string headerBlock = request.substr(0, headerEnd);
@@ -382,7 +385,8 @@ void WebConfigServer::HandleConnection(int fd) {
         size_t sp1 = requestLine.find(' ');
         size_t sp2 = sp1 == std::string::npos ? std::string::npos : requestLine.find(' ', sp1 + 1);
         if (sp1 == std::string::npos || sp2 == std::string::npos) {
-            SendResponse(fd, 400, "Bad Request", "text/plain", "Bad request line");
+            SendResponse(fd, 400, "Bad Request", "text/plain",
+                         "Bad request line (malformed HTTP request).");
             return;
         }
         method = requestLine.substr(0, sp1);
@@ -481,9 +485,12 @@ void WebConfigServer::HandleConnection(int fd) {
         if (hasField("bot_token")) {
             std::string token = Trim(field("bot_token"));
             if (!token.empty()) {
+                // Recover the token from pasted BotFather text / invisible
+                // characters before validating the shape.
+                if (!IsValidBotTokenFormat(token)) token = NormalizeBotToken(token);
                 if (!IsValidBotTokenFormat(token)) {
-                    error = "Bot token format is invalid (expected <bot id>:<35 characters> "
-                            "from BotFather). Nothing was saved.";
+                    error = "No valid bot token found in the entered text (expected "
+                            "<bot id>:<35 characters> from BotFather). Nothing was saved.";
                 } else {
                     next.bot_token = token;
                 }
@@ -526,7 +533,7 @@ void WebConfigServer::HandleConnection(int fd) {
         if (!error.empty()) {
             app::GetLogger().Warn("web: settings save rejected: %s", error.c_str());
             SendResponse(fd, 400, "Bad Request", "text/html; charset=utf-8",
-                         RenderFormPage(error, false));
+                         RenderFormPage(error, false, &next));
             return;
         }
         {

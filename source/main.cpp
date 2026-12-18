@@ -399,6 +399,12 @@ int main() {
                     char buf[1024] = {};
                     if (litch::platform::ShowTextInput("Bot token", buf, sizeof(buf))) {
                         std::string entered = Trim(buf);
+                        // Recover the token from pasted BotFather text or
+                        // invisible characters before validating.
+                        if (!entered.empty() &&
+                            !litch::app::IsValidBotTokenFormat(entered)) {
+                            entered = litch::app::NormalizeBotToken(entered);
+                        }
                         if (entered.empty()) {
                             noticeText = "Bot token unchanged";
                         } else if (!litch::app::IsValidBotTokenFormat(entered)) {

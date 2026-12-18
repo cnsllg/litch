@@ -39,6 +39,13 @@ std::string MaskSecret(const std::string& secret);
 // IME/web edits and USB/web imports before saving.
 bool IsValidBotTokenFormat(const std::string& token);
 
+// Recover a token from pasted text: drops ASCII whitespace/control and
+// all non-ASCII bytes (NBSP, zero-width, smart quotes), then returns
+// the first "<digits>:<secret run>" candidate. Handles pastes of the
+// whole BotFather message, backticks, or tokens with invisible
+// characters. Empty when nothing token-like is found.
+std::string NormalizeBotToken(const std::string& input);
+
 // Validate a config.json text without applying it: must parse as JSON
 // and, when a bot token is present and non-empty, match the format
 // above. errorOut receives a human-readable reason on failure.
