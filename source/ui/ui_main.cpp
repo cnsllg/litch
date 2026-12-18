@@ -678,37 +678,37 @@ void Ui::Draw(const UiModel& model) {
     } else if (tab_ == 1) {
         renderer_.DrawText(40, 130, 36, kText, "Settings");
         if (s) {
+            // Two-column rows with fixed tab stops (like a word processor's
+            // tab stops): label on the left, value starting at kValueX for
+            // every row, so the eye reads one clean column per side. No
+            // inline "key: value (X: ...)" walls of text - the action hint
+            // for the selected row is shown once, below the list.
             struct Row {
-                std::string text;
-                int field;  // SettingsField, or -1 for display-only rows
+                std::string label;
+                std::string value;
+                int field = -1;    // SettingsField, -1 = display only
+                bool header = false;
+                bool accentValue = false;
             };
             std::vector<Row> rows;
-            char line[512];
-            rows.push_back({"Config file: " + paths::ConfigPath(), -1});
-            rows.push_back({"Bot token: " + app::MaskSecret(s->bot_token) + "  (X: edit)", kFieldToken});
-            snprintf(line, sizeof(line), "Chat ID: %lld%s", s->allowed_chat_id,
-                     s->allowed_chat_id == 0 ? " (not paired)" : "");
-            rows.push_back({line, -1});
-            rows.push_back({"Telegram: " +
-                                (model.telegramStatus.empty() ? std::string("(off)")
-                                                              : model.telegramStatus),
-                            -1});
-            rows.push_back({"Test bot connection: " +
-                                (model.telegramTestStatus.empty() ? std::string("(X to test)")
-                                                                  : model.telegramTestStatus),
+            rows.push_back({"TELEGRAM", "", -1, true});
+            rows.push_back({"Bot token", app::MaskSecret(s->bot_token), kFieldToken});
+            rows.push_back({"Chat ID",
+                            s->allowed_chat_id == 0 ? std::string("Not paired")
+                                                    : std::to_string(s->allowed_chat_id)});
+            rows.push_back({"Status", model.telegramStatus.empty() ? std::string("Off")
+                                                                   : model.telegramStatus});
+            rows.push_back({"Test connection",
+                            model.telegramTestStatus.empty() ? std::string("Press X to test")
+                                                             : model.telegramTestStatus,
                             kFieldTest});
             if (!model.pairCodeText.empty()) {
-                rows.push_back({"Pairing code: " + model.pairCodeText, -1});
+                rows.push_back({"Pairing code", model.pairCodeText, -1, false, true});
             }
-            snprintf(line, sizeof(line), "Max concurrent: %d  (Left/Right)", s->max_concurrent);
-            rows.push_back({line, kFieldConcurrent});
-            snprintf(line, sizeof(line), "Split (connections/file): %d  (Left/Right)", s->split);
-            rows.push_back({line, kFieldSplit});
-            rows.push_back({"Auto-install: " + YesNo(s->auto_install) + "  (X: toggle)",
-                            kFieldAutoInstall});
-            rows.push_back({"Delete pkg after install: " + YesNo(s->delete_pkg_after_install) +
-                                "  (X: toggle)",
-                            kFieldDeletePkg});
+            rows.push_back({"DOWNLOADS", "", -1, true});
+            rows.push_back({"Max concurrent", std::to_string(s->max_concurrent),
+                            kFieldConcurrent});
+            rows.push_back({"Connections per file", std::to_string(s->split), kFieldSplit});
             {
                 std::string storageText = paths::StorageLabel(s->storage_target);
                 bool connected = s->storage_target == "internal";
@@ -716,32 +716,64 @@ void Ui::Draw(const UiModel& model) {
                     if (t == s->storage_target) connected = true;
                 }
                 if (!connected) storageText += " (not connected)";
-                rows.push_back({"Download storage: " + storageText + "  (Left/Right)",
-                                kFieldStorage});
+                rows.push_back({"Download storage", storageText, kFieldStorage});
             }
-            std::string dbg = s->debug_url.empty()
-                                  ? std::string("(not set)")
-                                  : TruncateToWidth(renderer_, s->debug_url, 30, 1000);
-            rows.push_back({"Debug URL: " + dbg + "  (X: edit)", kFieldDebugUrl});
+            rows.push_back({"Auto-install", YesNo(s->auto_install), kFieldAutoInstall});
+            rows.push_back(
+                {"Delete pkg after install", YesNo(s->delete_pkg_after_install), kFieldDeletePkg});
+            rows.push_back({"TOOLS", "", -1, true});
+            rows.push_back({"Debug URL",
+                            s->debug_url.empty()
+                                ? std::string("Not set")
+                                : TruncateToWidth(renderer_, s->debug_url, 30, 760),
+                            kFieldDebugUrl});
 
-            int y = 205;
+            const int kRowX = 24;
+            const int kRowW = 1390;
+            const int kLabelX = 52;
+            const int kValueX = 560;  // shared tab stop for every value
+            const int kValueMaxW = kRowX + kRowW - 32 - kValueX;
+            int y = 196;
             for (const auto& row : rows) {
-                // Distinct panel background per option (mockup v2) so each
-                // option and its value reads as its own card; the selected
-                // row gets the stronger tone plus the accent edge.
+                if (row.header) {
+                    y += 14;
+                    renderer_.DrawText(kLabelX, y, 22, kDim, row.label);
+                    y += 38;
+                    continue;
+                }
                 const bool selected = row.field >= 0 && row.field == settingsField_;
-                renderer_.FillRoundedRect(24, y - 8, 1390, 44, 12,
+                renderer_.FillRoundedRect(kRowX, y - 8, kRowW, 44, 12,
                                           selected ? kSetRowSel : kSetRowBg);
-                if (selected) renderer_.FillRect(24, y - 2, 5, 32, kAccent);
-                renderer_.DrawText(40, y, 30, kText, row.text);
-                y += 52;
+                if (selected) renderer_.FillRect(kRowX, y - 2, 5, 32, kAccent);
+                renderer_.DrawText(kLabelX, y, 30, selected ? kText : kTileText, row.label);
+                const std::string value =
+                    TruncateToWidth(renderer_, row.value, 30, kValueMaxW);
+                renderer_.DrawText(kValueX, y, 30, row.accentValue ? kAccent : kText, value);
+                y += 50;
             }
+
+            // One contextual hint for the selected row instead of a hint
+            // on every row.
+            const char* hint = "";
+            switch (settingsField_) {
+                case kFieldToken: hint = "X: edit bot token"; break;
+                case kFieldTest: hint = "X: test the bot connection"; break;
+                case kFieldConcurrent:
+                    hint = "Left/Right: adjust (applies on restart)"; break;
+                case kFieldSplit: hint = "Left/Right: adjust (applies on restart)"; break;
+                case kFieldStorage: hint = "Left/Right: choose download disk (new jobs only)"; break;
+                case kFieldAutoInstall: hint = "X: toggle"; break;
+                case kFieldDeletePkg: hint = "X: toggle"; break;
+                case kFieldDebugUrl: hint = "X: edit URL"; break;
+                default: break;
+            }
+            renderer_.DrawText(kLabelX, y + 4, 24, kAccent, hint);
 
             if (!model.noticeText.empty()) {
-                renderer_.DrawText(40, y + 6, 26, kAccent,
-                                   TruncateToWidth(renderer_, model.noticeText, 26, 1350));
-                y += 44;
+                renderer_.DrawText(kLabelX, y + 38, 24, kAccent,
+                                   TruncateToWidth(renderer_, model.noticeText, 24, 1350));
             }
+            renderer_.DrawText(kLabelX, 988, 20, kDim, "Config: " + paths::ConfigPath());
 
             // Web configuration QR (right side): scan with the phone to
             // open the config page; URL split so the token stays visible.
@@ -775,14 +807,17 @@ void Ui::Draw(const UiModel& model) {
                 if (!line2.empty()) {
                     renderer_.DrawText(qrX, qrY + qrPx + 52, 24, kText, line2);
                 }
+                // Setup help lives under the QR block, not across the list.
+                int hy = qrY + qrPx + 110;
+                renderer_.DrawText(qrX, hy, 22, kDim,
+                                   "New bot: @BotFather > /newbot,");
+                renderer_.DrawText(qrX, hy + 32, 22, kDim,
+                                   "then paste the token here or on the TV.");
+                renderer_.DrawText(qrX, hy + 76, 22, kDim,
+                                   "Pairing: message your bot, then");
+                renderer_.DrawText(qrX, hy + 108, 22, kDim,
+                                   "reply /pair <code shown above>.");
             }
-
-            renderer_.DrawText(
-                40, 930, 24, kDim,
-                "New bot: Telegram > @BotFather > /newbot > copy the token here (or scan the QR).");
-            renderer_.DrawText(
-                40, 962, 24, kDim,
-                "Pairing: send any message to your bot, read the code above, reply /pair <code>.");
         }
     } else if (tab_ == 2) {
         // Speed test: discard-mode throughput probe (nothing written
