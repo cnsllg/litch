@@ -27,6 +27,9 @@ while open. Full plan: `LITCH_PLAN.md`. Research trail:
   comments. No exceptions for new text.
 - The only exception is the human conversation with the maintainer,
   which may be in another language. That never leaks into the repo.
+- Runtime UI translations are catalog **data** in `source/app/i18n.cpp`
+  (English source strings are the lookup keys). Repo prose, comments,
+  log lines, persisted statuses and technical identifiers stay English.
 - Use `Phase` (not `Fase`) in comments and docs.
 
 ## 3. Build, test, deploy — canonical commands

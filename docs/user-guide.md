@@ -235,6 +235,7 @@ is needed to approach 500 Mbps and above.
 | `download.auto_install` | Settings | Install verified packages automatically. |
 | `download.delete_pkg_after_install` | Settings | Delete the `.pkg` after a successful install. |
 | `download.storage_target` | Settings (Left/Right) / web form | Which disk downloads are stored on: `internal` (default, `/data/Litch/downloads`) or an attached USB disk such as `/mnt/usb0` (`/mnt/usb0/Litch/downloads`). You pick the disk; Litch owns the folder layout. Changing it applies to new downloads only — existing jobs stay on their disk. `download.dir` in `config.json` is the resolved folder, kept in sync for compatibility; edit `storage_target` instead. |
+| `ui.language` | Settings (Language row) | UI language: `en` (English) or `id` (Bahasa Indonesia). Applies immediately. |
 | `debug.debug_url` | Settings (Debug URL row) | Manual test link for the Queue Triangle menu. |
 
 ## Files on the console
