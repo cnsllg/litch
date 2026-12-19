@@ -16,6 +16,7 @@
 #include <orbis/AppInstUtil.h>
 #include <orbis/Bgft.h>
 #include <orbis/Sysmodule.h>
+#include <orbis/UserService.h>
 #endif
 
 #include "installer/pkg_verify.h"
@@ -240,7 +241,15 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     out.initRc = EnsureBgftInitialized();
     if (out.initRc != 0) return out;
 
+    // The HTTP register validates its arguments (0x80990004 =
+    // INVALID_ARGUMENT with user 0): the download param needs the
+    // foreground user id, like flatz's remote installer.
+    int32_t userId = 0;
+    int32_t userRc = sceUserServiceGetForegroundUser(&userId);
+    log.Info("bgft: GetForegroundUser rc=0x%08x user=%d", (unsigned)userRc, (int)userId);
+
     OrbisBgftDownloadParam params{};
+    params.userId = userId;
     params.entitlementType = 5;
     params.id = "";
     params.contentUrl = url.c_str();
@@ -251,8 +260,8 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     params.option = ORBIS_BGFT_TASK_OPT_DISABLE_CDN_QUERY_PARAM;
     params.playgoScenarioId = "0";
     params.releaseDate = nullptr;
-    params.packageType = nullptr;
-    params.packageSubType = nullptr;
+    params.packageType = "PS4GD";
+    params.packageSubType = "";
     params.packageSize = 0;
 
     OrbisBgftTaskId taskId = -1;
