@@ -96,6 +96,8 @@ const Entry kIndonesian[] = {
     {"Not every host supports it: unsupported links fall back to the normal download.",
      "Tidak semua hosting mendukungnya: link yang tidak didukung otomatis kembali ke "
      "unduhan biasa (aria2)."},
+    {"Download speed may drop while the console is in Rest Mode.",
+     "Kecepatan unduhan bisa menurun saat konsol dalam mode Rest."},
     {"Enable background install?", "Aktifkan instal di latar belakang?"},
     {"X: Enable    O: Cancel", "X: Aktifkan    O: Batal"},
     {"TOOLS", "ALAT"},

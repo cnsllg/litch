@@ -438,6 +438,7 @@ void Ui::DrawBgWarning(bool dimBackground) {
     line(app::T("Exit with the Options button inside Litch instead."));
     line(app::T("Not every host supports it: unsupported links fall back to the normal "
                 "download."));
+    line(app::T("Download speed may drop while the console is in Rest Mode."));
     ly += 18;
     line(app::T("Enable background install?"), kText, 28);
     renderer_.DrawText(x + 36, y + h - 64, 24, kDim, app::T("X: Enable    O: Cancel"));
