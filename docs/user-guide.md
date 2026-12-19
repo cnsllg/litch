@@ -105,7 +105,7 @@ the Queue tab for the Debug URL):
   recognized and queued in part order. Joining them into a single
   file is not implemented yet.
 
-Only MediaFire has a dedicated resolver. Share-page links from other
+MediaFire and Rootz.so have dedicated resolvers. Share-page links from other
 hosts (especially hosts that gate downloads behind a browser
 verification or Turnstile) are not resolved by the bot: open the link
 in a browser, pass the verification if needed, copy the direct

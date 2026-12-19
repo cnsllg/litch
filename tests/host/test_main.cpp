@@ -19,6 +19,7 @@
 #include "platform/qr_code.h"
 #include "platform/util_fs.h"
 #include "resolver/mediafire_parse.h"
+#include "resolver/rootz_parse.h"
 #include "storage/paths.h"
 #include "telegram/commands.h"
 #include "telegram/telegram_client.h"
@@ -151,6 +152,17 @@ int main() {
         }
         CHECK(placeholderMismatches == 0);
         SetLanguage(Language::English);  // later tests expect English labels
+    }
+
+    // Rootz short-link parsing (resolver/rootz_parse.h)
+    {
+        std::string id;
+        CHECK(litch::resolver::RootzShortId("https://www.rootz.so/d/Fs0iO", &id) && id == "Fs0iO");
+        CHECK(litch::resolver::RootzShortId("https://rootz.so/d/abc123?x=1", &id) && id == "abc123");
+        CHECK(!litch::resolver::RootzShortId("https://www.rootz.so/", &id));
+        CHECK(!litch::resolver::RootzShortId("https://www.rootz.so/d/", &id));
+        CHECK(!litch::resolver::RootzShortId("https://www.rootz.so/d/a/b", &id));
+        CHECK(!litch::resolver::RootzShortId("notaurl", &id));
     }
 
     // NormalizeBotToken: recover a token from messy pastes

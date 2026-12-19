@@ -2,6 +2,7 @@
 
 #include "resolver/mediafire.h"
 #include "resolver/mediafire_parse.h"
+#include "resolver/rootz.h"
 
 namespace litch::resolver {
 namespace {
@@ -47,6 +48,9 @@ Result Resolve(const std::string& url, download::HttpFetcher& fetcher) {
     }
 
     const std::string host = HostOf(clean);
+    if (host.find("rootz.so") != std::string::npos) {
+        return ResolveRootz(clean, fetcher, host);
+    }
     if (host.find("mediafire") != std::string::npos) {
         if (MediaFireIsFolderUrl(clean)) {
             return ResolveMediaFireFolder(clean, password, fetcher, host);

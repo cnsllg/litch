@@ -325,7 +325,8 @@ not aria2, is the source of truth for jobs.
   synthetic fixture in `tests/host/fixtures/`.
 - **Direct-link-first policy (owner decision, Dec 2026):** only hosts
   proven live to yield direct links automatically get a dedicated
-  handler (today: MediaFire only). Everything else goes through the
+  handler (today: MediaFire and Rootz.so - the latter via its stable
+  proxy-download endpoint, which redirects to a freshly signed R2 URL). Everything else goes through the
   generic direct resolver, which accepts any URL that already serves
   the file (HEAD/range + `.pkg`/octet-stream). Pixeldrain, Vikingfile,
   and Mocha handlers were removed (Pixeldrain never live-verified;
