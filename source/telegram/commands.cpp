@@ -376,8 +376,12 @@ std::string FormatJobCard(const TelegramJobInfo& job) {
 std::string FormatFinalMessage(const TelegramJobInfo& job) {
     std::string name = job.filename.empty() ? job.id : job.filename;
     if (job.statusText == "complete") {
-        return app::TF("Download complete: %s (%s)", name.c_str(),
-                       FormatBytes(job.total).c_str());
+        std::string text = app::TF("Download complete: %s (%s)", name.c_str(),
+                                   FormatBytes(job.total).c_str());
+        // A complete job can still carry an actionable note (e.g. an update
+        // package that must go through /data/pkg + Package Installer).
+        if (!job.errorText.empty()) text += "\n" + job.errorText;
+        return text;
     }
     if (job.statusText == "cancelled") {
         return app::TF("Download cancelled: %s", name.c_str());

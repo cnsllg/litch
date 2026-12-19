@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <time.h>
 #include <algorithm>
+#include <chrono>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1339,10 +1340,63 @@ void DownloadManager::InstallLoop() {
         std::string status = ok ? "installed" : "install_failed";
         std::string errorText;
         if (!ok && isPatchPkg) {
-            status = "complete";
-            errorText = app::T("Update package: install it from GoldHEN Package Installer");
-            log.Info("install: %s is an update package, leaving it for Package Installer",
-                     installPath.c_str());
+            // nexHEN's path: sceAppInstUtilInstallByPackage handles update
+            // packages properly (the AppInstallPkg/BGFT chain corrupts
+            // them), and GetInstallStatus reports progress + errors.
+            log.Info("install: update package, trying sceAppInstUtilInstallByPackage");
+            std::string instContentId;
+            const int32_t byRc = installer::InstallPkgByPackage(installPath, &instContentId);
+            if (byRc == 0 && !instContentId.empty()) {
+                bool done = false;
+                std::string failText;
+                for (int waited = 0; waited < 10 * 60 && !done; waited += 2) {
+                    installer::AppInstallStatusInfo st =
+                        installer::GetAppInstallStatus(instContentId);
+                    if (st.rc != 0) {
+                        failText = "status query failed";
+                        break;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(mutex_);
+                        for (auto& v : views_) {
+                            if (v.id != task.jobId) continue;
+                            v.statusText = "installing";
+                            if (st.total > 0) {
+                                v.done = (int64_t)st.downloaded;
+                                v.total = (int64_t)st.total;
+                            }
+                        }
+                    }
+                    if (st.errorCode != 0) {
+                        failText = st.errorDescription.empty()
+                                       ? "install error"
+                                       : st.errorDescription;
+                        log.Warn("install: update status error 0x%x %s (%s)",
+                                 (unsigned)st.errorCode, failText.c_str(),
+                                 st.errorType.c_str());
+                        break;
+                    }
+                    if (st.status == "installed") done = true;
+                    if (!done) std::this_thread::sleep_for(std::chrono::seconds(2));
+                }
+                if (done) {
+                    ok = true;
+                    status = "installed";
+                    errorText.clear();
+                    log.Info("install: update package installed via InstallByPackage");
+                } else {
+                    status = "complete";
+                    errorText = "Update install did not finish" +
+                                (failText.empty() ? std::string() : ": " + failText);
+                    log.Warn("install: update poll ended: %s", errorText.c_str());
+                }
+            } else {
+                status = "complete";
+                errorText = app::T(
+                    "Update package: move it to /data/pkg and install it from GoldHEN Package "
+                    "Installer");
+                log.Warn("install: InstallByPackage rc=0x%x", (unsigned)byRc);
+            }
         } else if (!ok) {
             // BGFT storage task directly on the original file. Paths
             // under /data map to their physical /user/data form; any
