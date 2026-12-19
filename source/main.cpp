@@ -693,12 +693,6 @@ int main() {
     }
 
     log.Info("exit requested: shutting down engine (flush control files)");
-    // Stage markers on disk: if the console still reports CE-34878-0 at
-    // exit, the last written stage shows where execution actually got.
-    auto exitMarker = [](const char* stage) {
-        litch::util::WriteFileAtomic(litch::paths::LogsDir() + "/exit-marker.txt", stage);
-    };
-    exitMarker("begin");
     // Animated closing screen: one step per real shutdown stage so the
     // exit never looks frozen (each Stop can take a while).
     constexpr int kClosingSteps = 7;
@@ -714,28 +708,21 @@ int main() {
     // only teardown work that can still be running when the process dies.
     litch::download::SetHttpShutdown(true);
     pad.StopInputThread();
-    exitMarker("pad");
     closing();
     webConfig.Stop();
-    exitMarker("web");
     closing();
     telegram.Stop();
-    exitMarker("telegram");
     closing();
     speedTest.Stop();
     updater.Stop();
-    exitMarker("workers");
     closing();
     downloads.Stop();
-    exitMarker("downloads");
     closing();
     const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
     log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
     litch::platform::RestoreSandbox();
-    exitMarker("restored");
     closing();
     log.Info("shutdown complete");
-    exitMarker("final");
 #if defined(__PS4__)
     // Proper application exit (Apollo's pattern): ask the system to close
     // the app instead of terminating the process ourselves - the raw exit
@@ -743,10 +730,8 @@ int main() {
     {
         uint32_t loadRc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
         log.Info("exit: system service load rc=0x%08x", (unsigned)loadRc);
-        exitMarker("sysservice");
         int32_t execRc = sceSystemServiceLoadExec("exit", nullptr);
         log.Info("exit: LoadExec rc=0x%08x", (unsigned)execRc);
-        exitMarker("loadexec");
     }
 #endif
 #if defined(__PS4__)
