@@ -16,7 +16,6 @@ enum class JobAction {
     Delete,
     Retry,
     AddDebugUrl,
-    BgftUrl,  // register Debug URL as a BGFT HTTP task (system download)
 };
 
 struct JobMenuItem {

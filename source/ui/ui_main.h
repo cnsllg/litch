@@ -90,6 +90,7 @@ enum SettingsField {
     kFieldStorage,
     kFieldAutoInstall,
     kFieldDeletePkg,
+    kFieldBackground,
     kFieldLanguage,
     kFieldDebugUrl,
     kFieldCount,

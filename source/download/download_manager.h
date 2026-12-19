@@ -34,6 +34,7 @@ struct JobView {
     std::string errorText;   // human-readable reason when statusText is error-ish
     uint64_t gid = 0;
     bool gidKnown = false;
+    long long taskId = 0;  // BGFT task id for background-install jobs
     int status = -1;  // aria2::DownloadStatus when from the engine
     int64_t done = 0;
     int64_t total = 0;
@@ -157,6 +158,7 @@ private:
 
     std::mutex mutex_;
     std::vector<JobView> views_;
+    int bgftPollTick_ = 0;  // throttles BGFT progress queries in Jobs()
     std::string lastError_;
     int jobSeq_ = 0;
 };

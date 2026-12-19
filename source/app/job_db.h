@@ -22,6 +22,7 @@ struct JobRecord {
     std::string title_id;    // parsed PKG header title id (optional, v1)
     std::string moved_path;  // full file path after a manual move (optional, v1)
     std::string status;      // waiting|active|paused|complete|error|installed|failed_verify
+    long long task_id = 0;   // BGFT task id for background-install jobs
     int attempts = 0;
     long long created_at = 0;  // unix seconds
 };
@@ -45,6 +46,7 @@ public:
     bool SetMovedPath(const std::string& id, const std::string& movedPath);
     bool SetStorageRoot(const std::string& id, const std::string& storageRoot);
     bool UpdateGid(const std::string& id, const std::string& gid);
+    bool SetTaskId(const std::string& id, long long taskId);
     bool SetAttempts(const std::string& id, int attempts);
     int AttemptsOf(const std::string& id) const;  // -1 when not found
     bool Remove(const std::string& id);           // false when not found

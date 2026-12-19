@@ -336,28 +336,36 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     return out;
 }
 
-void BgftPollProgress(int32_t taskId, int seconds) {
+bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out) {
+    if (!out) return false;
 #if defined(__PS4__)
-    auto& log = app::GetLogger();
-    for (int elapsed = 0; elapsed < seconds; elapsed += 3) {
-        BgftNativeProgress progress{};
-        int32_t rc = sceBgftServiceDownloadGetProgress(
-            (OrbisBgftTaskId)taskId, reinterpret_cast<OrbisBgftTaskProgress*>(&progress));
-        int pct = progress.lengthTotal > 0
-                      ? (int)(progress.transferredTotal * 100 / progress.lengthTotal)
-                      : (int)progress.localCopyPercent;
-        log.Info("bgft poll: task=%d rc=0x%x error=0x%x pct=%d transferred=%llu/%llu "
-                 "bits=0x%x preparing=%d%% localCopy=%d%%",
-                 (int)taskId, (unsigned)rc, (unsigned)progress.error, pct,
-                 (unsigned long long)progress.transferredTotal,
-                 (unsigned long long)progress.lengthTotal, (unsigned)progress.bits,
-                 (int)progress.preparingPercent, (int)progress.localCopyPercent);
-        if (progress.error != 0) break;
-        std::this_thread::sleep_for(std::chrono::seconds(3));
-    }
+    BgftNativeProgress progress{};
+    int32_t rc = sceBgftServiceDownloadGetProgress(
+        (OrbisBgftTaskId)taskId, reinterpret_cast<OrbisBgftTaskProgress*>(&progress));
+    if (rc != 0) return false;
+    out->error = progress.error;
+    out->transferred = progress.transferredTotal;
+    out->length = progress.lengthTotal;
+    out->bits = progress.bits;
+    out->preparingPercent = progress.preparingPercent;
+    out->localCopyPercent = progress.localCopyPercent;
+    return true;
 #else
     (void)taskId;
-    (void)seconds;
+    return false;
+#endif
+}
+
+void BgftStopAndUnregister(int32_t taskId) {
+#if defined(__PS4__)
+    if (taskId < 0) return;
+    std::lock_guard<std::mutex> lock(g_bgftMutex);
+    int32_t stopRc = sceBgftServiceDownloadStopTask((OrbisBgftTaskId)taskId);
+    int32_t unregRc = sceBgftServiceIntDownloadUnregisterTask((OrbisBgftTaskId)taskId);
+    app::GetLogger().Info("bgft: stop task=%d stopRc=0x%x unregisterRc=0x%x", (int)taskId,
+                          (unsigned)stopRc, (unsigned)unregRc);
+#else
+    (void)taskId;
 #endif
 }
 

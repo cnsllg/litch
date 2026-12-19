@@ -155,6 +155,7 @@ std::string JobStatusWord(const UiJob& j) {
     if (j.statusText == "installing") return app::T("Installing");
     if (j.statusText == "waiting_install") return app::T("Waiting for install");
     if (j.statusText == "installed") return app::T("Installed");
+    if (j.statusText == "bgft") return app::T("Background install");
     if (j.statusText == "install_failed") return app::T("Install failed");
     if (j.statusText == "error" || j.statusText == "failed_verify") return app::T("Failed");
     return j.statusText;
@@ -164,7 +165,10 @@ Color StatusColor(const std::string& status) {
     if (status == "complete" || status == "installed") return kAccent;
     if (status == "error" || status == "failed_verify" || status == "install_failed") return kBad;
     if (status == "paused") return kWarn;
-    if (status == "waiting" || status == "installing" || status == "waiting_install") return kInfo;
+    if (status == "waiting" || status == "installing" || status == "waiting_install" ||
+        status == "bgft") {
+        return kInfo;
+    }
     return kAccent;  // active
 }
 
@@ -740,6 +744,8 @@ void Ui::Draw(const UiModel& model) {
             rows.push_back({app::T("Auto-install"), YesNo(s->auto_install), kFieldAutoInstall});
             rows.push_back({app::T("Delete pkg after install"),
                             YesNo(s->delete_pkg_after_install), kFieldDeletePkg});
+            rows.push_back({app::T("Background install"), YesNo(s->background_install),
+                            kFieldBackground});
             rows.push_back({"INTERFACE", "", -1, true});
             rows.push_back({app::T("Language"),
                             s->language == "id" ? std::string("Bahasa Indonesia")
@@ -790,6 +796,7 @@ void Ui::Draw(const UiModel& model) {
                     hint = app::T("Left/Right: choose download disk (new jobs only)"); break;
                 case kFieldAutoInstall: hint = app::T("X: toggle"); break;
                 case kFieldDeletePkg: hint = app::T("X: toggle"); break;
+                case kFieldBackground: hint = app::T("X: toggle"); break;
                 case kFieldLanguage: hint = app::T("Left/Right: choose language"); break;
                 case kFieldDebugUrl: hint = app::T("X: edit URL"); break;
                 default: break;

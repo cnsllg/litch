@@ -561,21 +561,21 @@ int main() {
                 }
                 return out;
             };
-            CHECK(labels("active", true) == "Pause,Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("waiting", true) == "Pause,Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("paused", true) == "Resume,Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("complete", true) == "Install,Move file...,Delete,Add from Debug URL,Install Debug URL via BGFT");
+            CHECK(labels("active", true) == "Pause,Delete,Add from Debug URL");
+            CHECK(labels("waiting", true) == "Pause,Delete,Add from Debug URL");
+            CHECK(labels("paused", true) == "Resume,Delete,Add from Debug URL");
+            CHECK(labels("complete", true) == "Install,Move file...,Delete,Add from Debug URL");
             CHECK(labels("installed", true) ==
-                  "Reinstall,Move file...,Delete,Add from Debug URL,Install Debug URL via BGFT");
+                  "Reinstall,Move file...,Delete,Add from Debug URL");
             CHECK(labels("install_failed", true) ==
-                  "Install,Move file...,Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("waiting_install", true) == "Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("installing", true) == "Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("error", true) == "Retry,Delete,Add from Debug URL,Install Debug URL via BGFT");
+                  "Install,Move file...,Delete,Add from Debug URL");
+            CHECK(labels("waiting_install", true) == "Delete,Add from Debug URL");
+            CHECK(labels("installing", true) == "Add from Debug URL");
+            CHECK(labels("error", true) == "Retry,Delete,Add from Debug URL");
             CHECK(labels("failed_verify", true) ==
-                  "Retry,Move file...,Delete,Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("none", true) == "Add from Debug URL,Install Debug URL via BGFT");
-            CHECK(labels("active", false) == "Pause,Delete,Add from Debug URL(off),Install Debug URL via BGFT(off)");
+                  "Retry,Move file...,Delete,Add from Debug URL");
+            CHECK(labels("none", true) == "Add from Debug URL");
+            CHECK(labels("active", false) == "Pause,Delete,Add from Debug URL(off)");
             CHECK(BuildJobMenuItems("paused", true)[0].action == JobAction::Resume);
             CHECK(BuildJobMenuItems("error", true)[0].action == JobAction::Retry);
         }

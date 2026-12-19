@@ -53,6 +53,7 @@ bool JobDb::Load(const std::string& path) {
             j.moved_path = GetStr(item, "moved_path");
             j.status = GetStr(item, "status");
             if (j.status.empty()) j.status = "waiting";
+            j.task_id = GetInt(item, "task_id", 0);
             j.attempts = (int)GetInt(item, "attempts", 0);
             j.created_at = GetInt(item, "created_at", 0);
             if (!j.id.empty()) jobs_.push_back(j);
@@ -81,6 +82,7 @@ bool JobDb::Save() const {
         if (!j.title_id.empty()) cJSON_AddStringToObject(o, "title_id", j.title_id.c_str());
         if (!j.moved_path.empty()) cJSON_AddStringToObject(o, "moved_path", j.moved_path.c_str());
         cJSON_AddStringToObject(o, "status", j.status.c_str());
+        if (j.task_id > 0) cJSON_AddNumberToObject(o, "task_id", (double)j.task_id);
         cJSON_AddNumberToObject(o, "attempts", j.attempts);
         cJSON_AddNumberToObject(o, "created_at", (double)j.created_at);
         cJSON_AddItemToArray(arr, o);
@@ -164,6 +166,16 @@ bool JobDb::Remove(const std::string& id) {
     for (auto it = jobs_.begin(); it != jobs_.end(); ++it) {
         if (it->id == id) {
             jobs_.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool JobDb::SetTaskId(const std::string& id, long long taskId) {
+    for (auto& j : jobs_) {
+        if (j.id == id) {
+            j.task_id = taskId;
             return true;
         }
     }

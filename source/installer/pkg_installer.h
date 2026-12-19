@@ -48,10 +48,22 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
 BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName,
                                     const std::string& contentId = "");
 
-// Spike S7-B diagnostics: poll a BGFT task for `seconds` and log the
-// progress fields (including the task error code). Blocking: run it on
-// a worker/detached thread, never the UI thread.
-void BgftPollProgress(int32_t taskId, int seconds);
+// One progress reading of a BGFT task (background-install jobs).
+struct BgftTaskProgressInfo {
+    int32_t error = 0;   // task error code (0 while healthy)
+    uint64_t transferred = 0;
+    uint64_t length = 0;
+    uint32_t bits = 0;
+    int32_t preparingPercent = 0;
+    int32_t localCopyPercent = 0;
+};
+
+// Read a task's progress (fast service query; safe to call periodically
+// from the UI thread). False when the query itself failed.
+bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out);
+
+// Stop and unregister a task (job cancelled). Short service calls.
+void BgftStopAndUnregister(int32_t taskId);
 
 struct BgftOutcome {
     int32_t initRc = 0;

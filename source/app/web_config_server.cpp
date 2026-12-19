@@ -314,6 +314,10 @@ std::string WebConfigServer::RenderFormPage(const std::string& banner, bool bann
     html += "<label><input type=\"checkbox\" name=\"update_check_on_start\"" +
             std::string(s.update_check_on_start ? " checked" : "") + "> " +
             HtmlEscape(T("Check for Litch updates on start")) + "</label>";
+    html += "<label><input type=\"checkbox\" name=\"background_install\"" +
+            std::string(s.background_install ? " checked" : "") + "> " +
+            HtmlEscape(T("Background install via the system service (keeps downloading after "
+                         "Litch closes)")) + "</label>";
     {
         // Disk picker only: disks currently mounted (plus the current
         // choice when its disk is not connected right now).
@@ -534,6 +538,7 @@ void WebConfigServer::HandleConnection(int fd) {
             next.auto_install = hasField("auto_install");
             next.delete_pkg_after_install = hasField("delete_pkg_after_install");
             next.update_check_on_start = hasField("update_check_on_start");
+            next.background_install = hasField("background_install");
             if (hasField("storage_target")) {
                 const std::string t = Trim(field("storage_target"));
                 if (!paths::IsValidStorageTarget(t)) {

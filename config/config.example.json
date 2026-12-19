@@ -22,7 +22,8 @@
     "_storage_note": "Which disk downloads are stored on: 'internal' or a USB mountpoint like '/mnt/usb0' (pick it in Settings). 'dir' below is derived from it and kept in sync for older builds.",
     "dir": "/data/Litch/downloads",
     "auto_install": true,
-    "delete_pkg_after_install": false
+    "delete_pkg_after_install": false,
+    "background_install": false
   },
 
   "update": {

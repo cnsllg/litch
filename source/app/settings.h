@@ -21,6 +21,10 @@ struct Settings {
                                // config.json "dir" for older builds)
     bool auto_install = true;
     bool delete_pkg_after_install = false;
+    // Let the system BGFT service download+install resolved .pkg links, so
+    // the transfer keeps running after Litch closes (Notifications >
+    // Downloads). Falls back to the aria2 queue when registration fails.
+    bool background_install = false;
     bool update_check_on_start = true;  // ask GitHub for a newer release at startup
     std::string language = "en";       // UI language: "en" or "id" (app/i18n)
     std::string debug_url;  // Phase 3 test URL (config "debug.debug_url", not part of the main schema)

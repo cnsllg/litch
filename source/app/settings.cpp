@@ -137,6 +137,7 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
     cJSON_AddBoolToObject(download, "auto_install", settings.auto_install);
     cJSON_AddBoolToObject(download, "delete_pkg_after_install",
                           settings.delete_pkg_after_install);
+    cJSON_AddBoolToObject(download, "background_install", settings.background_install);
     cJSON* update = cJSON_AddObjectToObject(root, "update");
     cJSON_AddBoolToObject(update, "check_on_start", settings.update_check_on_start);
     cJSON* ui = cJSON_AddObjectToObject(root, "ui");
@@ -196,6 +197,7 @@ Settings LoadSettings(const std::string& configPath) {
     s.auto_install = GetBool(download, "auto_install", s.auto_install);
     s.delete_pkg_after_install =
         GetBool(download, "delete_pkg_after_install", s.delete_pkg_after_install);
+    s.background_install = GetBool(download, "background_install", s.background_install);
     cJSON* update = cJSON_GetObjectItemCaseSensitive(root, "update");
     s.update_check_on_start =
         GetBool(update, "check_on_start", s.update_check_on_start);

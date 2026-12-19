@@ -21,7 +21,6 @@
 #include "app/updater_parse.h"
 #include "download/download_manager.h"
 #include "download/speed_test.h"
-#include "installer/pkg_installer.h"
 #include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
@@ -464,6 +463,11 @@ int main() {
                     saveSettingsNotice("Delete pkg after install");
                     downloads.UpdateRuntimeSettings(settings);
                     break;
+                case litch::ui::kFieldBackground:
+                    settings.background_install = !settings.background_install;
+                    saveSettingsNotice("Background install");
+                    downloads.UpdateRuntimeSettings(settings);
+                    break;
                 case litch::ui::kFieldDebugUrl: {
                     char buf[1024];
                     strncpy(buf, settings.debug_url.c_str(), sizeof(buf) - 1);
@@ -608,57 +612,6 @@ int main() {
                                  litch::util::RedactUrlPassword(settings.debug_url).c_str());
                     }
                     break;
-                case JobAction::BgftUrl: {
-                    // Spike S7-B: let the system service download and
-                    // install the package; it keeps running after Litch
-                    // closes (Notifications > Downloads).
-                    if (settings.debug_url.empty()) {
-                        log.Warn("bgft spike: debug URL not set");
-                        noticeText = "Set a Debug URL first";
-                        noticeUntilFrame = frame + 600;
-                        break;
-                    }
-                    const size_t slash = settings.debug_url.find_last_of('/');
-                    std::string name = slash == std::string::npos
-                                           ? std::string("debug.pkg")
-                                           : settings.debug_url.substr(slash + 1);
-                    // BGFT compares the registered content id with the
-                    // package's own: read it from the remote header
-                    // (offset 0x40, 36 ASCII bytes) with a range GET.
-                    std::string contentId;
-                    {
-                        litch::download::HttpFetcher fetcher(caCertPath);
-                        litch::download::FetchResult head =
-                            fetcher.Get(settings.debug_url, {"Range: bytes=0-255"}, 10, 512);
-                        if (head.ok && head.body.size() >= 0x40 + 36) {
-                            contentId = head.body.substr(0x40, 36);
-                            bool printable = true;
-                            for (char ch : contentId) {
-                                if (ch < 0x20 || ch > 0x7E) printable = false;
-                            }
-                            if (!printable) contentId.clear();
-                        }
-                        log.Info("bgft spike: remote content id '%s'", contentId.c_str());
-                    }
-                    litch::installer::BgftRegisterOutcome reg =
-                        litch::installer::BgftRegisterUrl(settings.debug_url, name, contentId);
-                    log.Info("bgft spike: started=%d registerRc=0x%x startRc=0x%x task=%d",
-                             reg.started ? 1 : 0, (unsigned)reg.registerRc,
-                             (unsigned)reg.startRc, (int)reg.taskId);
-                    noticeText = reg.started
-                                     ? "BGFT task started - close Litch to test"
-                                     : "BGFT register failed (see log)";
-                    noticeUntilFrame = frame + 600;
-                    if (reg.started) {
-                        // Spike diagnostics: log the task's progress and
-                        // error code for a minute on a detached thread
-                        // (the system owns the task; this only reads it).
-                        std::thread([task = reg.taskId]() {
-                            litch::installer::BgftPollProgress(task, 60);
-                        }).detach();
-                    }
-                    break;
-                }
             }
         }
 

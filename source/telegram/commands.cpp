@@ -160,6 +160,7 @@ const char* StatusLabel(const std::string& statusText) {
     if (statusText == "paused") return app::T("Paused");
     if (statusText == "complete") return app::T("Complete");
     if (statusText == "installing") return app::T("Installing");
+    if (statusText == "bgft") return app::T("Background install");
     if (statusText == "waiting_install") return app::T("Waiting for install");
     if (statusText == "installed") return app::T("Installed");
     if (statusText == "install_failed") return app::T("Install failed");
@@ -248,6 +249,10 @@ std::string BuildJobKeyboardJson(const std::string& jobId, const std::string& st
     if (statusText == "installing" || statusText == "waiting_install") {
         // Install already queued/running: pause/cancel would race the
         // install worker, so only refresh makes sense here.
+        AddButton(row, app::T("Status"), "status:" + jobId);
+    } else if (statusText == "bgft") {
+        // System-owned task: only cancellation (unregister) makes sense.
+        AddButton(row, app::T("Cancel"), "cancel:" + jobId);
         AddButton(row, app::T("Status"), "status:" + jobId);
     } else {
         if (statusText == "paused") {

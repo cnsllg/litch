@@ -257,6 +257,16 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
             views_.push_back(v);
             AddJobEventLocked(rec.id, "restored from previous session (" + rec.status + ")");
 
+            if (rec.task_id > 0 && (rec.status == "bgft" || rec.status == "installing")) {
+                // Background-install job: re-attach to the system task
+                // instead of re-queuing it in aria2.
+                views_.back().taskId = rec.task_id;
+                views_.back().statusText = "bgft";
+                views_.back().titleId = rec.title_id;
+                views_.back().contentId = rec.content_id;
+                continue;
+            }
+
             if (rec.status == "install_failed") {
                 // The user may have finished the install manually from
                 // Package Installer since last run: detect it once.
@@ -749,6 +759,59 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     log.Info("resolve ok: %s -> %s (%lld bytes)", util::RedactUrlPassword(task.url).c_str(),
              filename.c_str(),
              (long long)r.size);
+    // Background install (BGFT HTTP task): the system service downloads
+    // and installs the package, so it keeps running after Litch closes.
+    // Only for direct http(s) links; any refusal falls back to aria2.
+    bool bgftStarted = false;
+    if (settings_.background_install &&
+        (r.url.rfind("http://", 0) == 0 || r.url.rfind("https://", 0) == 0)) {
+        std::string contentId;
+        download::FetchResult head = fetcher.Get(r.url, {"Range: bytes=0-255"}, 10, 512);
+        if (head.ok && head.body.size() >= 0x40 + 36) {
+            contentId = head.body.substr(0x40, 36);
+            for (char ch : contentId) {
+                if (ch < 0x20 || ch > 0x7E) {
+                    contentId.clear();
+                    break;
+                }
+            }
+        }
+        if (!contentId.empty()) {
+            installer::BgftRegisterOutcome reg =
+                installer::BgftRegisterUrl(r.url, filename, contentId);
+            if (reg.started) {
+                const std::string titleId =
+                    contentId.size() >= 16 ? contentId.substr(7, 9) : "";
+                bgftStarted = true;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    for (auto& v : views_) {
+                        if (v.id != jobId) continue;
+                        v.taskId = reg.taskId;
+                        v.statusText = "bgft";
+                        v.titleId = titleId;
+                        if (!contentId.empty()) v.contentId = contentId;
+                    }
+                    if (db_) {
+                        db_->SetTaskId(jobId, reg.taskId);
+                        db_->SetPkgIdentity(jobId, contentId, titleId);
+                        db_->UpdateStatus(jobId, "bgft");
+                        db_->Save();
+                    }
+                    AddJobEventLocked(jobId, "background install registered (BGFT)");
+                }
+                log.Info("resolve: background install started for %s (task=%d)", filename.c_str(),
+                         (int)reg.taskId);
+            } else {
+                std::string note = "background install refused (0x" +
+                                   Hex32(reg.registerRc) + "), using aria2";
+                AddJobEvent(jobId, note);
+                log.Warn("resolve: %s for %s", note.c_str(), filename.c_str());
+            }
+        }
+    }
+    if (bgftStarted) return;
+
     const std::string jobDir = task.subdir.empty() ? jobRoot : jobRoot + "/" + task.subdir;
     if (!util::EnsureDir(jobDir)) {
         // Target disk gone/unwritable (e.g. USB unplugged): fail this
@@ -776,7 +839,37 @@ std::vector<JobView> DownloadManager::Jobs() {
     for (const auto& s : snaps) byId[s.jobId] = &s;
 
     std::lock_guard<std::mutex> lock(mutex_);
+    ++bgftPollTick_;
     for (auto& v : views_) {
+        if (v.taskId > 0 && (v.statusText == "bgft" || v.statusText == "installing")) {
+            // Background-install job owned by the BGFT service: poll its
+            // progress (throttled; a fast read-only service query).
+            if (bgftPollTick_ % 30 == 0) {
+                installer::BgftTaskProgressInfo p;
+                if (installer::BgftGetTaskProgress((int32_t)v.taskId, &p)) {
+                    v.done = (int64_t)p.transferred;
+                    v.total = (int64_t)p.length;
+                    if (p.error != 0) {
+                        char code[32];
+                        snprintf(code, sizeof(code), "0x%08x", (unsigned)p.error);
+                        v.statusText = "error";
+                        v.errorText = std::string("BGFT task error ") + code;
+                        AddJobEventLocked(v.id, "background install failed: " + v.errorText);
+                        if (db_ && db_->UpdateStatus(v.id, "error")) db_->Save();
+                    } else if (p.length > 0 && p.transferred >= p.length) {
+                        // System install follows the download; the title
+                        // appearing on the console is the real completion.
+                        v.statusText = "installing";
+                        if (v.titleId.empty() || installer::AppExistsByTitleId(v.titleId)) {
+                            v.statusText = "installed";
+                            AddJobEventLocked(v.id, "background install completed");
+                            if (db_ && db_->UpdateStatus(v.id, "installed")) db_->Save();
+                        }
+                    }
+                }
+            }
+            continue;  // BGFT jobs are not in the aria2 snapshot
+        }
         auto it = byId.find(v.id);
         if (it == byId.end()) continue;
         const JobSnapshot& s = *it->second;
@@ -911,6 +1004,17 @@ bool DownloadManager::ResumeJob(const std::string& jobId) {
 }
 
 bool DownloadManager::CancelJob(const std::string& jobId) {
+    // A background-install job owns a BGFT task instead of an aria2 gid:
+    // stop and unregister it (short service calls, outside our mutex).
+    long long bgftTask = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& v : views_) {
+            if (v.id == jobId && v.taskId > 0) bgftTask = v.taskId;
+        }
+    }
+    if (bgftTask > 0) installer::BgftStopAndUnregister((int32_t)bgftTask);
+
     uint64_t gid = 0;
     bool haveGid = FindGid(jobId, &gid);
     if (haveGid) engine_.RemoveJob(gid, true);
@@ -969,6 +1073,7 @@ void DownloadManager::UpdateRuntimeSettings(const app::Settings& settings) {
         std::lock_guard<std::mutex> lock(mutex_);
         settings_.auto_install = settings.auto_install;
         settings_.delete_pkg_after_install = settings.delete_pkg_after_install;
+        settings_.background_install = settings.background_install;
         settings_.storage_target = settings.storage_target;
         settings_.download_dir = settings.download_dir;
         // Applies to jobs created after this change; existing jobs
