@@ -424,6 +424,15 @@ not aria2, is the source of truth for jobs.
   no already-installed content id (`0x80990015`). The task survives app
   exit; completion is the title appearing (`AppExists`), since the service
   owns the install.
+- **Updates cannot ride the BGFT URL path.** Patch packages share the base
+  app's 36-char content id (measured: `/user/patch/CUSA00960/patch.pkg`
+  and `/user/app/CUSA00960/app.pkg` both name
+  `UT0016-CUSA00960_00-COBRAPCKGE000000`; the `-A0101-V0100` suffixes are
+  file-name conventions only), so the service refuses them at register
+  (`0x80990015`) or install (`0x80990079` UNSUPPORTED_PACKAGE). Do not
+  build a "patch content id" workaround - there is no distinct id.
+  Updates install through the normal queue: aria2 download, then the
+  storage BGFT task (proven) or Package Installer.
 - **The updater follows Apollo Save Tool's proven model**: check
   `releases/latest`, download the release `.pkg` into `/data/pkg`, then
   tell the user to install it from GoldHEN Package Installer. It never
