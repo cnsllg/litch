@@ -65,12 +65,6 @@ bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out);
 // Stop and unregister a task (job cancelled). Short service calls.
 void BgftStopAndUnregister(int32_t taskId);
 
-// Scan /user/bgft/task records and unregister every task whose d0.pdb
-// names contentId (stale records block re-registration with
-// 0x80990015, e.g. when installing an update whose content id equals
-// the installed base app's). Returns how many tasks were unregistered;
-// -1 when the task folder could not be read.
-int UnregisterStaleTasksForContent(const std::string& contentId);
 
 struct BgftOutcome {
     int32_t initRc = 0;

@@ -433,6 +433,12 @@ not aria2, is the source of truth for jobs.
   build a "patch content id" workaround - there is no distinct id.
   Updates install through the normal queue: aria2 download, then the
   storage BGFT task (proven) or Package Installer.
+- **Never unregister BGFT task records by content id to force a register.**
+  Tried once (Dec 2026) to clear `0x80990015`: because game and update
+  share one content id, the matching records included the base app's own
+  install task; unregistering them left `/user/app/<title>` without
+  `app.pkg` (console reports the game corrupted). Reboot clears stale
+  records safely. Register refusals simply fall back to aria2.
 - **The updater follows Apollo Save Tool's proven model**: check
   `releases/latest`, download the release `.pkg` into `/data/pkg`, then
   tell the user to install it from GoldHEN Package Installer. It never

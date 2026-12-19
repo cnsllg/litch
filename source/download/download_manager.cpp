@@ -793,19 +793,11 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         if (!contentId.empty()) {
             installer::BgftRegisterOutcome reg =
                 installer::BgftRegisterUrl(bgftUrl, filename, contentId);
-            if (!reg.started && reg.alreadyInstalled) {
-                // A stale BGFT task record for this content id blocks the
-                // register (0x80990015). Updates reuse the installed base
-                // app's content id, so this is the update case. Records
-                // survive reboots harmlessly; unregister matching ones and
-                // retry once.
-                int removed = installer::UnregisterStaleTasksForContent(contentId);
-                if (removed > 0) {
-                    log.Info("resolve: removed %d stale BGFT task(s), retrying register",
-                             removed);
-                    reg = installer::BgftRegisterUrl(bgftUrl, filename, contentId);
-                }
-            }
+            // Do NOT unregister matching BGFT task records to force the
+            // register: game and update share one content id, so such a
+            // record can belong to the base app's live install (doing it
+            // once corrupted an installed title - app.pkg disappeared).
+            // A reboot clears stale records safely.
             if (reg.started) {
                 const std::string titleId =
                     contentId.size() >= 16 ? contentId.substr(7, 9) : "";
