@@ -786,6 +786,18 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         // without a Referer) plus the range for the pkg header.
         std::vector<std::string> headerReq = r.headers;
         headerReq.push_back("Range: bytes=0-255");
+        // Some hosts (akirabox) refuse a browser-UA range request without a
+        // Referer from their own site, so guarantee one even when the
+        // resolver did not need the retry.
+        bool hasReferer = false;
+        for (const auto& h : headerReq) {
+            if (h.rfind("Referer:", 0) == 0) hasReferer = true;
+        }
+        if (!hasReferer && !r.host.empty()) {
+            headerReq.push_back("Referer: https://" + r.host + "/");
+        }
+        log.Info("resolve: header request for %s (referer=%d)", filename.c_str(),
+                 hasReferer ? 1 : 0);
         download::FetchResult head = fetcher.Get(bgftUrl, headerReq, 10, 512);
         if (head.ok && head.body.size() >= 0x40 + 36) {
             contentId = head.body.substr(0x40, 36);
