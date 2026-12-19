@@ -13,6 +13,9 @@
 namespace litch::download {
 namespace {
 
+std::atomic<bool> g_httpShutdown{false};
+std::atomic<int> g_cleanupActive{0};
+
 const char* kUserAgent =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -170,6 +173,21 @@ int DebugCb(CURL*, curl_infotype type, char* data, size_t size, void*) {
     return 0;
 }
 
+// Spawn (or deliberately skip at shutdown) the cleanup of a finished
+// easy handle. Never reuse the handle.
+void ScheduleCleanup(CURL* c) {
+    if (g_httpShutdown.load(std::memory_order_relaxed)) {
+        app::GetLogger().Info("curl: cleanup skipped at shutdown");
+        return;
+    }
+    g_cleanupActive.fetch_add(1, std::memory_order_relaxed);
+    std::thread([c]() {
+        curl_easy_cleanup(c);
+        g_cleanupActive.fetch_sub(1, std::memory_order_relaxed);
+    }).detach();
+    app::GetLogger().Info("curl: cleanup detached");
+}
+
 void EnsureGlobalInit() {
     static std::once_flag once;
     std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
@@ -255,10 +273,10 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
     }
     if (hlist) curl_slist_free_all(hlist);
     // curl_easy_cleanup proved able to hang on PS4 (SSL shutdown of cached
-    // connections waiting on peers): detach it on a thread so a finished
-    // perform does not block the resolve. The handle is let go, never reused.
-    std::thread([c]() { curl_easy_cleanup(c); }).detach();
-    app::GetLogger().Info("curl: cleanup detached");
+    // connections waiting on peers): ScheduleCleanup detaches it on a thread
+    // so a finished perform does not block the resolve (and skips it at
+    // shutdown). The handle is let go, never reused.
+    ScheduleCleanup(c);
     return out;
 }
 
@@ -380,8 +398,7 @@ FetchResult HttpFetcher::PostFile(const std::string& url, const std::string& fil
     if (!out.ok) out.error = TranslateError(rc, http);
     out.finalUrl = url;
     curl_slist_free_all(hlist);
-    // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
-    std::thread([c]() { curl_easy_cleanup(c); }).detach();
+    ScheduleCleanup(c);
     return out;
 }
 
@@ -474,8 +491,7 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
         long http = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
         const uint64_t delta = counter->load(std::memory_order_relaxed) - beforeIter;
-        // Same detached cleanup as Perform (SSL shutdown can hang on PS4).
-        std::thread([c]() { curl_easy_cleanup(c); }).detach();
+        ScheduleCleanup(c);
 
         if (http >= 400) {
             // Error bodies are not throughput: uncount this round.
@@ -508,6 +524,19 @@ bool HttpFetcher::StreamDiscard(const std::string& url, int durationSec,
         *errorOut = lastError.empty() ? "No data received" : lastError;
     }
     return anyBytes;
+}
+
+void SetHttpShutdown(bool shutdown) {
+    g_httpShutdown.store(shutdown, std::memory_order_relaxed);
+}
+
+int WaitForHttpCleanup(int maxMillis) {
+    int waited = 0;
+    while (g_cleanupActive.load(std::memory_order_relaxed) > 0 && waited < maxMillis) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        waited += 50;
+    }
+    return g_cleanupActive.load(std::memory_order_relaxed);
 }
 
 }  // namespace litch::download

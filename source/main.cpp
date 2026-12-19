@@ -687,12 +687,17 @@ int main() {
     }
 
     log.Info("exit requested: shutting down engine (flush control files)");
+    // No new detached curl-cleanup threads from here on: they are the
+    // only teardown work that can still be running when the process dies.
+    litch::download::SetHttpShutdown(true);
     pad.StopInputThread();
     webConfig.Stop();
     telegram.Stop();
     speedTest.Stop();
     updater.Stop();
     downloads.Stop();
+    const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
+    log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");
 #if defined(__PS4__)

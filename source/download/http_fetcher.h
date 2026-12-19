@@ -11,6 +11,15 @@
 // sensible timeouts, errors translated to human-readable messages.
 namespace litch::download {
 
+// Process-exit coordination for the detached curl-cleanup threads
+// (curl_easy_cleanup can hang in SSL shutdown on PS4, so it runs on a
+// detached thread). At shutdown no new cleanup threads are spawned and
+// the exit path can wait briefly for the running ones.
+void SetHttpShutdown(bool shutdown);
+// Waits up to maxMillis for running cleanup threads; returns how many
+// are still active afterwards.
+int WaitForHttpCleanup(int maxMillis);
+
 struct FetchResult {
     bool ok = false;
     long httpCode = 0;
