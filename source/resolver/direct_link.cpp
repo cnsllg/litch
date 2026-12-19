@@ -38,6 +38,15 @@ Result ResolveDirect(const std::string& url, download::HttpFetcher& fetcher,
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
         return MakeError(host, "URL must start with http:// or https://");
     }
+    {
+        // Bare host ("https://host/"): servers answer 403/404 for it, which
+        // hides the real problem - the link is incomplete.
+        const size_t scheme = url.find("://");
+        const size_t slash = url.find('/', scheme + 3);
+        if (slash == std::string::npos || slash + 1 >= url.size() || url[slash + 1] == '?') {
+            return MakeError(host, "This is only a host address - send the full file link.");
+        }
+    }
     download::PreflightResult pre = fetcher.Preflight(url, headers);
     if (!pre.ok) {
         return MakeError(host, "Failed to inspect link: " + pre.error);
