@@ -110,6 +110,8 @@ private:
         std::string subdir;    // shared folder for folder jobs (Phase 9)
         std::string storageRoot;  // job's own downloads dir (restore
                                   // tasks); empty = current target
+        bool forceAria2 = false;   // skip the BGFT background attempt
+                                  // (fallback after a refused install)
     };
 
     bool AddUrlInternal(const std::string& url, const std::string& dir);

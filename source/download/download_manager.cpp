@@ -763,7 +763,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     // and installs the package, so it keeps running after Litch closes.
     // Only for direct http(s) links; any refusal falls back to aria2.
     bool bgftStarted = false;
-    if (settings_.background_install &&
+    if (settings_.background_install && !task.forceAria2 &&
         (r.url.rfind("http://", 0) == 0 || r.url.rfind("https://", 0) == 0)) {
         // BGFT checks the extension of the URL string itself (0x80990033
         // otherwise), so a signed URL ending in a query string gets a
@@ -885,12 +885,32 @@ std::vector<JobView> DownloadManager::Jobs() {
                     if (p.error != 0) {
                         char code[32];
                         snprintf(code, sizeof(code), "0x%08x", (unsigned)p.error);
-                        v.statusText = "error";
-                        v.errorText = std::string("BGFT task error ") + code;
-                        AddJobEventLocked(v.id, "background install failed: " + v.errorText);
                         app::GetLogger().Warn("bgft job %s task=%lld failed error=%s", v.id.c_str(),
                                               (long long)v.taskId, code);
-                        if (db_ && db_->UpdateStatus(v.id, "error")) db_->Save();
+                        if ((uint32_t)p.error == 0x80990079u && !v.originUrl.empty()) {
+                            // UNSUPPORTED_PACKAGE: the system installer refuses
+                            // updates of installed apps. Fall back to the normal
+                            // aria2 download + storage install instead of a dead
+                            // error.
+                            AddJobEventLocked(v.id,
+                                              "background install unsupported (" +
+                                                  std::string(code) + "), falling back to download");
+                            v.taskId = 0;
+                            v.statusText = "waiting";
+                            v.errorText.clear();
+                            if (db_) {
+                                db_->SetTaskId(v.id, 0);
+                                db_->UpdateStatus(v.id, "waiting");
+                                db_->Save();
+                            }
+                            Enqueue({v.id, v.originUrl, v.filename, v.subdir, v.storageRoot,
+                                     true});
+                        } else {
+                            v.statusText = "error";
+                            v.errorText = std::string("BGFT task error ") + code;
+                            AddJobEventLocked(v.id, "background install failed: " + v.errorText);
+                            if (db_ && db_->UpdateStatus(v.id, "error")) db_->Save();
+                        }
                     } else if (p.length > 0 && p.transferred >= p.length) {
                         // Download done; the system installs afterwards.
                         // Completion is decided when the task goes away

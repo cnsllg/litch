@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Background install falls back to the normal aria2 download when the system
+  installer rejects the package as unsupported (`0x80990079`, typically an
+  update of an installed app) instead of leaving the job in an error state.
+
 ### Added
 - Background install: an optional mode that hands resolved `.pkg` links to the
   console's system install service (BGFT HTTP task) instead of the aria2
