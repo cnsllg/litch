@@ -847,14 +847,18 @@ std::vector<JobView> DownloadManager::Jobs() {
             if (bgftPollTick_ % 30 == 0) {
                 installer::BgftTaskProgressInfo p;
                 if (installer::BgftGetTaskProgress((int32_t)v.taskId, &p)) {
+                    const int oldPct = v.total > 0 ? (int)(v.done * 100 / v.total) : 0;
                     v.done = (int64_t)p.transferred;
                     v.total = (int64_t)p.length;
+                    const int newPct = v.total > 0 ? (int)(v.done * 100 / v.total) : 0;
                     if (p.error != 0) {
                         char code[32];
                         snprintf(code, sizeof(code), "0x%08x", (unsigned)p.error);
                         v.statusText = "error";
                         v.errorText = std::string("BGFT task error ") + code;
                         AddJobEventLocked(v.id, "background install failed: " + v.errorText);
+                        app::GetLogger().Warn("bgft job %s task=%lld failed error=%s", v.id.c_str(),
+                                              (long long)v.taskId, code);
                         if (db_ && db_->UpdateStatus(v.id, "error")) db_->Save();
                     } else if (p.length > 0 && p.transferred >= p.length) {
                         // System install follows the download; the title
@@ -863,9 +867,19 @@ std::vector<JobView> DownloadManager::Jobs() {
                         if (v.titleId.empty() || installer::AppExistsByTitleId(v.titleId)) {
                             v.statusText = "installed";
                             AddJobEventLocked(v.id, "background install completed");
+                            app::GetLogger().Info("bgft job %s task=%lld completed (%s)",
+                                                  v.id.c_str(), (long long)v.taskId,
+                                                  v.titleId.c_str());
                             if (db_ && db_->UpdateStatus(v.id, "installed")) db_->Save();
                         }
+                    } else if (newPct / 10 != oldPct / 10) {
+                        app::GetLogger().Info("bgft job %s task=%lld progress %d%% (%lld/%lld)",
+                                              v.id.c_str(), (long long)v.taskId, newPct,
+                                              (long long)p.transferred, (long long)p.length);
                     }
+                } else {
+                    app::GetLogger().Warn("bgft job %s task=%lld progress query failed",
+                                          v.id.c_str(), (long long)v.taskId);
                 }
             }
             continue;  // BGFT jobs are not in the aria2 snapshot
