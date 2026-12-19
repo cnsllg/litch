@@ -5,6 +5,17 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Background install: an optional mode that hands resolved `.pkg` links to the
+  console's system install service (BGFT HTTP task) instead of the aria2
+  queue, so the transfer keeps running after Litch closes (Notifications >
+  Downloads). The task id is stored in `jobs.json`; progress shows in the
+  Queue while Litch is open and the job can be cancelled. Falls back to the
+  normal download when the system refuses. Proven end-to-end on console
+  (26 MB package downloaded and installed by the service).
+
 ## [1.0.3] - 2026-12-18
 
 ### Added

@@ -414,6 +414,16 @@ not aria2, is the source of truth for jobs.
   and the manual Install action skip our own title-id, and so does the
   startup `install_failed` + `AppExists` detection (`AppExists` is
   always true for ourselves, so it can never signal completion).
+- **Background install (BGFT HTTP task)**: `sceBgftServiceIntDownloadRegisterTask`
+  with `contentUrl` = http(s) link lets the system download+install while
+  Litch closes. Requirements proven on console (Spike S7-B, Dec 2026):
+  foreground `userId` (`sceUserServiceGetForegroundUser`), the pkg's real
+  36-char content id (read remotely from the header at 0x40 via a range
+  GET), `packageType`, a URL ending in `.pkg`, small response headers
+  (GitHub releases fail with `0x80431073` TOO_LARGE_RESPONSE_HEADER), and
+  no already-installed content id (`0x80990015`). The task survives app
+  exit; completion is the title appearing (`AppExists`), since the service
+  owns the install.
 - **The updater follows Apollo Save Tool's proven model**: check
   `releases/latest`, download the release `.pkg` into `/data/pkg`, then
   tell the user to install it from GoldHEN Package Installer. It never

@@ -234,6 +234,7 @@ is needed to approach 500 Mbps and above.
 | `download.split` | Settings | Connections per file (applies on restart). |
 | `download.auto_install` | Settings | Install verified packages automatically. |
 | `download.delete_pkg_after_install` | Settings | Delete the `.pkg` after a successful install. |
+| `download.background_install` | Settings / web form | Hand resolved `.pkg` links to the console's system install service (BGFT) instead of downloading them in Litch, so the transfer keeps running after Litch closes (visible in Notifications > Downloads). Falls back to the normal queue when the system refuses. Works only for direct links to `.pkg` files whose host sends small HTTP headers and needs no custom headers (GitHub releases do not qualify; most CDNs do). |
 | `download.storage_target` | Settings (Left/Right) / web form | Which disk downloads are stored on: `internal` (default, `/data/Litch/downloads`) or an attached USB disk such as `/mnt/usb0` (`/mnt/usb0/Litch/downloads`). You pick the disk; Litch owns the folder layout. Changing it applies to new downloads only — existing jobs stay on their disk. `download.dir` in `config.json` is the resolved folder, kept in sync for compatibility; edit `storage_target` instead. |
 | `ui.language` | Settings (Language row) | UI language: `en` (English) or `id` (Bahasa Indonesia). Applies immediately. |
 | `debug.debug_url` | Settings (Debug URL row) | Manual test link for the Queue Triangle menu. |
