@@ -436,6 +436,8 @@ void Ui::DrawBgWarning(bool dimBackground) {
     line(app::T("Uses the console's system install service. While a transfer is active:"));
     line(app::T("Closing Litch from the home screen can sometimes crash the PS4."));
     line(app::T("Exit with the Options button inside Litch instead."));
+    line(app::T("Not every host supports it: unsupported links fall back to the normal "
+                "download."));
     ly += 18;
     line(app::T("Enable background install?"), kText, 28);
     renderer_.DrawText(x + 36, y + h - 64, 24, kDim, app::T("X: Enable    O: Cancel"));

@@ -93,6 +93,9 @@ const Entry kIndonesian[] = {
      "Menutup Litch lewat home screen terkadang membuat PS4 crash."},
     {"Exit with the Options button inside Litch instead.",
      "Keluar dengan tombol Options di dalam Litch untuk menghindarinya."},
+    {"Not every host supports it: unsupported links fall back to the normal download.",
+     "Tidak semua hosting mendukungnya: link yang tidak didukung otomatis kembali ke "
+     "unduhan biasa (aria2)."},
     {"Enable background install?", "Aktifkan instal di latar belakang?"},
     {"X: Enable    O: Cancel", "X: Aktifkan    O: Batal"},
     {"TOOLS", "ALAT"},
