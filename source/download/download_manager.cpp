@@ -856,11 +856,22 @@ std::vector<JobView> DownloadManager::Jobs() {
     ++bgftPollTick_;
     for (auto& v : views_) {
         if (v.taskId > 0 && (v.statusText == "bgft" || v.statusText == "installing")) {
-            // Background-install job owned by the BGFT service: poll its
-            // progress (throttled; a fast read-only service query).
+            // Background-install job owned by the BGFT service. A title
+            // that is already installed means the system finished it
+            // while Litch was closed: no need to touch the service.
+            if (!v.titleId.empty() && installer::AppExistsByTitleId(v.titleId)) {
+                v.statusText = "installed";
+                AddJobEventLocked(v.id, "background install completed");
+                app::GetLogger().Info("bgft job %s already installed (%s)", v.id.c_str(),
+                                      v.titleId.c_str());
+                if (db_ && db_->UpdateStatus(v.id, "installed")) db_->Save();
+                continue;
+            }
+            // Poll progress (throttled; a fast read-only service query).
             if (bgftPollTick_ % 30 == 0) {
                 installer::BgftTaskProgressInfo p;
                 if (installer::BgftGetTaskProgress((int32_t)v.taskId, &p)) {
+                    v.bgftQueryFailures = 0;
                     const int oldPct = v.total > 0 ? (int)(v.done * 100 / v.total) : 0;
                     v.done = (int64_t)p.transferred;
                     v.total = (int64_t)p.length;
@@ -891,9 +902,14 @@ std::vector<JobView> DownloadManager::Jobs() {
                                               v.id.c_str(), (long long)v.taskId, newPct,
                                               (long long)p.transferred, (long long)p.length);
                     }
-                } else {
-                    app::GetLogger().Warn("bgft job %s task=%lld progress query failed",
-                                          v.id.c_str(), (long long)v.taskId);
+                } else if (++v.bgftQueryFailures >= 5) {
+                    v.statusText = "error";
+                    v.errorText = "BGFT task not found";
+                    AddJobEventLocked(v.id, "background install lost (task not found)");
+                    app::GetLogger().Warn("bgft job %s task=%lld lost (no progress after %d tries)",
+                                          v.id.c_str(), (long long)v.taskId,
+                                          v.bgftQueryFailures);
+                    if (db_ && db_->UpdateStatus(v.id, "error")) db_->Save();
                 }
             }
             continue;  // BGFT jobs are not in the aria2 snapshot

@@ -35,6 +35,7 @@ struct JobView {
     uint64_t gid = 0;
     bool gidKnown = false;
     long long taskId = 0;  // BGFT task id for background-install jobs
+    int bgftQueryFailures = 0;  // consecutive failed progress queries
     int status = -1;  // aria2::DownloadStatus when from the engine
     int64_t done = 0;
     int64_t total = 0;

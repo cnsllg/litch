@@ -337,8 +337,11 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
 }
 
 bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out) {
-    if (!out) return false;
+    if (!out || taskId < 0) return false;
 #if defined(__PS4__)
+    // After an app restart the service is not initialized in this
+    // process yet; querying it first is unsafe.
+    if (EnsureBgftInitialized() != 0) return false;
     BgftNativeProgress progress{};
     int32_t rc = sceBgftServiceDownloadGetProgress(
         (OrbisBgftTaskId)taskId, reinterpret_cast<OrbisBgftTaskProgress*>(&progress));
