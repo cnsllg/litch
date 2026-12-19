@@ -782,7 +782,11 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
             }
         }
         std::string contentId;
-        download::FetchResult head = fetcher.Get(bgftUrl, {"Range: bytes=0-255"}, 10, 512);
+        // Same per-host headers as the actual download (some hosts refuse
+        // without a Referer) plus the range for the pkg header.
+        std::vector<std::string> headerReq = r.headers;
+        headerReq.push_back("Range: bytes=0-255");
+        download::FetchResult head = fetcher.Get(bgftUrl, headerReq, 10, 512);
         if (head.ok && head.body.size() >= 0x40 + 36) {
             contentId = head.body.substr(0x40, 36);
             for (char ch : contentId) {
@@ -791,6 +795,12 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                     break;
                 }
             }
+        }
+        if (contentId.empty()) {
+            AddJobEvent(jobId, "background install skipped (content id unreadable), using aria2");
+            log.Warn("resolve: no remote content id for %s (http=%ld rc=%s), using aria2",
+                     filename.c_str(), head.httpCode,
+                     head.error.empty() ? "ok" : head.error.c_str());
         }
         const std::string bgftTitleId = contentId.size() >= 16 ? contentId.substr(7, 9) : "";
         // Updates/overwrites reuse the installed app's content id and are
