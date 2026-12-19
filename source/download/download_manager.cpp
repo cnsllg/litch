@@ -8,6 +8,7 @@
 
 #include <aria2/aria2.h>
 
+#include "app/i18n.h"
 #include "app/job_db.h"
 #include "app/logger.h"
 #include "download/multipart.h"
@@ -1330,10 +1331,19 @@ void DownloadManager::InstallLoop() {
 
         installer::InstallOutcome outcome = installer::InstallPkgFile(installPath);
         bool ok = outcome.installRc == 0;
+        // Patch/update packages must not go through our install chain: the
+        // system's AppInstUtil/BGFT path corrupts the installed title when
+        // fed a patch (isApp=0). Package Installer handles updates.
+        const bool isPatchPkg = outcome.isAppKnown && !outcome.isApp;
 
         std::string status = ok ? "installed" : "install_failed";
         std::string errorText;
-        if (!ok) {
+        if (!ok && isPatchPkg) {
+            status = "complete";
+            errorText = app::T("Update package: install it from GoldHEN Package Installer");
+            log.Info("install: %s is an update package, leaving it for Package Installer",
+                     installPath.c_str());
+        } else if (!ok) {
             // BGFT storage task directly on the original file. Paths
             // under /data map to their physical /user/data form; any
             // other absolute path (e.g. /mnt/usb0 on exFAT) is passed
@@ -1409,7 +1419,9 @@ void DownloadManager::InstallLoop() {
             }
             AddJobEventLocked(task.jobId,
                               ok ? "installed"
-                                 : "install failed rc=" + Hex32(outcome.installRc));
+                              : isPatchPkg
+                                  ? "update package left for Package Installer"
+                                  : "install failed rc=" + Hex32(outcome.installRc));
             if (db_ && db_->UpdateStatus(task.jobId, status)) db_->Save();
             if (!ok) lastError_ = errorText;
         }

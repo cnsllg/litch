@@ -78,6 +78,8 @@ InstallOutcome InstallPkgFile(const std::string& path) {
     char titleBuf[32] = {};
     int32_t isApp = 0;
     out.titleRc = sceAppInstUtilGetTitleIdFromPkg(path.c_str(), titleBuf, &isApp);
+    out.isAppKnown = out.titleRc == 0;
+    out.isApp = isApp != 0;
     log.Info("pkg install: GetTitleIdFromPkg rc=%s title=%s isApp=%d",
              Hex32(out.titleRc).c_str(), titleBuf[0] ? titleBuf : "(none)", (int)isApp);
     if (out.titleRc == 0 && titleBuf[0] != '\0') {
@@ -91,10 +93,18 @@ InstallOutcome InstallPkgFile(const std::string& path) {
         out.appExists = existsRc == 0 && exists != 0;
         log.Info("pkg install: AppExists(%s) rc=%s exists=%d", out.titleId.c_str(),
                  Hex32(existsRc).c_str(), (int)exists);
-        if (out.appExists) {
+        if (out.appExists && out.isApp) {
             out.prepareRc = sceAppInstUtilAppPrepareOverwritePkg(path.c_str());
             log.Info("pkg install: AppPrepareOverwritePkg rc=%s", Hex32(out.prepareRc).c_str());
         }
+    }
+
+    if (out.isAppKnown && !out.isApp) {
+        // Update package: the AppInstUtil path corrupts the installed
+        // title when fed a patch, and Package Installer owns updates.
+        log.Info("pkg install: update package detected, AppInstallPkg skipped");
+        out.installRc = -1;
+        return out;
     }
 
     const long long started = (long long)time(nullptr);

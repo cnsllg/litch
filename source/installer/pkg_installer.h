@@ -16,6 +16,11 @@ struct InstallOutcome {
     int32_t installRc = -1;  // sceAppInstUtilAppInstallPkg (0 = success)
     bool appExists = false;
     bool titleKnown = false;
+    // isApp from GetTitleIdFromPkg: false means a patch/update package,
+    // which the AppInstUtil/BGFT chain must not install as a full app
+    // (it corrupts the installed title; Package Installer owns updates).
+    bool isApp = true;
+    bool isAppKnown = false;
     std::string titleId;
     std::string contentId;
 };
