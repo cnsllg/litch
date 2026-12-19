@@ -126,15 +126,10 @@ namespace {
 std::mutex g_bgftMutex;
 }  // namespace
 
-BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
-                                    const std::string& contentName) {
-    BgftRegisterOutcome out;
+static int32_t EnsureBgftInitialized() {
 #if defined(__PS4__)
-    auto& log = app::GetLogger();
-    std::lock_guard<std::mutex> lock(g_bgftMutex);
-
     uint32_t loadRc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_BGFT);
-    log.Info("bgft: LoadModuleInternal(BGFT) rc=0x%08x", (unsigned int)loadRc);
+    app::GetLogger().Info("bgft: LoadModuleInternal(BGFT) rc=0x%08x", (unsigned int)loadRc);
 
     // The service keeps its state in a caller-provided heap for the
     // whole session; allocate it once and never free it.
@@ -145,13 +140,26 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
         params.heapSize = 0x100000;
         params.heap = calloc(1, params.heapSize);
         bgftInitRc = sceBgftServiceIntInit(&params);
-        log.Info("bgft: sceBgftServiceIntInit rc=%s", Hex32(bgftInitRc).c_str());
+        app::GetLogger().Info("bgft: sceBgftServiceIntInit rc=%s", Hex32(bgftInitRc).c_str());
         if (bgftInitRc == 0 || bgftInitRc == (int32_t)0x80990001 /* already initialized */) {
             bgftReady.store(true);
         }
     }
-    out.initRc = bgftInitRc;
-    if (!bgftReady.load()) return out;
+    return bgftReady.load() ? 0 : bgftInitRc;
+#else
+    return -1;
+#endif
+}
+
+BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
+                                    const std::string& contentName) {
+    BgftRegisterOutcome out;
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    std::lock_guard<std::mutex> lock(g_bgftMutex);
+
+    out.initRc = EnsureBgftInitialized();
+    if (out.initRc != 0) return out;
 
     OrbisBgftDownloadParamEx ex{};
     ex.params.entitlementType = 5;
@@ -217,6 +225,60 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
     out.started = true;
 #else
     (void)storagePath;
+    (void)contentName;
+    app::GetLogger().Warn("bgft: unavailable on this platform");
+#endif
+    return out;
+}
+
+BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName) {
+    BgftRegisterOutcome out;
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    std::lock_guard<std::mutex> lock(g_bgftMutex);
+
+    out.initRc = EnsureBgftInitialized();
+    if (out.initRc != 0) return out;
+
+    OrbisBgftDownloadParam params{};
+    params.entitlementType = 5;
+    params.id = "";
+    params.contentUrl = url.c_str();
+    params.contentExUrl = nullptr;
+    params.contentName = contentName.c_str();
+    params.iconPath = "/update/fakepic.png";
+    params.skuId = nullptr;
+    params.option = ORBIS_BGFT_TASK_OPT_DISABLE_CDN_QUERY_PARAM;
+    params.playgoScenarioId = "0";
+    params.releaseDate = nullptr;
+    params.packageType = nullptr;
+    params.packageSubType = nullptr;
+    params.packageSize = 0;
+
+    OrbisBgftTaskId taskId = -1;
+    out.registerRc = sceBgftServiceIntDownloadRegisterTask(&params, &taskId);
+    out.taskId = (int32_t)taskId;
+    log.Info("bgft: RegisterTask(http) rc=%s task=%d url=%s", Hex32(out.registerRc).c_str(),
+             (int)taskId, url.c_str());
+    if (out.registerRc == (int32_t)0x80990088 || out.registerRc == (int32_t)0x80990015) {
+        out.alreadyInstalled = true;
+        return out;
+    }
+    if (out.registerRc == (int32_t)0x80990086) {
+        out.alreadyDownloading = true;
+        return out;
+    }
+    if (out.registerRc < 0) return out;
+
+    out.startRc = sceBgftServiceDownloadStartTask(taskId);
+    log.Info("bgft: StartTask rc=%s task=%d", Hex32(out.startRc).c_str(), (int)taskId);
+    if (out.startRc < 0) {
+        sceBgftServiceIntDownloadUnregisterTask(taskId);
+        return out;
+    }
+    out.started = true;
+#else
+    (void)url;
     (void)contentName;
     app::GetLogger().Warn("bgft: unavailable on this platform");
 #endif

@@ -20,6 +20,7 @@
 #include "app/updater_parse.h"
 #include "download/download_manager.h"
 #include "download/speed_test.h"
+#include "installer/pkg_installer.h"
 #include "platform/ime.h"
 #include "platform/net_compat.h"
 #include "platform/pad.h"
@@ -606,6 +607,31 @@ int main() {
                                  litch::util::RedactUrlPassword(settings.debug_url).c_str());
                     }
                     break;
+                case JobAction::BgftUrl: {
+                    // Spike S7-B: let the system service download and
+                    // install the package; it keeps running after Litch
+                    // closes (Notifications > Downloads).
+                    if (settings.debug_url.empty()) {
+                        log.Warn("bgft spike: debug URL not set");
+                        noticeText = "Set a Debug URL first";
+                        noticeUntilFrame = frame + 600;
+                        break;
+                    }
+                    const size_t slash = settings.debug_url.find_last_of('/');
+                    std::string name = slash == std::string::npos
+                                           ? std::string("debug.pkg")
+                                           : settings.debug_url.substr(slash + 1);
+                    litch::installer::BgftRegisterOutcome reg =
+                        litch::installer::BgftRegisterUrl(settings.debug_url, name);
+                    log.Info("bgft spike: started=%d registerRc=0x%x startRc=0x%x task=%d",
+                             reg.started ? 1 : 0, (unsigned)reg.registerRc,
+                             (unsigned)reg.startRc, (int)reg.taskId);
+                    noticeText = reg.started
+                                     ? "BGFT task started - close Litch to test"
+                                     : "BGFT register failed (see log)";
+                    noticeUntilFrame = frame + 600;
+                    break;
+                }
             }
         }
 

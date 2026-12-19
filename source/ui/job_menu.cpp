@@ -48,6 +48,10 @@ std::vector<JobMenuItem> BuildJobMenuItems(const std::string& statusText, bool h
 
     items.push_back(
         JobMenuItem{app::T("Add from Debug URL"), JobAction::AddDebugUrl, hasDebugUrl});
+    // Background install through the system service: the download keeps
+    // going after Litch closes (spike entry, S7-B).
+    items.push_back(
+        JobMenuItem{app::T("Install Debug URL via BGFT"), JobAction::BgftUrl, hasDebugUrl});
     return items;
 }
 
