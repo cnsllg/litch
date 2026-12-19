@@ -765,8 +765,22 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
     bool bgftStarted = false;
     if (settings_.background_install &&
         (r.url.rfind("http://", 0) == 0 || r.url.rfind("https://", 0) == 0)) {
+        // BGFT checks the extension of the URL string itself (0x80990033
+        // otherwise), so a signed URL ending in a query string gets a
+        // harmless dummy parameter appended: CDNs ignore unknown query
+        // parameters, and the string then ends in ".pkg".
+        std::string bgftUrl = r.url;
+        const bool endsPkg = bgftUrl.size() > 4 &&
+                             bgftUrl.compare(bgftUrl.size() - 4, 4, ".pkg") == 0;
+        if (!endsPkg) {
+            if (bgftUrl.find('?') == std::string::npos) {
+                bgftUrl += "?litch=.pkg";
+            } else {
+                bgftUrl += "&litch=.pkg";
+            }
+        }
         std::string contentId;
-        download::FetchResult head = fetcher.Get(r.url, {"Range: bytes=0-255"}, 10, 512);
+        download::FetchResult head = fetcher.Get(bgftUrl, {"Range: bytes=0-255"}, 10, 512);
         if (head.ok && head.body.size() >= 0x40 + 36) {
             contentId = head.body.substr(0x40, 36);
             for (char ch : contentId) {
@@ -778,7 +792,7 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
         }
         if (!contentId.empty()) {
             installer::BgftRegisterOutcome reg =
-                installer::BgftRegisterUrl(r.url, filename, contentId);
+                installer::BgftRegisterUrl(bgftUrl, filename, contentId);
             if (reg.started) {
                 const std::string titleId =
                     contentId.size() >= 16 ? contentId.substr(7, 9) : "";
