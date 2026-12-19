@@ -40,3 +40,10 @@ LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService
 #   linux           -> Linux PkgTool.Core (bin/linux), for Linux hosts whose
 #                      .NET runtime is OpenSSL-compatible.
 PKGTOOL_MODE ?= auto
+
+# Process authority id baked into the SELF. The stock homebrew value
+# (…11) is refused by sceAppInstUtilAppInstallPkg (0x80020012); an
+# experiment with ShellCore's value (…10) was refused as well and is
+# reverted (a non-ShellCore process running with its authority is not a
+# supported state).
+PROCESS_AUTH_ID ?= 0x3800000000000011
