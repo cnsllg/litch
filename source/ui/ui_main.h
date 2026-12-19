@@ -76,6 +76,8 @@ struct UiActions {
     // Startup update dialog: 1 = user chose Download, 2 = Later
     // (0 = no dialog interaction this frame).
     int updateDialogChoice = 0;
+    // Background-install disclaimer: 1 = enable, 2 = cancel.
+    int bgWarningChoice = 0;
 };
 
 // Selectable Settings fields in display order (display-only rows such
@@ -118,6 +120,8 @@ private:
     // Startup update dialog (Apollo pattern). Same snapshot trick as
     // the action menu so the scene is not re-blended every frame.
     void DrawUpdateDialog(const UiModel& model, bool dimBackground);
+    // Background-install disclaimer modal (same snapshot trick).
+    void DrawBgWarning(bool dimBackground);
 
     Renderer& renderer_;
     int tab_ = 0;      // 0 Queue, 1 Settings, 2 Speed, 3 Log
@@ -139,6 +143,11 @@ private:
     bool updatePromptShown_ = false;
     bool updateDoneShown_ = false;
     bool updateSnapshotTaken_ = false;
+
+    // Background-install disclaimer (opened when enabling the mode).
+    bool bgWarningOpen_ = false;
+    bool bgSnapshotTaken_ = false;
+    bool lastBackgroundInstall_ = false;  // from the last Draw()
     bool snapshotTaken_ = false;  // renderer frame snapshot is valid for the open menu
 };
 

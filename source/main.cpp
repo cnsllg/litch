@@ -494,6 +494,16 @@ int main() {
                     break;
             }
         }
+        if (actions.bgWarningChoice == 1) {
+            // Disclaimer accepted: enable background install.
+            settings.background_install = true;
+            if (litch::app::SaveSettings(settings, litch::paths::ConfigPath())) {
+                log.Info("Background install saved to config");
+            }
+            downloads.UpdateRuntimeSettings(settings);
+            noticeText = litch::app::T("Background install");
+            noticeUntilFrame = frame + 600;
+        }
         if (actions.updateDialogChoice == 1) {
             // Startup dialog "Download it now?": queue the release pkg
             // into /data/pkg (Apollo pattern); Package Installer

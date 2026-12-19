@@ -197,6 +197,19 @@ int FirstEnabledMenuIndex(const std::vector<JobMenuItem>& items) {
 
 UiActions Ui::HandleInput(const platform::Pad& pad) {
     UiActions a;
+    // Background-install disclaimer is modal.
+    if (bgWarningOpen_) {
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            a.bgWarningChoice = 1;
+            bgWarningOpen_ = false;
+            bgSnapshotTaken_ = false;
+        } else if (pad.IsPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
+            a.bgWarningChoice = 2;
+            bgWarningOpen_ = false;
+            bgSnapshotTaken_ = false;
+        }
+        return a;
+    }
     // Startup update dialog is modal and takes priority over everything.
     if (updateDialogKind_ != 0) {
         if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
@@ -289,7 +302,15 @@ UiActions Ui::HandleInput(const platform::Pad& pad) {
         }
         if (pad.IsPressed(ORBIS_PAD_BUTTON_LEFT)) a.settingsAdjust = -1;
         if (pad.IsPressed(ORBIS_PAD_BUTTON_RIGHT)) a.settingsAdjust = 1;
-        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) a.settingsActivate = true;
+        if (pad.IsPressed(ORBIS_PAD_BUTTON_CROSS)) {
+            if (settingsField_ == kFieldBackground && !lastBackgroundInstall_) {
+                // Enabling it: show the risk disclaimer first.
+                bgWarningOpen_ = true;
+                bgSnapshotTaken_ = false;
+            } else {
+                a.settingsActivate = true;
+            }
+        }
     } else if (tab_ == 2) {
         const int count = (int)litch::download::SpeedProfiles().size();
         if (pad.IsPressed(ORBIS_PAD_BUTTON_UP) && speedIndex_ > 0) --speedIndex_;
@@ -377,6 +398,30 @@ void Ui::DrawUpdateDialog(const UiModel& model, bool dimBackground) {
             app::T("Close Litch, then install it from GoldHEN Package Installer."));
         renderer_.DrawText(x + 32, y + h - 64, 24, kDim, app::T("X: OK"));
     }
+}
+
+void Ui::DrawBgWarning(bool dimBackground) {
+    if (dimBackground) {
+        renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
+    }
+    const int w = 1280;
+    const int h = 440;
+    const int x = (1920 - w) / 2;
+    const int y = (1080 - h) / 2;
+    renderer_.FillRoundedRect(x, y, w, h, 20, Color{0x22, 0x30, 0x48});
+    renderer_.DrawText(x + 36, y + 28, 32, kText, app::T("Background install"));
+    int ly = y + 92;
+    auto line = [&](const char* text, Color c = kTileText, int size = 26) {
+        renderer_.DrawText(x + 36, ly, size, c, text);
+        ly += 38;
+    };
+    line(app::T("Uses the console's system install service. While a transfer is active:"));
+    line(app::T("Closing Litch can restart the PS4; the download resumes after the restart."));
+    line(app::T("Do not put the console in Rest Mode."));
+    line(app::T("Prefer Options > exit inside Litch to close it."));
+    ly += 18;
+    line(app::T("Enable background install?"), kText, 28);
+    renderer_.DrawText(x + 36, y + h - 64, 24, kDim, app::T("X: Enable    O: Cancel"));
 }
 
 void Ui::Draw(const UiModel& model) {
@@ -694,8 +739,9 @@ void Ui::Draw(const UiModel& model) {
             }
         }
     } else if (tab_ == 1) {
-        renderer_.DrawText(40, 130, 36, kText, "Settings");
+        renderer_.DrawText(40, 130, 36, kText, app::T("Settings"));
         if (s) {
+            lastBackgroundInstall_ = s->background_install;
             // Two-column rows with fixed tab stops (like a word processor's
             // tab stops): label on the left, value starting at kValueX for
             // every row, so the eye reads one clean column per side. No
@@ -971,6 +1017,14 @@ void Ui::Draw(const UiModel& model) {
         } else {
             DrawUpdateDialog(model, true);
             if (renderer_.CaptureFrame()) updateSnapshotTaken_ = true;
+        }
+    } else if (bgWarningOpen_) {
+        if (bgSnapshotTaken_ && renderer_.HasSnapshot()) {
+            renderer_.RestoreFrame();
+            DrawBgWarning(false);
+        } else {
+            DrawBgWarning(true);
+            if (renderer_.CaptureFrame()) bgSnapshotTaken_ = true;
         }
     }
 }
