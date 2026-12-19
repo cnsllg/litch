@@ -28,7 +28,7 @@ TITLE_ID    := LTCH00001
 CONTENT_ID  := IV0000-LTCH00001_00-LITCH00000000000
 
 # Libraries linked into the ELF
-LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService
+LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService -lSceSystemService
 
 # .pkg creation mode from pkg.gp4:
 #   auto            -> windows-dotnet when Windows dotnet.exe is found

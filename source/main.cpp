@@ -36,6 +36,11 @@
 #include "ui/renderer.h"
 #include "ui/ui_main.h"
 
+#if defined(__PS4__)
+#include <orbis/SystemService.h>
+#include <orbis/Sysmodule.h>
+#endif
+
 namespace {
 
 const char* kCaCertPath = "/app0/assets/cacert.pem";
@@ -710,16 +715,23 @@ int main() {
     exitMarker("downloads");
     const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
     log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
-    // The sandbox restore is deliberately skipped at exit: the kernel
-    // reclaims the process credentials when it terminates, and restoring
-    // right before exiting was the step immediately preceding the
-    // CE-34878-0 reports.
-    log.Info("exit: skipping sandbox restore (process terminates)");
-    exitMarker("no-restore");
+    litch::platform::RestoreSandbox();
+    exitMarker("restored");
     log.Info("shutdown complete");
     exitMarker("final");
-    std::this_thread::sleep_for(std::chrono::seconds(1));
-    exitMarker("final-2");
+#if defined(__PS4__)
+    // Proper application exit (Apollo's pattern): ask the system to close
+    // the app instead of terminating the process ourselves - the raw exit
+    // was followed by CE-34878-0 reports.
+    {
+        uint32_t loadRc = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+        log.Info("exit: system service load rc=0x%08x", (unsigned)loadRc);
+        exitMarker("sysservice");
+        int32_t execRc = sceSystemServiceLoadExec("exit", nullptr);
+        log.Info("exit: LoadExec rc=0x%08x", (unsigned)execRc);
+        exitMarker("loadexec");
+    }
+#endif
 #if defined(__PS4__)
     // Everything is stopped and every log line is flushed. Skip the
     // runtime teardown: detached curl-cleanup threads can still be
