@@ -45,7 +45,8 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
 // Spike S7-B: register an HTTP(S) .pkg URL as a BGFT task. The system
 // service downloads and installs it, so it keeps running after the app
 // closes. Returns the same outcome shape (taskId/started/rc fields).
-BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName);
+BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName,
+                                    const std::string& contentId = "");
 
 // Spike S7-B diagnostics: poll a BGFT task for `seconds` and log the
 // progress fields (including the task error code). Blocking: run it on

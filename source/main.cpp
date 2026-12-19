@@ -622,8 +622,26 @@ int main() {
                     std::string name = slash == std::string::npos
                                            ? std::string("debug.pkg")
                                            : settings.debug_url.substr(slash + 1);
+                    // BGFT compares the registered content id with the
+                    // package's own: read it from the remote header
+                    // (offset 0x40, 36 ASCII bytes) with a range GET.
+                    std::string contentId;
+                    {
+                        litch::download::HttpFetcher fetcher(caCertPath);
+                        litch::download::FetchResult head =
+                            fetcher.Get(settings.debug_url, {"Range: bytes=0-255"}, 10, 512);
+                        if (head.ok && head.body.size() >= 0x40 + 36) {
+                            contentId = head.body.substr(0x40, 36);
+                            bool printable = true;
+                            for (char ch : contentId) {
+                                if (ch < 0x20 || ch > 0x7E) printable = false;
+                            }
+                            if (!printable) contentId.clear();
+                        }
+                        log.Info("bgft spike: remote content id '%s'", contentId.c_str());
+                    }
                     litch::installer::BgftRegisterOutcome reg =
-                        litch::installer::BgftRegisterUrl(settings.debug_url, name);
+                        litch::installer::BgftRegisterUrl(settings.debug_url, name, contentId);
                     log.Info("bgft spike: started=%d registerRc=0x%x startRc=0x%x task=%d",
                              reg.started ? 1 : 0, (unsigned)reg.registerRc,
                              (unsigned)reg.startRc, (int)reg.taskId);

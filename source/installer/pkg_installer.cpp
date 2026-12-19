@@ -251,7 +251,8 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
     return out;
 }
 
-BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName) {
+BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName,
+                                    const std::string& contentIdIn) {
     BgftRegisterOutcome out;
 #if defined(__PS4__)
     auto& log = app::GetLogger();
@@ -268,13 +269,16 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     log.Info("bgft: GetForegroundUser rc=0x%08x user=%d", (unsigned)userRc, (int)userId);
 
     // Content id is required by the register (flatz passes the 36-char
-    // id parsed from the pkg header). Here it is derived from the file
-    // name when it already is one ("IV0000-APOL00004_00-...pkg"); a
-    // production feature would read the remote header with a range
-    // request instead.
-    std::string contentId = contentName;
-    if (contentId.size() > 4 && contentId.compare(contentId.size() - 4, 4, ".pkg") == 0) {
-        contentId.resize(contentId.size() - 4);
+    // id parsed from the pkg header). Callers that can read the remote
+    // header (range request) pass it in; otherwise it is derived from
+    // the file name when that already is one ("IV0000-APOL00004_00-
+    // ...pkg"), else a placeholder lets transport tests run.
+    std::string contentId = contentIdIn;
+    if (contentId.empty()) {
+        contentId = contentName;
+        if (contentId.size() > 4 && contentId.compare(contentId.size() - 4, 4, ".pkg") == 0) {
+            contentId.resize(contentId.size() - 4);
+        }
     }
     if (contentId.find('-') == std::string::npos ||
         contentId.find('_') == std::string::npos) {
