@@ -11,12 +11,14 @@
 #include <thread>
 
 #include "app/logger.h"
+#include "platform/util_fs.h"
 
 #if defined(__PS4__)
 #include <orbis/AppInstUtil.h>
 #include <orbis/Bgft.h>
 #include <orbis/Sysmodule.h>
 #include <orbis/UserService.h>
+#include <orbis/libkernel.h>
 #endif
 
 #include "installer/pkg_verify.h"
@@ -154,6 +156,67 @@ struct BgftNativeProgress {
 };
 static_assert(sizeof(BgftNativeProgress) == 64, "BGFT progress ABI");
 static_assert(offsetof(BgftNativeProgress, localCopyPercent) == 60, "BGFT progress ABI");
+
+// AppInstUtil install-by-package ABI (as used by nexHEN; the field
+// layouts are the public SDK interface).
+struct AiPkgInfo {
+    char contentId[0x30];
+    int32_t contentType;
+    int32_t contentPlatform;
+};
+struct AiMetaInfo {
+    const char* uri;
+    const char* exUri;
+    const char* playgoScenarioId;
+    const char* contentId;
+    const char* contentName;
+    const char* iconUrl;
+};
+struct AiErrorInfo {
+    int32_t errorCode;
+    int32_t version;
+    char description[512];
+    char type[9];
+};
+struct AiInstallStatus {
+    char status[16];
+    char srcType[8];
+    uint32_t remainTime;
+    uint64_t downloadedSize;
+    uint64_t initialChunkSize;
+    uint64_t totalSize;
+    uint32_t promoteProgress;
+    AiErrorInfo errorInfo;
+    int32_t localCopyPercent;
+    bool isCopyOnly;
+};
+// languages[30]*8 + playgoScenarioIds[64]*3 + contentIds[64]*0x30 + 6480
+constexpr size_t kAiPlaygoInfoSize = 30 * 8 + 64 * 3 + 64 * 0x30 + 6480;
+using FnInstallByPackage = int32_t (*)(AiMetaInfo*, AiPkgInfo*, void*);
+using FnGetInstallStatus = int32_t (*)(const char*, AiInstallStatus*);
+
+FnInstallByPackage g_installByPackage = nullptr;
+FnGetInstallStatus g_getInstallStatus = nullptr;
+
+void ResolveAppInstExtras() {
+    if (g_installByPackage && g_getInstallStatus) return;
+    const int32_t handle = (int32_t)sceKernelLoadStartModule(
+        "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, nullptr, nullptr);
+    if (handle < 0) {
+        app::GetLogger().Warn("appinst: LoadStartModule failed 0x%x", (unsigned)handle);
+        return;
+    }
+    void* sym = nullptr;
+    if (sceKernelDlsym(handle, "sceAppInstUtilInstallByPackage", &sym) == 0) {
+        g_installByPackage = reinterpret_cast<FnInstallByPackage>(sym);
+    }
+    sym = nullptr;
+    if (sceKernelDlsym(handle, "sceAppInstUtilGetInstallStatus", &sym) == 0) {
+        g_getInstallStatus = reinterpret_cast<FnGetInstallStatus>(sym);
+    }
+    app::GetLogger().Info("appinst: extras resolved install=%d status=%d",
+                          g_installByPackage ? 1 : 0, g_getInstallStatus ? 1 : 0);
+}
 }  // namespace
 
 static int32_t EnsureBgftInitialized() {
@@ -319,8 +382,9 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     OrbisBgftTaskId taskId = -1;
     out.registerRc = sceBgftServiceIntDownloadRegisterTask(&params, &taskId);
     out.taskId = (int32_t)taskId;
+    // Query strings of signed URLs are credentials: log host + path only.
     log.Info("bgft: RegisterTask(http) rc=%s task=%d url=%s", Hex32(out.registerRc).c_str(),
-             (int)taskId, url.c_str());
+             (int)taskId, util::StripUrlQuery(url).c_str());
     if (out.registerRc == (int32_t)0x80990088 || out.registerRc == (int32_t)0x80990015) {
         out.alreadyInstalled = true;
         return out;
@@ -342,6 +406,65 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     (void)url;
     (void)contentName;
     app::GetLogger().Warn("bgft: unavailable on this platform");
+#endif
+    return out;
+}
+
+int32_t InstallPkgByPackage(const std::string& path, std::string* contentIdOut) {
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    ResolveAppInstExtras();
+    if (!g_installByPackage) return -1;
+
+    const size_t slash = path.find_last_of('/');
+    const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+    AiMetaInfo meta{};
+    meta.uri = path.c_str();
+    meta.exUri = "";
+    meta.playgoScenarioId = "";
+    meta.contentId = "";
+    meta.contentName = base.c_str();
+    meta.iconUrl = "";
+    AiPkgInfo info{};
+    // Heap, not stack: the install worker's stack is small (see the
+    // earlier 1 MiB stack crash) and the playgo blob is ~10 KiB.
+    void* playgo = calloc(1, kAiPlaygoInfoSize);
+    if (!playgo) return -1;
+    const int32_t rc = g_installByPackage(&meta, &info, playgo);
+    free(playgo);
+    info.contentId[sizeof(info.contentId) - 1] = '\0';
+    log.Info("appinst: InstallByPackage rc=0x%x content=%s file=%s", (unsigned)rc, info.contentId,
+             path.c_str());
+    if (contentIdOut) *contentIdOut = info.contentId;
+    return rc;
+#else
+    (void)path;
+    (void)contentIdOut;
+    return -1;
+#endif
+}
+
+AppInstallStatusInfo GetAppInstallStatus(const std::string& contentId) {
+    AppInstallStatusInfo out;
+#if defined(__PS4__)
+    ResolveAppInstExtras();
+    if (!g_getInstallStatus) {
+        out.rc = -1;
+        return out;
+    }
+    AiInstallStatus st{};
+    out.rc = g_getInstallStatus(contentId.c_str(), &st);
+    if (out.rc != 0) return out;
+    st.status[sizeof(st.status) - 1] = '\0';
+    st.errorInfo.description[sizeof(st.errorInfo.description) - 1] = '\0';
+    st.errorInfo.type[sizeof(st.errorInfo.type) - 1] = '\0';
+    out.status = st.status;
+    out.downloaded = st.downloadedSize;
+    out.total = st.totalSize;
+    out.promotePercent = st.promoteProgress;
+    out.errorCode = st.errorInfo.errorCode;
+    out.errorDescription = st.errorInfo.description;
+    out.errorType = st.errorInfo.type;
 #endif
     return out;
 }

@@ -312,6 +312,12 @@ bool FreeSpaceViaMountList(const std::string& dir, long long* freeBytesOut) {
 }  // namespace
 #endif  // defined(__PS4__)
 
+std::string StripUrlQuery(const std::string& url) {
+    const size_t q = url.find('?');
+    if (q == std::string::npos) return url;
+    return url.substr(0, q) + "?...";
+}
+
 std::string RedactUrlPassword(const std::string& url) {
     std::string out = url;
     size_t scheme = out.find("://");

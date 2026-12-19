@@ -34,6 +34,10 @@ std::vector<std::string> DebugFsDump(const std::string& dir);
 // "/user"/"/data" mount names land, to measure the kernel struct stride.
 std::vector<std::string> DebugMountListDump(const std::string& dir);
 
+// Drop a URL's query string for logging (signed URLs carry credentials
+// there): "https://h/p?token=x&e=1" -> "https://h/p?...".
+std::string StripUrlQuery(const std::string& url);
+
 // Mask passwords in a URL for logging: the "url::password" convention
 // (full URL is forwarded intact to the resolver, never the log) and
 // userinfo passwords ("://user:pass@host"). Non-URL text passes through.

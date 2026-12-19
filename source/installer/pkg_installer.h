@@ -27,7 +27,9 @@ struct InstallOutcome {
 
 // Full attempt: parse header, initialize AppInstUtil once, resolve the
 // title id, check existence, prepare overwrite when already present,
-// then install. Every step's return code is logged.
+// then install. Every step's return code is logged. Update packages
+// (isApp=0) never reach AppInstallPkg - the caller leaves them for
+// Package Installer.
 InstallOutcome InstallPkgFile(const std::string& path);
 
 struct BgftRegisterOutcome {
@@ -47,9 +49,11 @@ struct BgftRegisterOutcome {
 BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
                                     const std::string& contentName);
 
-// Spike S7-B: register an HTTP(S) .pkg URL as a BGFT task. The system
-// service downloads and installs it, so it keeps running after the app
-// closes. Returns the same outcome shape (taskId/started/rc fields).
+// Register an HTTP(S) .pkg URL as a BGFT task (background install, Spike
+// S7-B). The system service downloads and installs it, so it keeps
+// running after the app closes. Returns the same outcome shape
+// (taskId/started/rc fields). New titles only - updates are refused by
+// the service.
 BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName,
                                     const std::string& contentId = "");
 
@@ -66,6 +70,28 @@ struct BgftTaskProgressInfo {
 // Read a task's progress (fast service query; safe to call periodically
 // from the UI thread). False when the query itself failed.
 bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out);
+
+// sceAppInstUtilInstallByPackage (resolved at runtime - the toolchain
+// stub does not export it). nexHEN uses this API instead of
+// AppInstallPkg, and it is the only path that handles update packages
+// properly. Returns the API rc (0 = install started) and the package's
+// content id.
+int32_t InstallPkgByPackage(const std::string& path, std::string* contentIdOut);
+
+struct AppInstallStatusInfo {
+    int32_t rc = 0;  // status query rc
+    std::string status;  // phase text from the service ("installed", "error", ...)
+    uint64_t downloaded = 0;
+    uint64_t total = 0;
+    uint32_t promotePercent = 0;
+    int32_t errorCode = 0;
+    std::string errorDescription;
+    std::string errorType;
+};
+
+// sceAppInstUtilGetInstallStatus for a content id (progress + structured
+// error info for the install started by InstallPkgByPackage).
+AppInstallStatusInfo GetAppInstallStatus(const std::string& contentId);
 
 // Stop and unregister a task (job cancelled). Short service calls.
 void BgftStopAndUnregister(int32_t taskId);

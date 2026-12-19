@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <cctype>
 #include <set>
 #include <string>
 
@@ -124,6 +125,31 @@ int main() {
         CHECK(duplicates == 0);
         CHECK(empties == 0);
         CHECK(!CatalogEntries().empty());
+        // Every translation must keep the English printf placeholders: a
+        // mismatch is undefined behaviour inside TF's vsnprintf.
+        auto specifiers = [](const std::string& text) {
+            std::multiset<std::string> out;
+            for (size_t i = 0; i < text.size(); ++i) {
+                if (text[i] != '%') continue;
+                if (i + 1 < text.size() && text[i + 1] == '%') {
+                    ++i;
+                    continue;
+                }
+                size_t j = i + 1;
+                while (j < text.size() && !isalpha((unsigned char)text[j])) ++j;
+                if (j < text.size()) out.insert(text.substr(i, j - i + 1));
+                i = j;
+            }
+            return out;
+        };
+        int placeholderMismatches = 0;
+        for (const auto& [en, id] : CatalogEntries()) {
+            if (specifiers(en) != specifiers(id)) {
+                printf("placeholder mismatch: %s\n", en.c_str());
+                ++placeholderMismatches;
+            }
+        }
+        CHECK(placeholderMismatches == 0);
         SetLanguage(Language::English);  // later tests expect English labels
     }
 
@@ -582,6 +608,11 @@ int main() {
         CHECK(FormatStatusList(jobs).find("1. a.pkg") != std::string::npos);
         CHECK(FormatStatusList({}).find("No jobs") != std::string::npos);
     }
+
+    // StripUrlQuery: signed-URL query strings never reach the log
+    CHECK(litch::util::StripUrlQuery("https://h/p.pkg") == "https://h/p.pkg");
+    CHECK(litch::util::StripUrlQuery("https://h/p.pkg?token=x&e=1") == "https://h/p.pkg?...");
+    CHECK(litch::util::StripUrlQuery("https://h/p?") == "https://h/p?...");
 
     // RedactUrlPassword: "::password" convention + userinfo
     CHECK(litch::util::RedactUrlPassword("https://x.com/a.pkg::secret") ==

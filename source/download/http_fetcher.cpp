@@ -165,9 +165,9 @@ std::string TranslateError(CURLcode code, long httpCode) {
 int DebugCb(CURL*, curl_infotype type, char* data, size_t size, void*) {
     // Resolver-only verbose transfer (not aria2 downloads): shows where it
     // hangs (DNS/connect/TLS/headers) in app.log. Only TEXT (0) and
-    // HEADER_IN/OUT (1/2) are logged — no binary TLS data.
-    if (type == CURLINFO_TEXT || type == CURLINFO_HEADER_IN ||
-        type == CURLINFO_HEADER_OUT) {
+    // HEADER_IN (1) are logged: the outgoing headers would print signed
+    // URL query strings (credentials), and there is no binary TLS data here.
+    if (type == CURLINFO_TEXT || type == CURLINFO_HEADER_IN) {
         app::GetLogger().Info("curl[%d] %.*s", (int)type, (int)size, data);
     }
     return 0;
@@ -253,7 +253,8 @@ FetchResult Perform(void* share, const std::string& caCertPath, const std::strin
 
     // Logged URL is password-redacted (bot tokens are additionally masked
     // by the logger's secret redaction).
-    app::GetLogger().Info("curl: perform start %s", util::RedactUrlPassword(url).c_str());
+    app::GetLogger().Info("curl: perform start %s",
+                          util::StripUrlQuery(util::RedactUrlPassword(url)).c_str());
     CURLcode rc = curl_easy_perform(c);
     app::GetLogger().Info("curl: perform done rc=%d", (int)rc);
     long http = 0;

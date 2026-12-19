@@ -153,7 +153,10 @@ not aria2, is the source of truth for jobs.
   Log lines via `app::GetLogger()` only — never raw `printf` for app
   logs (stdout `printf` is acceptable only in platform shims where
   the logger is not available yet, e.g. early NetInit).
-- Secrets: **never** hardcoded credentials (one documented exception:
+- Secrets: URL query strings can be credentials (signed links) - log
+  them through `util::StripUrlQuery`, and keep curl verbose logging to
+  response headers (`HEADER_IN`) only, never the outgoing request.
+  **never** hardcoded credentials (one documented exception:
   the Phase 3 `debug_url` test default in `settings.cpp`, still used as
   the convenience test link). Secrets are always redacted in logs
   (`Logger::SetSecret` + generic bot-token pattern) and masked in UI
