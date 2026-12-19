@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -630,6 +631,14 @@ int main() {
                                      ? "BGFT task started - close Litch to test"
                                      : "BGFT register failed (see log)";
                     noticeUntilFrame = frame + 600;
+                    if (reg.started) {
+                        // Spike diagnostics: log the task's progress and
+                        // error code for a minute on a detached thread
+                        // (the system owns the task; this only reads it).
+                        std::thread([task = reg.taskId]() {
+                            litch::installer::BgftPollProgress(task, 60);
+                        }).detach();
+                    }
                     break;
                 }
             }

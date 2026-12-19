@@ -47,6 +47,11 @@ BgftRegisterOutcome BgftRegisterPkg(const std::string& storagePath,
 // closes. Returns the same outcome shape (taskId/started/rc fields).
 BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& contentName);
 
+// Spike S7-B diagnostics: poll a BGFT task for `seconds` and log the
+// progress fields (including the task error code). Blocking: run it on
+// a worker/detached thread, never the UI thread.
+void BgftPollProgress(int32_t taskId, int seconds);
+
 struct BgftOutcome {
     int32_t initRc = 0;
     int32_t registerRc = 0;

@@ -125,6 +125,25 @@ namespace {
 // Serializes BGFT register/start between the install worker and the
 // updater thread (the service handles one package at a time).
 std::mutex g_bgftMutex;
+
+// Native progress ABI is 64-bit lengths (the SDK header's 32-bit
+// fields are known-wrong; layout verified against the service ABI).
+struct BgftNativeProgress {
+    uint32_t bits;
+    int32_t error;
+    uint64_t length;
+    uint64_t transferred;
+    uint64_t lengthTotal;
+    uint64_t transferredTotal;
+    uint32_t index;
+    uint32_t count;
+    uint32_t restSec;
+    uint32_t restSecTotal;
+    int32_t preparingPercent;
+    int32_t localCopyPercent;
+};
+static_assert(sizeof(BgftNativeProgress) == 64, "BGFT progress ABI");
+static_assert(offsetof(BgftNativeProgress, localCopyPercent) == 60, "BGFT progress ABI");
 }  // namespace
 
 static int32_t EnsureBgftInitialized() {
@@ -309,6 +328,31 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     return out;
 }
 
+void BgftPollProgress(int32_t taskId, int seconds) {
+#if defined(__PS4__)
+    auto& log = app::GetLogger();
+    for (int elapsed = 0; elapsed < seconds; elapsed += 3) {
+        BgftNativeProgress progress{};
+        int32_t rc = sceBgftServiceDownloadGetProgress(
+            (OrbisBgftTaskId)taskId, reinterpret_cast<OrbisBgftTaskProgress*>(&progress));
+        int pct = progress.lengthTotal > 0
+                      ? (int)(progress.transferredTotal * 100 / progress.lengthTotal)
+                      : (int)progress.localCopyPercent;
+        log.Info("bgft poll: task=%d rc=0x%x error=0x%x pct=%d transferred=%llu/%llu "
+                 "bits=0x%x preparing=%d%% localCopy=%d%%",
+                 (int)taskId, (unsigned)rc, (unsigned)progress.error, pct,
+                 (unsigned long long)progress.transferredTotal,
+                 (unsigned long long)progress.lengthTotal, (unsigned)progress.bits,
+                 (int)progress.preparingPercent, (int)progress.localCopyPercent);
+        if (progress.error != 0) break;
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+    }
+#else
+    (void)taskId;
+    (void)seconds;
+#endif
+}
+
 BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
                                   const std::string& contentName,
                                   const std::string& titleId) {
@@ -328,31 +372,12 @@ BgftOutcome BgftInstallStoragePkg(const std::string& storagePath,
     if (!reg.started) return out;
     const OrbisBgftTaskId taskId = (OrbisBgftTaskId)reg.taskId;
 
-    // Native progress ABI is 64-bit lengths (the SDK header's 32-bit
-    // fields are known-wrong; layout verified against the service ABI).
-    struct NativeProgress {
-        uint32_t bits;
-        int32_t error;
-        uint64_t length;
-        uint64_t transferred;
-        uint64_t lengthTotal;
-        uint64_t transferredTotal;
-        uint32_t index;
-        uint32_t count;
-        uint32_t restSec;
-        uint32_t restSecTotal;
-        int32_t preparingPercent;
-        int32_t localCopyPercent;
-    };
-    static_assert(sizeof(NativeProgress) == 64, "BGFT progress ABI");
-    static_assert(offsetof(NativeProgress, localCopyPercent) == 60, "BGFT progress ABI");
-
     const long long deadline = (long long)time(nullptr) + 15 * 60;
     int lastLoggedPct = -1;
     int progressFailures = 0;
     bool timedOut = false;
     while ((long long)time(nullptr) < deadline) {
-        NativeProgress progress{};
+        BgftNativeProgress progress{};
         int32_t prc = sceBgftServiceDownloadGetProgress(
             taskId, reinterpret_cast<OrbisBgftTaskProgress*>(&progress));
         if (prc == 0) {
