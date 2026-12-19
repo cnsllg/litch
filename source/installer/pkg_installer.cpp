@@ -1,5 +1,7 @@
 #include "installer/pkg_installer.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -11,6 +13,7 @@
 #include <thread>
 
 #include "app/logger.h"
+#include "platform/util_fs.h"
 
 #if defined(__PS4__)
 #include <orbis/AppInstUtil.h>
@@ -356,6 +359,47 @@ bool BgftGetTaskProgress(int32_t taskId, BgftTaskProgressInfo* out) {
 #else
     (void)taskId;
     return false;
+#endif
+}
+
+int UnregisterStaleTasksForContent(const std::string& contentId) {
+#if defined(__PS4__)
+    if (contentId.empty()) return 0;
+    DIR* dir = opendir("/user/bgft/task");
+    if (!dir) {
+        app::GetLogger().Warn("bgft: cannot open the task folder");
+        return -1;
+    }
+    std::vector<int32_t> matches;
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        const std::string name = entry->d_name;
+        if (name.size() < 2 || name == "." || name == "..") continue;
+        bool hex = true;
+        for (char c : name) {
+            if (!isxdigit((unsigned char)c)) hex = false;
+        }
+        if (!hex) continue;
+        const std::string meta = "/user/bgft/task/" + name + "/d0.pdb";
+        std::string data;
+        if (!util::ReadFile(meta, &data)) continue;
+        if (data.find(contentId) != std::string::npos) {
+            matches.push_back((int32_t)strtol(name.c_str(), nullptr, 16));
+        }
+    }
+    closedir(dir);
+    int removed = 0;
+    for (int32_t task : matches) {
+        std::lock_guard<std::mutex> lock(g_bgftMutex);
+        int32_t rc = sceBgftServiceIntDownloadUnregisterTask((OrbisBgftTaskId)task);
+        app::GetLogger().Info("bgft: unregister stale task=%d rc=0x%x (content %s)", (int)task,
+                              (unsigned)rc, contentId.c_str());
+        if (rc == 0) ++removed;
+    }
+    return removed;
+#else
+    (void)contentId;
+    return 0;
 #endif
 }
 
