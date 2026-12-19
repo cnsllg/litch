@@ -687,19 +687,32 @@ int main() {
     }
 
     log.Info("exit requested: shutting down engine (flush control files)");
+    // Stage markers on disk: if the console still reports CE-34878-0 at
+    // exit, the last written stage shows where execution actually got.
+    auto exitMarker = [](const char* stage) {
+        litch::util::WriteFileAtomic(litch::paths::LogsDir() + "/exit-marker.txt", stage);
+    };
+    exitMarker("begin");
     // No new detached curl-cleanup threads from here on: they are the
     // only teardown work that can still be running when the process dies.
     litch::download::SetHttpShutdown(true);
     pad.StopInputThread();
+    exitMarker("pad");
     webConfig.Stop();
+    exitMarker("web");
     telegram.Stop();
+    exitMarker("telegram");
     speedTest.Stop();
     updater.Stop();
+    exitMarker("workers");
     downloads.Stop();
+    exitMarker("downloads");
     const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
     log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
     litch::platform::RestoreSandbox();
+    exitMarker("restored");
     log.Info("shutdown complete");
+    exitMarker("final");
 #if defined(__PS4__)
     // Everything is stopped and every log line is flushed. Skip the
     // runtime teardown: detached curl-cleanup threads can still be
