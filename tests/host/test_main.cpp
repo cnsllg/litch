@@ -504,6 +504,21 @@ int main() {
         CHECK(c6.kind == CommandKind::None);
         auto c7 = ParseTelegramCommand("/status");
         CHECK(c7.kind == CommandKind::Status);
+        // A link broken by spaces (file name) is rejoined when a later
+        // token completes it as a .pkg link.
+        auto c8 = ParseTelegramCommand(
+            "/add https://eeur1.akirabox.com/uploads/A/coT5-PES 2027 CUSA18676 Monster "
+            "Patch Datapack 7.05 BaseGame.pkg?access=abc");
+        CHECK(c8.kind == CommandKind::Add && c8.urls.size() == 1);
+        CHECK(c8.urls[0] ==
+              "https://eeur1.akirabox.com/uploads/A/coT5-PES%202027%20CUSA18676%20Monster"
+              "%20Patch%20Datapack%207.05%20BaseGame.pkg?access=abc");
+        // No .pkg token later: ordinary words after a URL stay untouched.
+        auto c9 = ParseTelegramCommand("see https://a.com/page and more");
+        CHECK(c9.urls.size() == 1 && c9.urls[0] == "https://a.com/page");
+        // Two complete links in one line stay separate.
+        auto c10 = ParseTelegramCommand("https://a.com/1.pkg and https://b.com/2.pkg");
+        CHECK(c10.urls.size() == 2);
 
         TelegramJobInfo job;
         job.id = "job-100-1";

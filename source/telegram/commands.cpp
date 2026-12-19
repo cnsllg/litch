@@ -44,14 +44,39 @@ std::string TrimToken(const std::string& token) {
 }
 
 std::vector<std::string> ExtractUrls(const std::string& text) {
-    std::vector<std::string> urls;
+    // Split into whitespace-separated tokens first: links are often broken
+    // by spaces (file names) and are rejoined below.
+    std::vector<std::string> tokens;
     size_t i = 0;
     while (i < text.size()) {
         size_t j = text.find_first_of(" \t\r\n", i);
         if (j == std::string::npos) j = text.size();
-        std::string token = TrimToken(text.substr(i, j - i));
-        if (StartsWithUrl(token)) urls.push_back(token);
+        if (j > i) tokens.push_back(text.substr(i, j - i));
         i = j + 1;
+    }
+    std::vector<std::string> urls;
+    for (size_t t = 0; t < tokens.size(); ++t) {
+        std::string token = TrimToken(tokens[t]);
+        if (!StartsWithUrl(token)) continue;
+        // A link pasted with spaces is cut at the first one. When a later
+        // token completes it as a .pkg link, rejoin those tokens with
+        // %20 - but only then, so plain prose after a URL is untouched.
+        if (token.find(".pkg") == std::string::npos) {
+            size_t pkgToken = std::string::npos;
+            for (size_t k = t + 1; k < tokens.size() && k <= t + 12; ++k) {
+                if (StartsWithUrl(tokens[k])) break;
+                if (tokens[k].find(".pkg") != std::string::npos) {
+                    pkgToken = k;
+                    break;
+                }
+            }
+            if (pkgToken != std::string::npos) {
+                for (size_t k = t + 1; k <= pkgToken; ++k) token += "%20" + tokens[k];
+                token = TrimToken(token);
+                t = pkgToken;
+            }
+        }
+        urls.push_back(token);
     }
     return urls;
 }
