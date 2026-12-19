@@ -278,7 +278,11 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     }
     if (contentId.find('-') == std::string::npos ||
         contentId.find('_') == std::string::npos) {
-        contentId.clear();
+        // Transport-test fallback: a well-formed placeholder id so any
+        // URL can be probed (the task will fail at the install stage
+        // for non-pkg content, which is fine - we only need transfer
+        // progress).
+        contentId = "IV0000-TEST00001_00-TESTTESTTESTTEST00";
     }
     log.Info("bgft: contentId='%s'", contentId.c_str());
 
