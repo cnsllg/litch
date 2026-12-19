@@ -699,24 +699,41 @@ int main() {
         litch::util::WriteFileAtomic(litch::paths::LogsDir() + "/exit-marker.txt", stage);
     };
     exitMarker("begin");
+    // Animated closing screen: one step per real shutdown stage so the
+    // exit never looks frozen (each Stop can take a while).
+    constexpr int kClosingSteps = 7;
+    int closingStep = 0;
+    auto closing = [&]() {
+        ui.DrawClosing(closingStep, kClosingSteps);
+        renderer.Present((uint64_t)closingStep);
+        if (closingStep + 1 < kClosingSteps) ++closingStep;
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    };
+    closing();
     // No new detached curl-cleanup threads from here on: they are the
     // only teardown work that can still be running when the process dies.
     litch::download::SetHttpShutdown(true);
     pad.StopInputThread();
     exitMarker("pad");
+    closing();
     webConfig.Stop();
     exitMarker("web");
+    closing();
     telegram.Stop();
     exitMarker("telegram");
+    closing();
     speedTest.Stop();
     updater.Stop();
     exitMarker("workers");
+    closing();
     downloads.Stop();
     exitMarker("downloads");
+    closing();
     const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
     log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
     litch::platform::RestoreSandbox();
     exitMarker("restored");
+    closing();
     log.Info("shutdown complete");
     exitMarker("final");
 #if defined(__PS4__)

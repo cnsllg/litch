@@ -107,6 +107,9 @@ public:
 
     UiActions HandleInput(const platform::Pad& pad);
     void Draw(const UiModel& model);
+    // Shutdown screen: wordmark + progress bar. Drawn between the real
+    // shutdown stages so the exit never looks frozen.
+    void DrawClosing(int step, int total);
     int SelectedSettingsField() const { return settingsField_; }
 
 private:

@@ -128,6 +128,7 @@ const Entry kIndonesian[] = {
     {"Select a test with Up/Down and press X to run it.",
      "Pilih tes dengan Atas/Bawah lalu tekan X untuk menjalankan."},
     {"Not run", "Belum dijalankan"},
+    {"Closing...", "Menutup..."},
     {"Running...", "Berjalan..."},
     {"Failed: %s", "Gagal: %s"},
     {"%.1f Mbps  |  %s  |  %d conn", "%.1f Mbps  |  %s  |  %d koneksi"},

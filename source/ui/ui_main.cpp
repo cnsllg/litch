@@ -400,6 +400,24 @@ void Ui::DrawUpdateDialog(const UiModel& model, bool dimBackground) {
     }
 }
 
+void Ui::DrawClosing(int step, int total) {
+    renderer_.Clear(kBg);
+    const int cx = 1920 / 2;
+    const int titleW = renderer_.TextWidth("Litch", 64);
+    renderer_.DrawText(cx - titleW / 2, 430, 64, kText, "Litch");
+    const int barW = 640;
+    const int barH = 10;
+    const int barX = cx - barW / 2;
+    const int barY = 540;
+    renderer_.FillRoundedRect(barX, barY, barW, barH, 5, kBarBg);
+    int fill = total > 0 ? barW * (step + 1) / total : barW;
+    if (fill > barW) fill = barW;
+    if (fill > 0) renderer_.FillRoundedRect(barX, barY, fill, barH, 5, kAccent);
+    const std::string msg = app::T("Closing...");
+    const int mw = renderer_.TextWidth(msg, 26);
+    renderer_.DrawText(cx - mw / 2, 580, 26, kDim, msg);
+}
+
 void Ui::DrawBgWarning(bool dimBackground) {
     if (dimBackground) {
         renderer_.FillRectBlend(0, 0, 1920, 1080, Color{0x08, 0x0A, 0x12}, 165);
