@@ -155,6 +155,10 @@ std::string TranslateError(CURLcode code, long httpCode) {
     }
     if (httpCode == 401 || httpCode == 403) return "The server refused access (HTTP " +
                                                   std::to_string(httpCode) + ")";
+    if (httpCode == 400) {
+        return "The server rejected the request (HTTP 400): the link may be incomplete or "
+               "expired";
+    }
     if (httpCode == 404) return "File not found on the server (HTTP 404)";
     if (httpCode == 429) return "Server rate limit (HTTP 429), try again later";
     if (httpCode >= 500) return "Server error (HTTP " + std::to_string(httpCode) + ")";

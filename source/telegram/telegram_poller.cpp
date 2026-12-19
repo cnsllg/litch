@@ -632,9 +632,15 @@ void TelegramPoller::TickProgress() {
                                   (fw.version.empty() ? std::string("(unknown)") : fw.version) +
                                   " swver " + fw.raw);
                 context.push_back("Origin: " + host);
+                std::vector<std::string> tail;
+                for (const auto& l : app::GetLogger().LastLines(200)) {
+                    // Drop the Telegram long-poll noise (see main.cpp).
+                    if (l.find("api.telegram.org") != std::string::npos) continue;
+                    if (l.find("curl: cleanup detached") != std::string::npos) continue;
+                    tail.push_back(l);
+                }
                 const std::string content = BuildErrorReportMessage(
-                    host, "resolve_failed", lastError, context, app::GetLogger().LastLines(200),
-                    200000);
+                    host, "resolve_failed", lastError, context, tail, 200000);
                 const std::string reportPath =
                     paths::LogsDir() + "/error-report-resolve-" + std::to_string(now) + ".log";
                 if (util::WriteFileAtomic(reportPath, content)) {

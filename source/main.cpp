@@ -353,7 +353,13 @@ int main() {
                 }
             }
             lines.push_back("----- app.log (last 200) -----");
-            for (const auto& l : log.LastLines(200)) lines.push_back(l);
+            for (const auto& l : log.LastLines(200)) {
+                // The Telegram long-poll cycle floods the tail every few
+                // seconds; drop it so the report keeps the actual context.
+                if (l.find("api.telegram.org") != std::string::npos) continue;
+                if (l.find("curl: cleanup detached") != std::string::npos) continue;
+                lines.push_back(l);
+            }
             const std::string content = litch::telegram::BuildErrorReportMessage(
                 v.filename, v.statusText, v.errorText, context, lines, 200000);
             const std::string caption = litch::telegram::BuildErrorReportCaption(
