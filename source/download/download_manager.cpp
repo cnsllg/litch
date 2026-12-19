@@ -803,8 +803,8 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 log.Info("resolve: background install started for %s (task=%d)", filename.c_str(),
                          (int)reg.taskId);
             } else {
-                std::string note = "background install refused (0x" +
-                                   Hex32(reg.registerRc) + "), using aria2";
+                std::string note = "background install refused (" + Hex32(reg.registerRc) +
+                                   "), using aria2";
                 AddJobEvent(jobId, note);
                 log.Warn("resolve: %s for %s", note.c_str(), filename.c_str());
             }
