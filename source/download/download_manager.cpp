@@ -792,6 +792,17 @@ void DownloadManager::ProcessTask(const ResolveTask& task) {
                 }
             }
         }
+        const std::string bgftTitleId = contentId.size() >= 16 ? contentId.substr(7, 9) : "";
+        // Updates/overwrites reuse the installed app's content id and are
+        // refused by the service (0x80990015/0x80990079). Keeping BGFT for
+        // new titles only also makes AppExists a reliable completion signal.
+        if (!contentId.empty() && !bgftTitleId.empty() &&
+            installer::AppExistsByTitleId(bgftTitleId)) {
+            AddJobEvent(jobId, "background install skipped (title already installed), using aria2");
+            log.Info("resolve: background install skipped for %s (title %s installed)",
+                     filename.c_str(), bgftTitleId.c_str());
+            contentId.clear();
+        }
         if (!contentId.empty()) {
             installer::BgftRegisterOutcome reg =
                 installer::BgftRegisterUrl(bgftUrl, filename, contentId);
@@ -907,9 +918,17 @@ std::vector<JobView> DownloadManager::Jobs() {
                         }
                     } else if (p.length > 0 && p.transferred >= p.length) {
                         // Download done; the system installs afterwards.
-                        // Completion is decided when the task goes away
-                        // (see the query-failure branch below).
+                        // BGFT jobs are only created for not-installed
+                        // titles, so the title appearing is success.
                         v.statusText = "installing";
+                        if (!v.titleId.empty() && installer::AppExistsByTitleId(v.titleId)) {
+                            v.statusText = "installed";
+                            AddJobEventLocked(v.id, "background install completed");
+                            app::GetLogger().Info("bgft job %s task=%lld installed (%s)",
+                                                  v.id.c_str(), (long long)v.taskId,
+                                                  v.titleId.c_str());
+                            if (db_ && db_->UpdateStatus(v.id, "installed")) db_->Save();
+                        }
                     } else if (newPct / 10 != oldPct / 10) {
                         app::GetLogger().Info("bgft job %s task=%lld progress %d%% (%lld/%lld)",
                                               v.id.c_str(), (long long)v.taskId, newPct,
