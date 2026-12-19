@@ -248,10 +248,25 @@ BgftRegisterOutcome BgftRegisterUrl(const std::string& url, const std::string& c
     int32_t userRc = sceUserServiceGetForegroundUser(&userId);
     log.Info("bgft: GetForegroundUser rc=0x%08x user=%d", (unsigned)userRc, (int)userId);
 
+    // Content id is required by the register (flatz passes the 36-char
+    // id parsed from the pkg header). Here it is derived from the file
+    // name when it already is one ("IV0000-APOL00004_00-...pkg"); a
+    // production feature would read the remote header with a range
+    // request instead.
+    std::string contentId = contentName;
+    if (contentId.size() > 4 && contentId.compare(contentId.size() - 4, 4, ".pkg") == 0) {
+        contentId.resize(contentId.size() - 4);
+    }
+    if (contentId.find('-') == std::string::npos ||
+        contentId.find('_') == std::string::npos) {
+        contentId.clear();
+    }
+    log.Info("bgft: contentId='%s'", contentId.c_str());
+
     OrbisBgftDownloadParam params{};
     params.userId = userId;
     params.entitlementType = 5;
-    params.id = "";
+    params.id = contentId.c_str();
     params.contentUrl = url.c_str();
     params.contentExUrl = nullptr;
     params.contentName = contentName.c_str();
