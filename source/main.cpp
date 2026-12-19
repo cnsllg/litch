@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -709,10 +710,16 @@ int main() {
     exitMarker("downloads");
     const int cleanupLeft = litch::download::WaitForHttpCleanup(3000);
     log.Info("exit: curl cleanup threads remaining=%d", cleanupLeft);
-    litch::platform::RestoreSandbox();
-    exitMarker("restored");
+    // The sandbox restore is deliberately skipped at exit: the kernel
+    // reclaims the process credentials when it terminates, and restoring
+    // right before exiting was the step immediately preceding the
+    // CE-34878-0 reports.
+    log.Info("exit: skipping sandbox restore (process terminates)");
+    exitMarker("no-restore");
     log.Info("shutdown complete");
     exitMarker("final");
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    exitMarker("final-2");
 #if defined(__PS4__)
     // Everything is stopped and every log line is flushed. Skip the
     // runtime teardown: detached curl-cleanup threads can still be
