@@ -542,7 +542,10 @@ not aria2, is the source of truth for jobs.
   `eboot.bin` magic is SELF (`4f 15 3d 1d`), not ELF.
 - **CE-34878-0**: application crash — read the last `app.log` lines;
   the final logged step is where it died (IME init and curl cleanup
-  were both found this way).
+  were both found this way). If the log ends with a clean
+  `shutdown complete`, the crash is in the runtime teardown (detached
+  curl-cleanup threads): main exits with `_exit(0)` on PS4 after the
+  shutdown is logged, which skips that teardown.
 - **DNS/EAI_SYSTEM everywhere**: NetInit order or the resolver shim;
   check `diag:` member lines if present, then `sceNetGetDnsInfo` values.
 - **TLS handshake hostname mismatch from aria2**: check

@@ -6,6 +6,7 @@
 // then the final log line.
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <string>
 #include <thread>
@@ -694,5 +695,12 @@ int main() {
     downloads.Stop();
     litch::platform::RestoreSandbox();
     log.Info("shutdown complete");
+#if defined(__PS4__)
+    // Everything is stopped and every log line is flushed. Skip the
+    // runtime teardown: detached curl-cleanup threads can still be
+    // running there and crash the exiting process (CE-34878-0 observed
+    // right after a clean "shutdown complete").
+    _exit(0);
+#endif
     return 0;
 }
