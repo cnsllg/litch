@@ -104,7 +104,7 @@ $(BUILD_DIR)/litch.elf: $(OBJS) | check-deps
 # is that SELF (magic 4f153d1d) — copying the raw .oelf into the package
 # makes the kernel reject exec (ENOEXEC / CE-30008-1).
 $(BUILD_DIR)/eboot.bin: $(BUILD_DIR)/litch.elf | $(BUILD_DIR)
-	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=litch.elf -out=litch.oelf --eboot "eboot.bin" --paid 0x3800000000000011
+	cd $(BUILD_DIR) && $(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=litch.elf -out=litch.oelf --eboot "eboot.bin" --paid $(PROCESS_AUTH_ID)
 
 $(STAGE_DIR)/eboot.bin: $(BUILD_DIR)/eboot.bin
 	mkdir -p $(STAGE_DIR)
