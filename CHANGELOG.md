@@ -5,21 +5,53 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-- Background install falls back to the normal aria2 download when the system
-  installer rejects the package as unsupported (`0x80990079`, typically an
-  update of an installed app) instead of leaving the job in an error state.
+## [1.0.4] - 2026-12-19
 
 ### Added
 - Background install: an optional mode that hands resolved `.pkg` links to the
   console's system install service (BGFT HTTP task) instead of the aria2
   queue, so the transfer keeps running after Litch closes (Notifications >
-  Downloads). The task id is stored in `jobs.json`; progress shows in the
-  Queue while Litch is open and the job can be cancelled. Falls back to the
-  normal download when the system refuses. Proven end-to-end on console
-  (26 MB package downloaded and installed by the service).
+  Downloads) - and keeps running in Rest Mode. The task id is stored in
+  `jobs.json`; progress shows in the Queue while Litch is open and the job can
+  be cancelled or re-attached after a restart. Falls back to the normal
+  download when the system refuses. Proven end-to-end on console (26 MB
+  package downloaded and installed by the service; a signed URL downloaded
+  and installed a game while Litch was closed).
+- A disclaimer dialog (English/Indonesian) when enabling Background install:
+  closing Litch from the home screen during a transfer can crash the PS4
+  (exit via Options instead), not every host is supported (unsupported links
+  fall back to aria2), and speed may drop in Rest Mode.
+- Animated closing screen: the exit progress bar advances with each real
+  shutdown stage.
+
+### Changed
+- Update packages are detected (`isApp=0`) and left for GoldHEN Package
+  Installer (message points at `/data/pkg`); Litch's own install chain no
+  longer touches them, because AppInstUtil/BGFT corrupt an installed title
+  when fed a patch.
+- Exit now uses `sceSystemServiceLoadExec("exit")` (Apollo's pattern) instead
+  of returning from `main`, fixing the CE-34878-0 error on exit.
+- Telegram update notification no longer points at a Settings row that was
+  removed.
+
+### Fixed
+- Background install jobs stayed in "Installing" after the download finished;
+  completion is `AppExists` again, valid because background install is now
+  limited to not-yet-installed titles.
+- Background install wrongly reported "installed" for updates before the
+  system finished installing them (`AppExists` is always true for an update).
+- Background install falls back to the normal aria2 download when the system
+  installer rejects the package as unsupported (`0x80990079`, typically an
+  update of an installed app) instead of leaving the job in an error state.
+- Removed the content-id BGFT task cleanup: it could unregister the base
+  app's live install task (game and update share one content id) and left a
+  title corrupted.
+
+### Security
+- Signed-URL query strings are stripped from logs, and curl verbose logging
+  records response headers only (never the outgoing request).
+- Host test enforces that every translation keeps the English printf
+  placeholders (format-string mismatches are undefined behaviour).
 
 ## [1.0.3] - 2026-12-18
 
