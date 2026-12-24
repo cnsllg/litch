@@ -797,6 +797,9 @@ void Ui::Draw(const UiModel& model) {
                             kFieldConcurrent});
             rows.push_back(
                 {app::T("Connections per file"), std::to_string(s->split), kFieldSplit});
+            rows.push_back({app::T("Speed limit"),
+                            app::T(app::FormatDownloadLimit(s->download_limit_bps).c_str()),
+                            kFieldSpeedLimit});
             {
                 const std::string label = paths::StorageLabel(s->storage_target);
                 std::string storageText = label == "Internal" ? app::T("Internal") : label;
@@ -829,23 +832,25 @@ void Ui::Draw(const UiModel& model) {
             const int kLabelX = 52;
             const int kValueX = 560;  // shared tab stop for every value
             const int kValueMaxW = kRowX + kRowW - 32 - kValueX;
-            int y = 196;
+            // Tighter row step than before: the extra Speed limit row
+            // must keep the hint/notice lines above the footer.
+            int y = 188;
             for (const auto& row : rows) {
                 if (row.header) {
-                    y += 14;
+                    y += 10;
                     renderer_.DrawText(kLabelX, y, 22, kDim, row.label);
-                    y += 38;
+                    y += 34;
                     continue;
                 }
                 const bool selected = row.field >= 0 && row.field == settingsField_;
-                renderer_.FillRoundedRect(kRowX, y - 8, kRowW, 44, 12,
+                renderer_.FillRoundedRect(kRowX, y - 6, kRowW, 38, 12,
                                           selected ? kSetRowSel : kSetRowBg);
-                if (selected) renderer_.FillRect(kRowX, y - 2, 5, 32, kAccent);
+                if (selected) renderer_.FillRect(kRowX, y - 2, 5, 28, kAccent);
                 renderer_.DrawText(kLabelX, y, 30, selected ? kText : kTileText, row.label);
                 const std::string value =
                     TruncateToWidth(renderer_, row.value, 30, kValueMaxW);
                 renderer_.DrawText(kValueX, y, 30, row.accentValue ? kAccent : kText, value);
-                y += 50;
+                y += 44;
             }
 
             // One contextual hint for the selected row instead of a hint
@@ -858,6 +863,8 @@ void Ui::Draw(const UiModel& model) {
                     hint = app::T("Left/Right: adjust (applies on restart)"); break;
                 case kFieldSplit:
                     hint = app::T("Left/Right: adjust (applies on restart)"); break;
+                case kFieldSpeedLimit:
+                    hint = app::T("Left/Right: choose speed limit (applies immediately)"); break;
                 case kFieldStorage:
                     hint = app::T("Left/Right: choose download disk (new jobs only)"); break;
                 case kFieldAutoInstall: hint = app::T("X: toggle"); break;
@@ -876,8 +883,9 @@ void Ui::Draw(const UiModel& model) {
             renderer_.DrawText(kLabelX, 988, 20, kDim,
                                app::TF("Config: %s", paths::ConfigPath().c_str()));
 
-            // Web configuration QR (right side): scan with the phone to
-            // open the config page; URL split so the token stays visible.
+            // Web control QR (right side): scan with the phone to open
+            // the login page, then enter the web code shown below it.
+            // The URL carries no secret; the rotating code is the login.
             if (!model.qrRows.empty() && !model.webUrlText.empty()) {
                 const int scale = 8;
                 const int quiet = 2;
@@ -896,17 +904,10 @@ void Ui::Draw(const UiModel& model) {
                         }
                     }
                 }
-                std::string url = model.webUrlText;
-                std::string line1 = url;
-                std::string line2;
-                size_t cut = url.find("/c/");
-                if (cut != std::string::npos) {
-                    line1 = url.substr(0, cut + 3);
-                    line2 = url.substr(cut + 3);
-                }
-                renderer_.DrawText(qrX, qrY + qrPx + 18, 24, kDim, line1);
-                if (!line2.empty()) {
-                    renderer_.DrawText(qrX, qrY + qrPx + 52, 24, kText, line2);
+                renderer_.DrawText(qrX, qrY + qrPx + 18, 24, kDim, model.webUrlText);
+                if (!model.webCodeText.empty()) {
+                    renderer_.DrawText(qrX, qrY + qrPx + 52, 24, kAccent,
+                                       std::string(app::T("Web code")) + ": " + model.webCodeText);
                 }
                 // Setup help lives under the QR block, not across the list.
                 int hy = qrY + qrPx + 110;

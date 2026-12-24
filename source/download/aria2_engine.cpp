@@ -21,16 +21,18 @@ struct EngineParams {
     std::string logFilePath;
     int maxConcurrent = 3;
     int split = 8;
+    long long downloadLimitBps = 0;
 };
 
 struct Command {
-    enum Kind { Add, Pause, Resume, Remove } kind;
+    enum Kind { Add, Pause, Resume, Remove, SetLimit } kind;
     std::string jobId;
     std::string uri;
     std::string filename;
     std::string dir;
     std::vector<std::string> headers;
     int splitOverride = 0;
+    long long limitBps = 0;
     uint64_t gid = 0;
     bool deleteFiles = false;
 };
@@ -70,9 +72,11 @@ Aria2Engine::Aria2Engine() : impl_(new Impl()) {}
 Aria2Engine::~Aria2Engine() { Stop(); }
 
 bool Aria2Engine::Start(const std::string& downloadDir, const std::string& caCertPath,
-                        const std::string& logFilePath, int maxConcurrent, int split) {
+                        const std::string& logFilePath, int maxConcurrent, int split,
+                        long long downloadLimitBps) {
     if (impl_->started) return true;
-    impl_->params = {downloadDir, caCertPath, logFilePath, maxConcurrent, split};
+    impl_->params = {downloadDir, caCertPath, logFilePath, maxConcurrent, split,
+                     downloadLimitBps < 0 ? 0 : downloadLimitBps};
     impl_->stopRequested = false;
     if (pthread_create(&impl_->thread, nullptr, &Aria2Engine::ThreadMain, impl_.get()) != 0) {
         app::GetLogger().Error("aria2 engine: pthread_create failed");
@@ -105,6 +109,15 @@ bool Aria2Engine::AddJob(const std::string& jobId, const std::string& uri,
     std::lock_guard<std::mutex> lock(impl_->cmdMutex);
     impl_->cmds.push_back(cmd);
     return true;
+}
+
+void Aria2Engine::SetDownloadLimit(long long bps) {
+    if (!impl_->started) return;
+    Command cmd;
+    cmd.kind = Command::SetLimit;
+    cmd.limitBps = bps < 0 ? 0 : bps;
+    std::lock_guard<std::mutex> lock(impl_->cmdMutex);
+    impl_->cmds.push_back(cmd);
 }
 
 void Aria2Engine::PauseJob(uint64_t gid) {
@@ -167,6 +180,7 @@ void* Aria2Engine::ThreadMain(void* arg) {
         {"file-allocation", "none"},
         {"continue", "true"},
         {"max-concurrent-downloads", std::to_string(p.maxConcurrent)},
+        {"max-overall-download-limit", std::to_string(p.downloadLimitBps)},
         {"split", std::to_string(p.split)},
         {"max-connection-per-server", std::to_string(p.split)},
         {"min-split-size", "1M"},
@@ -237,6 +251,13 @@ void* Aria2Engine::ThreadMain(void* arg) {
                     jobGid[cmd.jobId] = gid;
                     log.Info("aria2 addUri job=%s rv=%d gid=%s", cmd.jobId.c_str(), rv,
                              aria2::gidToHex(gid).c_str());
+                    break;
+                }
+                case Command::SetLimit: {
+                    const int rv = aria2::changeGlobalOption(
+                        impl->session,
+                        {{"max-overall-download-limit", std::to_string(cmd.limitBps)}});
+                    log.Info("aria2 download limit set to %lld B/s rv=%d", cmd.limitBps, rv);
                     break;
                 }
                 case Command::Pause:

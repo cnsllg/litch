@@ -9,6 +9,7 @@ SRCS   := test_main.cpp \
           ../../source/app/settings.cpp \
           ../../source/app/i18n.cpp \
           ../../source/app/updater_parse.cpp \
+          ../../source/app/web_parse.cpp \
           ../../source/app/job_db.cpp \
           ../../source/app/logger.cpp \
           ../../source/storage/paths.cpp \

@@ -321,6 +321,50 @@ const Entry kIndonesian[] = {
      "Pilihan penyimpanan unduhan tidak valid. Tidak ada yang disimpan."},
     {"Debug URL must start with http:// or https://. Nothing was saved.",
      "Debug URL harus diawali http:// atau https://. Tidak ada yang disimpan."},
+    // Web control (dashboard/login)
+    {"Dashboard", "Dasbor"},
+    {"Log in", "Masuk"},
+    {"Web code", "Kode web"},
+    {"Enter the code shown on the TV screen next to the QR code.",
+     "Masukkan kode yang tampil di layar TV di samping kode QR."},
+    {"Incorrect or expired code.", "Kode salah atau sudah kedaluwarsa."},
+    {"Log out", "Keluar"},
+    {"Add download", "Tambah unduhan"},
+    {"One link per line. For a password-protected MediaFire file, append ::yourpassword to "
+     "the link.",
+     "Satu link per baris. Untuk file MediaFire berpassword, tambahkan ::passwordanda di akhir link."},
+    {"Details", "Detail"},
+    {"Continue", "Lanjutkan"},
+    {"Press Test bot connection", "Tekan Uji koneksi bot"},
+    {"Delete this download and its partial file?", "Hapus unduhan ini beserta file parsialnya?"},
+    {"Invalid language selection. Nothing was saved.",
+     "Pilihan bahasa tidak valid. Tidak ada yang disimpan."},
+    {"Open the web address shown on the PS4 Settings screen (QR code) and log in with the "
+     "code shown there.",
+     "Buka alamat web yang tampil di layar Pengaturan PS4 (kode QR) lalu masuk dengan kode "
+     "yang tampil di sana."},
+    {"Pairing: send any message to your bot, read the 6-digit code on the TV, then reply "
+     "/pair <code>.",
+     "Pairing: kirim pesan apa saja ke bot, baca kode 6 digit di TV, lalu balas /pair <kode>."},
+    // Speed limit
+    {"Speed limit", "Batas kecepatan"},
+    {"Speed limit (Mbps)", "Batas kecepatan (Mbps)"},
+    {"Unlimited", "Tidak terbatas"},
+    {"Speed limit: %s (applies immediately)", "Batas kecepatan: %s (langsung berlaku)"},
+    {"Left/Right: choose speed limit (applies immediately)",
+     "Kiri/Kanan: pilih batas kecepatan (langsung berlaku)"},
+    {"Total download speed cap for the aria2 queue. 0 means unlimited. Background install "
+     "is not limited.",
+     "Batas total kecepatan unduhan untuk antrean aria2. 0 berarti tidak terbatas. Instal "
+     "di latar belakang tidak dibatasi."},
+    {"Speed limit must be a number between 0 and 1000 Mbps. Nothing was saved.",
+     "Batas kecepatan harus angka antara 0 dan 1000 Mbps. Tidak ada yang disimpan."},
+    // Reactive web pages (AJAX responses)
+    {"Connection failed. Check the PS4 and Wi-Fi, then try again.",
+     "Koneksi gagal. Periksa PS4 dan Wi-Fi, lalu coba lagi."},
+    {"Action failed.", "Aksi gagal."},
+    {"No valid link was entered.", "Tidak ada link yang valid."},
+    {"%d link(s) queued", "%d link diantrekan"},
 };
 
 const char* Lookup(const char* key) {

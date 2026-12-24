@@ -31,6 +31,7 @@
 #include "platform/util_fs.h"
 #include "storage/paths.h"
 #include "app/web_config_server.h"
+#include "app/web_parse.h"
 #include "platform/qr_code.h"
 #include "telegram/telegram_poller.h"
 #include "ui/renderer.h"
@@ -79,9 +80,10 @@ int main() {
     }
     log.SetSecret(settings.bot_token);
     log.SetSecret(settings.pixeldrain_api_key);
-    log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d storage=%s",
+    log.Info("config: chatId=%lld maxConcurrent=%d split=%d autoInstall=%d storage=%s limitBps=%lld",
              settings.allowed_chat_id, settings.max_concurrent, settings.split,
-             settings.auto_install ? 1 : 0, litch::paths::StorageLabel(settings.storage_target).c_str());
+             settings.auto_install ? 1 : 0, litch::paths::StorageLabel(settings.storage_target).c_str(),
+             settings.download_limit_bps);
     const litch::platform::FirmwareInfo firmware = litch::platform::GetFirmwareInfo();
     log.Info("system: litch=%s firmware='%s' swver %s", litch::app::AppVersion(),
              firmware.version.c_str(), firmware.raw.c_str());
@@ -255,6 +257,45 @@ int main() {
             noticeUntilFrame = frame + 600;
         }
 
+        // Web dashboard commands (the web thread only queues them;
+        // execution stays on this UI thread, like the TV menu).
+        for (const auto& cmd : webConfig.TakePendingCommands()) {
+            using Kind = litch::app::WebCommand::Kind;
+            switch (cmd.kind) {
+                case Kind::AddUrl: {
+                    const std::string url =
+                        !cmd.url.empty() ? cmd.url : settings.debug_url;
+                    if (!url.empty() && !downloads.AddUrl(url)) {
+                        log.Info("web: add URL already queued or rejected");
+                    }
+                    break;
+                }
+                case Kind::Pause: downloads.PauseJob(cmd.jobId); break;
+                case Kind::Resume: downloads.ResumeJob(cmd.jobId); break;
+                case Kind::Cancel: downloads.CancelJob(cmd.jobId); break;
+                case Kind::Install: downloads.RequestInstall(cmd.jobId); break;
+                case Kind::Retry: {
+                    std::string origin;
+                    for (const auto& v : downloads.Jobs()) {
+                        if (v.id == cmd.jobId) {
+                            origin = v.originUrl;
+                            break;
+                        }
+                    }
+                    if (!origin.empty()) downloads.AddUrl(origin);
+                    break;
+                }
+                case Kind::Move: {
+                    std::string err;
+                    if (!downloads.MoveJobFile(cmd.jobId, cmd.destDir, &err)) {
+                        log.Warn("web: move failed: %s", err.c_str());
+                    }
+                    break;
+                }
+                case Kind::TestBot: telegram.RequestTest(settings.bot_token); break;
+            }
+        }
+
         std::vector<litch::download::JobView> views = downloads.Jobs();
 
         // Update lifecycle (Apollo pattern): the update package is a
@@ -395,6 +436,16 @@ int main() {
                 settings.split = v < 1 ? 1 : (v > 16 ? 16 : v);
                 saveSettingsNotice("Split");
                 noticeText = litch::app::T("Split saved (applies on restart)");
+            } else if (field == litch::ui::kFieldSpeedLimit) {
+                settings.download_limit_bps =
+                    litch::app::DownloadLimitNextPreset(settings.download_limit_bps, delta);
+                saveSettingsNotice("Speed limit");
+                downloads.UpdateRuntimeSettings(settings);
+                noticeText = litch::app::TF(
+                    "Speed limit: %s (applies immediately)",
+                    litch::app::T(litch::app::FormatDownloadLimit(
+                                      settings.download_limit_bps)
+                                      .c_str()));
             } else if (field == litch::ui::kFieldStorage) {
                 if (!storageTargets.empty()) {
                     int idx = -1;
@@ -462,6 +513,7 @@ int main() {
                     break;
                 case litch::ui::kFieldConcurrent:
                 case litch::ui::kFieldSplit:
+                case litch::ui::kFieldSpeedLimit:
                 case litch::ui::kFieldStorage:
                 case litch::ui::kFieldLanguage:
                     adjustNumeric(ui.SelectedSettingsField(), 1, true);
@@ -670,8 +722,37 @@ int main() {
                 targetMounted ? settings.download_dir : litch::paths::DownloadsDir();
             cachedFreeBytes =
                 litch::util::FreeSpaceBytes(freeDir.empty() ? litch::paths::DataRoot() : freeDir);
-            webConfig.SetSnapshot({settings, telegram.StatusText(), telegram.PairCodeText(),
-                                   telegram.TestStatusText(), storageTargets});
+            {
+                litch::app::WebConfigSnapshot webSnap;
+                webSnap.settings = settings;
+                webSnap.telegramStatus = telegram.StatusText();
+                webSnap.pairCodeText = telegram.PairCodeText();
+                webSnap.testStatus = telegram.TestStatusText();
+                webSnap.storageTargets = storageTargets;
+                webSnap.engineReady = es.ready;
+                webSnap.engineFailed = es.failed;
+                webSnap.resolving = downloads.IsResolving();
+                webSnap.lastError = litch::util::StripUrlQuery(downloads.LastError());
+                webSnap.freeBytes = cachedFreeBytes;
+                webSnap.logLines = log.LastLines(120);
+                for (const auto& v : views) {
+                    litch::app::WebJobSnapshot wj;
+                    wj.id = v.id;
+                    wj.filename = v.filename;
+                    wj.statusText = v.statusText;
+                    wj.errorText =
+                        litch::util::StripUrlQuery(litch::util::RedactUrlPassword(v.errorText));
+                    wj.host = litch::app::WebHostLabel(v.originUrl);
+                    wj.contentId = v.contentId;
+                    wj.titleId = v.titleId;
+                    wj.done = v.done;
+                    wj.total = v.total;
+                    wj.speed = v.speed;
+                    wj.logLines = v.logLines;
+                    webSnap.jobs.push_back(wj);
+                }
+                webConfig.SetSnapshot(webSnap);
+            }
         }
         model.freeBytes = cachedFreeBytes;
         model.engineReady = es.ready;
@@ -683,6 +764,7 @@ int main() {
         model.telegramTestStatus = telegram.TestStatusText();
         model.noticeText = frame < noticeUntilFrame ? noticeText : "";
         model.webUrlText = webConfig.UrlText();
+        model.webCodeText = webConfig.WebCodeText();
         model.storageTargets = storageTargets;
         model.speed = speedTest.Snapshot();
         model.update = updater.Snapshot();

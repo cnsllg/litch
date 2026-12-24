@@ -153,7 +153,8 @@ bool DownloadManager::Start(const app::Settings& settings, const std::string& ca
     // Engine session dir stays the internal downloads folder; every
     // job gets its own absolute dir (its disk's downloads folder).
     if (!engine_.Start(paths::DownloadsDir(), caCertPath, aria2LogPath,
-                       settings.max_concurrent, settings.split)) {
+                       settings.max_concurrent, settings.split,
+                       settings.download_limit_bps)) {
         return false;
     }
 
@@ -1172,11 +1173,14 @@ bool DownloadManager::EnqueueInstallLocked(const std::string& jobId, const std::
 
 void DownloadManager::UpdateRuntimeSettings(const app::Settings& settings) {
     std::string newDir;
+    bool limitChanged = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         settings_.auto_install = settings.auto_install;
         settings_.delete_pkg_after_install = settings.delete_pkg_after_install;
         settings_.background_install = settings.background_install;
+        limitChanged = settings_.download_limit_bps != settings.download_limit_bps;
+        settings_.download_limit_bps = settings.download_limit_bps;
         settings_.storage_target = settings.storage_target;
         settings_.download_dir = settings.download_dir;
         // Applies to jobs created after this change; existing jobs
@@ -1185,6 +1189,11 @@ void DownloadManager::UpdateRuntimeSettings(const app::Settings& settings) {
         newDir = downloadDir_;
     }
     util::EnsureDir(newDir);
+    // The speed cap applies live to running jobs (engine thread
+    // applies it via changeGlobalOption); BGFT jobs are unaffected.
+    // Sent only on change: this runs on every settings save, and the
+    // engine logs each application.
+    if (limitChanged) engine_.SetDownloadLimit(settings.download_limit_bps);
 }
 
 bool DownloadManager::RequestInstall(const std::string& jobId) {

@@ -38,7 +38,8 @@ public:
     ~Aria2Engine();
 
     bool Start(const std::string& downloadDir, const std::string& caCertPath,
-               const std::string& logFilePath, int maxConcurrent, int split);
+               const std::string& logFilePath, int maxConcurrent, int split,
+               long long downloadLimitBps = 0);
     void Stop();  // shutdown(force) + flush control file, then join the thread
 
     // dir (optional): absolute download directory for this job,
@@ -48,6 +49,9 @@ public:
     bool AddJob(const std::string& jobId, const std::string& uri,
                 const std::string& filename, const std::vector<std::string>& headers,
                 int splitOverride, const std::string& dir = "");
+    // Aggregate aria2 download cap in bytes/sec (0 = unlimited).
+    // Queued and applied on the engine thread; safe from any thread.
+    void SetDownloadLimit(long long bps);
     void PauseJob(uint64_t gid);
     void ResumeJob(uint64_t gid);
     void RemoveJob(uint64_t gid, bool deleteFiles);

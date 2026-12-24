@@ -12,6 +12,10 @@ struct Settings {
     std::string pixeldrain_api_key;
     int max_concurrent = 3;
     int split = 8;
+    // Aggregate download speed cap for the aria2 queue in bytes/sec
+    // (aria2 max-overall-download-limit); 0 = unlimited. Background
+    // install (BGFT) and the speed test are not limited by design.
+    long long download_limit_bps = 0;
     // Download storage choice: "internal" or "/mnt/usbN" (see
     // paths::IsValidStorageTarget). The user picks a disk, never a
     // free-form path; download_dir below is its resolved directory.
@@ -38,6 +42,20 @@ bool SaveSettings(const Settings& settings, const std::string& configPath);
 
 // "" -> "(not set)"; <=4 chars -> "****"; otherwise "*****" + last 4 chars.
 std::string MaskSecret(const std::string& secret);
+
+// Download speed limit helpers. Users think in Mbps (like the Speed
+// tab); storage is bytes/sec. Range 0 (unlimited) .. 1000 Mbps.
+long long ClampDownloadLimitBps(long long bps);
+long long DownloadLimitBpsFromMbps(double mbps);
+double DownloadLimitMbpsFromBps(long long bps);
+// TV/web display: "Unlimited" (English source, caller translates) or
+// "50 Mbps" / "12.5 Mbps". The Mbps form is a bare number ("0", "50").
+std::string FormatDownloadLimit(long long bps);
+std::string FormatDownloadLimitMbps(long long bps);
+// Next preset (0, 10, 25, 50, 100, 200 Mbps) in delta direction,
+// wrapping around; from a custom value moves to the nearest preset
+// in that direction.
+long long DownloadLimitNextPreset(long long bps, int delta);
 
 // BotFather token shape: "<bot id digits>:<35 url-safe chars>"
 // (id 5..16 digits, secret part at least 30 chars). Used to validate

@@ -2,6 +2,8 @@
 
 #include <cJSON.h>
 
+#include <stdio.h>
+
 #include "app/logger.h"
 #include "platform/util_fs.h"
 #include "storage/paths.h"
@@ -42,6 +44,64 @@ bool GetBool(cJSON* obj, const char* key, bool dflt) {
 }
 
 }  // namespace
+
+long long ClampDownloadLimitBps(long long bps) {
+    const long long kMaxBps = 1000LL * 125000LL;  // 1000 Mbps
+    if (bps < 0) return 0;
+    return bps > kMaxBps ? kMaxBps : bps;
+}
+
+long long DownloadLimitBpsFromMbps(double mbps) {
+    if (!(mbps > 0)) return 0;  // also rejects NaN
+    return ClampDownloadLimitBps((long long)(mbps * 125000.0 + 0.5));
+}
+
+double DownloadLimitMbpsFromBps(long long bps) {
+    return (double)ClampDownloadLimitBps(bps) / 125000.0;
+}
+
+std::string FormatDownloadLimit(long long bps) {
+    bps = ClampDownloadLimitBps(bps);
+    if (bps == 0) return "Unlimited";
+    char buf[32];
+    if (bps % 125000LL == 0) {
+        snprintf(buf, sizeof(buf), "%lld Mbps", bps / 125000LL);
+    } else {
+        snprintf(buf, sizeof(buf), "%.1f Mbps", (double)bps / 125000.0);
+    }
+    return buf;
+}
+
+std::string FormatDownloadLimitMbps(long long bps) {
+    bps = ClampDownloadLimitBps(bps);
+    char buf[32];
+    if (bps % 125000LL == 0) {
+        snprintf(buf, sizeof(buf), "%lld", bps / 125000LL);
+    } else {
+        snprintf(buf, sizeof(buf), "%.1f", (double)bps / 125000.0);
+    }
+    return buf;
+}
+
+long long DownloadLimitNextPreset(long long bps, int delta) {
+    static const long long kPresets[] = {0LL,           10LL * 125000LL, 25LL * 125000LL,
+                                         50LL * 125000LL, 100LL * 125000LL, 200LL * 125000LL};
+    const int count = (int)(sizeof(kPresets) / sizeof(kPresets[0]));
+    bps = ClampDownloadLimitBps(bps);
+    if (delta > 0) {
+        for (int i = 0; i < count; ++i) {
+            if (kPresets[i] > bps) return kPresets[i];
+        }
+        return kPresets[0];
+    }
+    if (delta < 0) {
+        for (int i = count - 1; i >= 0; --i) {
+            if (kPresets[i] < bps) return kPresets[i];
+        }
+        return kPresets[count - 1];
+    }
+    return bps;
+}
 
 bool IsValidBotTokenFormat(const std::string& token) {
     size_t colon = token.find(':');
@@ -128,6 +188,8 @@ bool SaveSettings(const Settings& settings, const std::string& configPath) {
     cJSON* download = cJSON_AddObjectToObject(root, "download");
     cJSON_AddNumberToObject(download, "max_concurrent", settings.max_concurrent);
     cJSON_AddNumberToObject(download, "split", settings.split);
+    cJSON_AddNumberToObject(download, "max_download_limit_bps",
+                            (double)ClampDownloadLimitBps(settings.download_limit_bps));
     const std::string target = paths::IsValidStorageTarget(settings.storage_target)
                                    ? settings.storage_target
                                    : paths::StorageTargetFromLegacyDir(settings.download_dir);
@@ -182,6 +244,8 @@ Settings LoadSettings(const std::string& configPath) {
     cJSON* download = cJSON_GetObjectItemCaseSensitive(root, "download");
     s.max_concurrent = (int)GetInt(download, "max_concurrent", s.max_concurrent);
     s.split = (int)GetInt(download, "split", s.split);
+    s.download_limit_bps =
+        ClampDownloadLimitBps(GetInt(download, "max_download_limit_bps", 0));
     s.download_dir = GetStr(download, "dir", s.download_dir);
     // Storage target: explicit field wins; older configs without it
     // migrate from the legacy free-form "dir" (a /mnt/usbN path keeps

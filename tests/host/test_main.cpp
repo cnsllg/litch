@@ -13,6 +13,7 @@
 #include "app/logger.h"
 #include "app/settings.h"
 #include "app/updater_parse.h"
+#include "app/web_parse.h"
 #include "installer/pkg_verify.h"
 #include "download/multipart.h"
 #include "download/speed_test.h"
@@ -154,6 +155,50 @@ int main() {
         SetLanguage(Language::English);  // later tests expect English labels
     }
 
+    // Web control helpers (app/web_parse.h): login code lifecycle,
+    // status mapping, host extraction and formatting.
+    {
+        litch::app::WebAccessState ac;
+        CHECK(litch::app::EnsureWebAccessCode(&ac, 1000, "123456") == "123456");
+        CHECK(litch::app::EnsureWebAccessCode(&ac, 1299, "999999") == "123456");
+        CHECK(litch::app::WebAccessCodeText(ac, 1000) == "123456 (expires in 5:00)");
+        CHECK(litch::app::CheckWebAccessCode(&ac, " 123456 ", 1100));
+        CHECK(litch::app::CheckWebAccessCode(&ac, "123 456", 1100));
+        CHECK(!litch::app::CheckWebAccessCode(&ac, "12345", 1100));
+        CHECK(!litch::app::CheckWebAccessCode(&ac, "000000", 1100));
+        CHECK(litch::app::EnsureWebAccessCode(&ac, 1301, "654321") == "654321");
+        CHECK(!litch::app::CheckWebAccessCode(&ac, "123456", 1302));
+        // Lockout: five wrong entries lock the current code.
+        litch::app::WebAccessState locked;
+        litch::app::EnsureWebAccessCode(&locked, 2000, "111111");
+        for (int i = 0; i < 5; ++i) {
+            CHECK(!litch::app::CheckWebAccessCode(&locked, "222222", 2001 + i));
+        }
+        CHECK(litch::app::WebAccessLocked(locked, 2010));
+        CHECK(!litch::app::CheckWebAccessCode(&locked, "111111", 2011));
+        CHECK(litch::app::WebAccessCodeText(locked, 2301).empty());
+        CHECK(litch::app::WebHostLabel("https://download.example.com/f/game.pkg?sig=x") ==
+              "download.example.com");
+        CHECK(litch::app::WebHostLabel("https://www.mediafire.com/file/abc::secret") ==
+              "www.mediafire.com");
+        CHECK(litch::app::WebHostLabel("https://user:pw@host.example:8443/x.pkg") ==
+              "host.example");
+        CHECK(litch::app::WebHostLabel("notaurl").empty());
+        CHECK(litch::app::WebStatusWordKey("active") == "Downloading");
+        CHECK(std::string(litch::app::WebStatusWordClass("active")) == "info");
+        CHECK(std::string(litch::app::WebStatusBarClass("active")) == "ok");
+        CHECK(std::string(litch::app::WebStatusWordClass("paused")) == "warn");
+        CHECK(std::string(litch::app::WebStatusBarClass("waiting")) == "info");
+        CHECK(std::string(litch::app::WebStatusWordClass("installed")) == "ok");
+        CHECK(std::string(litch::app::WebStatusWordClass("error")) == "bad");
+        CHECK(litch::app::WebJobPercent(42, 100) == 42);
+        CHECK(litch::app::WebJobPercent(1, 0) == -1);
+        CHECK(litch::app::WebFormatBytes(1536) == "1536 B");
+        CHECK(litch::app::WebFormatBytes(2LL * 1024 * 1024) == "2.0 MiB");
+        CHECK(litch::app::WebFormatEta(0, 65, 1) == "~1m 05s");
+        CHECK(litch::app::WebFormatEta(0, 65, 0).empty());
+    }
+
     // Rootz short-link parsing (resolver/rootz_parse.h)
     {
         std::string id;
@@ -198,6 +243,7 @@ int main() {
     s1.pixeldrain_api_key = "pixkey-secret";
     s1.max_concurrent = 2;
     s1.split = 4;
+    s1.download_limit_bps = 6250000;  // 50 Mbps
     s1.download_dir = root + "/downloads";
     s1.auto_install = false;
     s1.delete_pkg_after_install = true;
@@ -208,6 +254,27 @@ int main() {
     CHECK(s2.allowed_chat_id == 42424242);
     CHECK(s2.pixeldrain_api_key == "pixkey-secret");
     CHECK(s2.max_concurrent == 2 && s2.split == 4);
+    CHECK(s2.download_limit_bps == 6250000);
+    // Speed limit helpers: conversion, clamp, presets, formatting.
+    CHECK(s0.download_limit_bps == 0);
+    CHECK(litch::app::DownloadLimitBpsFromMbps(50) == 6250000);
+    CHECK(litch::app::DownloadLimitBpsFromMbps(12.5) == 1562500);
+    CHECK(litch::app::DownloadLimitBpsFromMbps(-5) == 0);
+    CHECK(litch::app::DownloadLimitBpsFromMbps(2000) == 125000000);
+    CHECK(litch::app::ClampDownloadLimitBps(-1) == 0);
+    CHECK(litch::app::ClampDownloadLimitBps(999999999LL) == 125000000);
+    CHECK(litch::app::DownloadLimitMbpsFromBps(6250000) == 50.0);
+    CHECK(litch::app::FormatDownloadLimit(0) == "Unlimited");
+    CHECK(litch::app::FormatDownloadLimit(6250000) == "50 Mbps");
+    CHECK(litch::app::FormatDownloadLimit(1562500) == "12.5 Mbps");
+    CHECK(litch::app::FormatDownloadLimitMbps(0) == "0");
+    CHECK(litch::app::FormatDownloadLimitMbps(1562500) == "12.5");
+    CHECK(litch::app::DownloadLimitNextPreset(0, 1) == 1250000);
+    CHECK(litch::app::DownloadLimitNextPreset(6250000, -1) == 3125000);
+    CHECK(litch::app::DownloadLimitNextPreset(5250000, 1) == 6250000);   // custom 42 -> 50
+    CHECK(litch::app::DownloadLimitNextPreset(5250000, -1) == 3125000);  // custom 42 -> 25
+    CHECK(litch::app::DownloadLimitNextPreset(25000000, 1) == 0);         // wrap to unlimited
+    CHECK(litch::app::DownloadLimitNextPreset(0, -1) == 25000000);        // wrap to 200 Mbps
     CHECK(!s2.auto_install && s2.delete_pkg_after_install);
     CHECK(s2.debug_url == "https://example.com/x.pkg");
 

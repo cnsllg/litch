@@ -47,7 +47,8 @@ struct UiModel {
     std::string pairCodeText;    // "123456 (expires in 4:12)" while unpaired, else ""
     std::string telegramTestStatus;  // last getMe test result for Settings
     std::string noticeText;          // transient Settings feedback line
-    std::string webUrlText;          // "http://<ip>:<port>/c/<token>" when web config runs
+    std::string webUrlText;          // "http://<ip>:<port>/" when web control runs
+    std::string webCodeText;         // "<code> (expires in m:ss)" for the QR login
     std::vector<std::string> storageTargets;  // available download disks
                                               // ("internal", "/mnt/usbN"...)
     litch::download::SpeedSnapshot speed;     // speed test state (Speed tab)
@@ -89,6 +90,7 @@ enum SettingsField {
     kFieldTest,
     kFieldConcurrent,
     kFieldSplit,
+    kFieldSpeedLimit,
     kFieldStorage,
     kFieldAutoInstall,
     kFieldDeletePkg,
