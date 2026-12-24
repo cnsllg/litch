@@ -5,6 +5,42 @@ All notable changes to Litch are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- Web control: the phone pages are now a real control surface behind a
+  login. Scan the QR code in Settings and log in with the 6-digit web
+  code shown on the TV (rotates every 5 minutes). The dashboard adds
+  links and controls jobs (pause/resume/install/retry/move/delete)
+  with live progress; Settings and Log pages follow. All pages update
+  in place - saving settings, testing the bot, and job actions no
+  longer reload the page, and external changes (TV, Telegram) appear
+  via adaptive polling.
+- Speed limit in Settings (TV and web): caps the total download speed
+  of the aria2 queue in Mbps so downloads do not use up the home
+  bandwidth. Presets plus custom values; applies immediately to
+  running downloads. Background install (system service) and the
+  Speed test are deliberately not limited.
+- Rootz.so handler via its stable proxy-download endpoint.
+
+### Changed
+- The old token-in-URL web addresses (`/c/<token>/`) no longer work:
+  open the address from the QR code and log in with the web code.
+- Resolver retries a refused preflight with a site Referer, rejects
+  bare host links early with a clear message, and the app log tails in
+  automatic error reports filter out Telegram poll noise.
+
+### Fixed
+- Background install reads the .pkg header with the resolved per-host
+  headers (Referer guaranteed).
+- Telegram deliveries rejoin .pkg links broken by spaces before
+  queueing them.
+
+### Security
+- Web login codes are never logged; sessions are HttpOnly cookies with
+  CSRF protection on every action, and login attempts are rate-limited
+  per code.
+
 ## [1.0.4] - 2026-12-19
 
 ### Added

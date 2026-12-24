@@ -12,7 +12,8 @@ Built for firmware 11.00 with GoldHEN.
 - Stores downloads on internal storage or an attached USB disk (your choice in Settings); packages install in place from either disk.
 - Checks GitHub for updates when it starts and offers to download them into `/data/pkg/` (then install from GoldHEN Package Installer).
 - Sends the log as a Telegram document when a download or install fails, with instructions to forward it to the maintainer.
-- Shows a QR code in Settings so you can set it up from your phone.
+- Shows a QR code in Settings to open the web control pages on your phone (log in with the code shown on the TV): a live dashboard for adding links and controlling jobs, plus Settings and Log pages that update without reloads.
+- Can cap total download speed in Settings so downloads do not use up your home bandwidth (applies immediately; background installs are not limited).
 - Includes Queue, Settings, Speed, and Log tabs on the PS4 (Speed measures your console's throughput with nothing written to disk).
 - Uses your own Telegram bot token. No credentials are built into the app.
 
@@ -24,7 +25,7 @@ Built for firmware 11.00 with GoldHEN.
 
 ## Install
 
-1. Download `Litch-v1.0.4.pkg` from the [Releases](../../releases) page.
+1. Download `Litch-v1.1.0.pkg` from the [Releases](../../releases) page.
 2. Copy it to the PS4 using FTP (`/data/pkg/`), a USB drive, or a PKG sender.
 3. Open GoldHEN Package Installer, install the `.pkg`, then launch Litch.
 
@@ -85,7 +86,7 @@ bash scripts/build-aria2.sh all   # one-time PS4 dependencies (cached in ~/litch
 make check-toolchain
 make clean && make                # -> build/Litch.pkg
 make -C tests/host run            # host unit tests
-bash scripts/package.sh v1.0.4    # verified release pkg + sha256 in release/
+bash scripts/package.sh v1.1.0    # verified release pkg + sha256 in release/
 ```
 
 Pushing a `v*` tag runs the GitHub Actions workflow. It builds and verifies the `.pkg`, then publishes a GitHub Release using the matching section of [CHANGELOG.md](CHANGELOG.md) as the release notes.

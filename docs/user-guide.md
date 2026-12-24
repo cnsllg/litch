@@ -37,7 +37,7 @@ files live only on your console.
 
 ## Installing Litch
 
-1. Copy `Litch-v1.0.4.pkg` to the console any way you like: FTP into
+1. Copy `Litch-v1.1.0.pkg` to the console any way you like: FTP into
    `/data/pkg/`, USB drive, or a PKG sender tool.
 2. On the PS4, open GoldHEN **Package Installer** and install it.
 3. Launch **Litch** from the home screen.
@@ -55,24 +55,32 @@ old one. Your configuration and job queue in `/data/Litch/` are kept.
 ## Configure from your phone (web page)
 
 1. Open Litch and go to the **Settings** tab.
-2. On the right side you see a **QR code** and the web address. Scan
-   the QR code with your phone camera.
-3. The page that opens is Litch's configuration form (protected by a
-   per-launch config token that only appears on your TV screen):
+2. On the right side you see a **QR code**, the web address, and a
+   6-digit **web code** with a countdown. Scan the QR code with your
+   phone camera.
+3. Log in with the web code from the TV screen (it rotates every
+   5 minutes). The main page is the **dashboard**: add links (one per
+   line) and control downloads with the same actions as the TV Queue
+   menu. Progress updates live without reloading the page. The
+   **Settings** tab holds the configuration:
    - **Bot token** — paste the token from BotFather. Its format is
      validated before saving.
    - **Test bot connection** — checks the token against Telegram and
      shows your bot's @username.
    - **Max concurrent / Split** — download parallelism. Changes apply
      on the next app start.
+   - **Speed limit** — caps the total download speed in Mbps so
+     downloads do not use up your home bandwidth (`0` = unlimited).
+     Applies immediately; background installs are not limited.
    - **Auto-install** — install automatically after each verified
      download.
    - **Delete pkg after install** — remove the downloaded file after a
      successful install.
    - **Debug URL** — the manual test link used by the Triangle menu
      on the Queue tab.
-4. Press **Save settings**. On the TV, a notice confirms the save. If
-   the token changed, the Telegram connection restarts automatically.
+4. Press **Save settings** — the page stays put and a banner confirms
+   the save (likewise on the TV). If the token changed, the Telegram
+   connection restarts automatically.
 
 You can make the same changes on the TV: select a Settings row with
 Up/Down, press Cross to edit/toggle, Left/Right to adjust numbers.
@@ -232,6 +240,7 @@ is needed to approach 500 Mbps and above.
 | `telegram.allowed_chat_id` | pairing | The only chat that can control the bot. `0` = not paired yet. |
 | `download.max_concurrent` | Settings | Simultaneous downloads (applies on restart). |
 | `download.split` | Settings | Connections per file (applies on restart). |
+| `download.max_download_limit_bps` | Settings / web Settings | Total download speed cap in bytes/sec for the downloader queue (`0` = unlimited, the default). Shown as Mbps in Settings; applies immediately. Background installs are not limited. |
 | `download.auto_install` | Settings | Install verified packages automatically. |
 | `download.delete_pkg_after_install` | Settings | Delete the `.pkg` after a successful install. |
 | `download.background_install` | Settings / web form | Hand resolved `.pkg` links to the console's system install service (BGFT) instead of downloading them in Litch, so the transfer keeps running after Litch closes (visible in Notifications > Downloads). Falls back to the normal queue when the system refuses. Works only for direct links to `.pkg` files whose host sends small HTTP headers and needs no custom headers (GitHub releases do not qualify; most CDNs do), and only for content that is not already installed - updates of an installed app reuse its content id and are refused by the service (`0x80990015`); use the normal download/install path for those. |
@@ -306,10 +315,11 @@ your chat id and any personal links first.
   `/data/Litch/config.json` on your console (masked on screen and in
   logs). Never commit or share that file. If it leaks, revoke it in
   BotFather (`/revoke`) and save the new token.
-- The web configuration page is protected by a per-launch token shown
-  only on your TV screen (Settings QR code). Anyone who can see that
-  code can change settings, so don't photograph/share the screen
-  while it is visible.
+- The web control pages require login with the 6-digit web code shown
+  only on your TV screen (Settings tab, under the QR code; it rotates
+  every 5 minutes and allows only a few attempts). Anyone who can see
+  that code can log in and change settings, so don't photograph or
+  share the screen while it is visible.
 - Only the chat you pair with can control the bot; all other chats
   are ignored.
 - TLS certificate verification is always on. If verification fails
